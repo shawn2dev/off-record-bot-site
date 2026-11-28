@@ -213,6 +213,11 @@ function details(value, names) {
   return element('pre', { class: 'or-json', text: JSON.stringify(memberPresentation(value, names), null, 2) });
 }
 
+function requestDetails(request, names) {
+  const { version, ...purchase } = request.body;
+  return details(request.path === '/api/purchases' ? purchase : request.body, names);
+}
+
 function resultView(result) {
   const values = [];
   if (result.game) values.push(['games', t(result.game)], ['result', outcomeLabel(result.outcome)]);
@@ -529,7 +534,7 @@ export class Dashboard {
     records.forEach(([id, request]) => {
       container.append(card([
         pairs([['action', request.path], ['createdAt', date(request.at)]]),
-        element('details', {}, [element('summary', { text: t('requestBody') }), details(request.body, this.memberNames)]),
+        element('details', {}, [element('summary', { text: t('requestBody') }), requestDetails(request, this.memberNames)]),
         element('div', { class: 'or-actions' }, [
           button('retryOriginal', async () => {
             try {
@@ -537,7 +542,7 @@ export class Dashboard {
               const result = await this.mutate(id, request.path, body, {
                 method: request.method,
                 title: 'pendingTitle',
-                preview: () => [p('pendingHelp'), details(request.body, this.memberNames)],
+                preview: () => [p('pendingHelp'), requestDetails(request, this.memberNames)],
               });
               if (result) {
                 if (await this.refreshMember()) await this.render();
@@ -666,8 +671,8 @@ export class Dashboard {
           element('h3', { text: product.title }),
           element('p', { class: 'or-description', text: product.description }),
           pairs([
-            ['price', `${number(product.priceXp)} ${t('xpUnit')}`], ['role', product.roleId],
-            ['productVersion', product.version], ['afterBalance', `${number(remaining)} ${t('xpUnit')}`],
+            ['price', `${number(product.priceXp)} ${t('xpUnit')}`], ['role', product.roleName ?? t('missingRole')],
+            ['afterBalance', `${number(remaining)} ${t('xpUnit')}`],
             ['afterLevel', product.expectedLevel ?? levelForXp(remaining)],
           ]), p('purchaseHelp'),
         ];
@@ -684,7 +689,7 @@ export class Dashboard {
         element('div', { class: 'or-card-top' }, [badge(state === 'buy' ? 'role' : state)]),
         element('h2', { text: product.title }),
         element('p', { class: 'or-description', text: product.description }),
-        element('span', { class: 'or-muted', text: `${t('role')} · ${product.roleId}` }),
+        element('span', { class: 'or-muted', text: `${t('role')} · ${product.roleName ?? t('missingRole')}` }),
         element('strong', { class: 'or-price', text: `${number(product.priceXp)} ${t('xpUnit')}` }),
         buyButton,
       ], 'or-product'));
@@ -762,15 +767,13 @@ export class Dashboard {
   }
 
   async profile() {
-    const [orders, ledger] = await Promise.all([
-      this.records('/api/orders', 'purchaseHistory'), this.records('/api/ledger', 'ledger'),
-    ]);
+    const orders = await this.records('/api/orders', 'purchaseHistory');
     return element('div', {}, [
       this.metrics(), pairs([
         ['rank', this.me.profile?.rank ?? t('noRank')],
         ['totalRank', this.me.attendance?.totalRank ?? t('noRank')],
         ['streakRank', this.me.attendance?.streakRank ?? t('noRank')],
-      ]), this.giftForm(), this.gameForm(), orders, ledger,
+      ]), orders,
     ]);
   }
 

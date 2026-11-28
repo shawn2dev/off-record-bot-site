@@ -78,9 +78,8 @@ export function validateProduct(product, original, roles) {
 }
 
 export function productState(product, balance, shopEnabled = true) {
-  if (product.purchased) return product.owned ? 'purchased' : 'checkRole';
+  if (product.owned) return 'purchased';
   if (product.pending) return 'pending';
-  if (product.owned) return 'owned';
   if (!product.enabled || !shopEnabled) return 'disabled';
   if (Number(balance) < product.priceXp) return 'insufficient';
   return 'buy';

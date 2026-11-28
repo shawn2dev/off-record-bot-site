@@ -18,7 +18,7 @@ export const roles = [
 ];
 const product = {
   id: '1', version: 2, title: '보라빛 기록', description: '우리만의 특별한 역할이에요.',
-  roleId: roles[0].id, priceXp: 100, sortOrder: 1, enabled: true,
+  roleId: roles[0].id, roleName: roles[0].name, priceXp: 100, sortOrder: 1, enabled: true,
 };
 export const products = [
   product, { ...product, id: '2', title: '완료한 기록', purchased: true, owned: true },

@@ -138,11 +138,15 @@ test('clearing assignments removes empty and missing roles without delegating ow
   });
 });
 
-test('shop distinguishes completed, externally owned and pending products', () => {
+test('shop uses current role ownership for completion and permits repurchase after role loss', () => {
   const item = { enabled: true, priceXp: 100 };
   assert.equal(productState({ ...item, purchased: true, owned: true }, 1000), 'purchased');
-  assert.equal(productState({ ...item, purchased: true }, 1000), 'checkRole');
-  assert.equal(productState({ ...item, owned: true }, 1000), 'owned');
+  assert.equal(productState({ ...item, purchased: true, owned: false }, 1000), 'buy');
+  assert.equal(productState({ ...item, owned: true }, 1000), 'purchased');
+  assert.equal(productState({ ...item, purchased: true, owned: false, pending: true }, 1000), 'pending');
+  assert.equal(productState({ ...item, purchased: true, owned: false }, 99), 'insufficient');
+  assert.equal(productState({ ...item, purchased: true, owned: false, enabled: false }, 1000), 'disabled');
+  assert.equal(productState({ ...item, purchased: true, owned: false }, 1000, false), 'disabled');
   assert.equal(productState({ ...item, pending: true }, 1000), 'pending');
   assert.equal(productState(item, 99), 'insufficient');
   assert.equal(productState(item, 100), 'buy');
