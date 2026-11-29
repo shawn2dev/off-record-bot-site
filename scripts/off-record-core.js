@@ -1,5 +1,6 @@
 import { t } from './off-record-locale.js';
 
+//routes
 export const ROUTES = [
   ['shop', 'shop'], ['ranking', 'ranking'], ['me', 'me'],
   ['admin', 'summary', 'admin.view'], ['admin/attendance', 'attendance', 'attendance.manage'],
