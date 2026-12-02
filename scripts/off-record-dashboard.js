@@ -142,7 +142,13 @@ function roleField(key, value, roles, {
         control.input.dispatchEvent(new Event('input', { bubbles: true }));
       },
     });
-    const node = element('label', { class: 'or-role-option' }, [
+    const node = element('label', {
+      class: 'or-role-option',
+      onmousedown: (event) => {
+        // Keep label clicks inside the picker until the checkbox receives focus.
+        if (event.target !== checkbox) event.preventDefault();
+      },
+    }, [
       checkbox, element('span', { text: option.textContent }),
     ]);
     return { option, checkbox, node };
