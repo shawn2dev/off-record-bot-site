@@ -134,3 +134,11 @@ node test/browser-server.mjs
 상점 상품에 등록된 역할은 관리자용으로 지정할 수 없습니다. 설정 저장 오류는
 문제가 된 역할 이름과 상품 충돌/역할 삭제 여부를 구분하여 안내합니다.
 Discord 관리자 권한이나 봇보다 높은 역할 위치 자체는 관리자 설정의 차단 사유가 아닙니다.
+
+Manual nickname synchronization is dashboard-only. Nickname settings do not fetch
+job history; the **로그 보기** link opens `#/admin/nickname/logs` and displays
+paginated JSON from `GET /api/jobs`. It requires `nickname.manage` (or owner
+access), just like the sync action. A direct API URL cannot carry the dashboard's
+in-memory bearer token; the viewer uses the existing authenticated client without
+putting credentials in URLs or making logs public. Verify that saving settings
+and level changes still schedule automatic nickname updates.

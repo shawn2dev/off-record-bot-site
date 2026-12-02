@@ -432,7 +432,9 @@ export class Dashboard {
       ['member', ROUTES.filter(([, , permission]) => !permission)],
     ];
     groups.forEach(([label, routes]) => {
-      const visible = routes.filter(([, , permission]) => can(this.me, permission));
+      const visible = routes.filter(([id, , permission]) => (
+        id !== 'admin/nickname/logs' && can(this.me, permission)
+      ));
       if (!visible.length) return;
       this.nav.append(p(label, 'or-nav-heading'));
       visible.forEach(([id, title]) => {
@@ -690,6 +692,7 @@ export class Dashboard {
       else if (id === 'admin/orders') view = await this.orderPage();
       else if (id === 'admin/audit') view = await this.records('/api/audit', 'audit');
       else if (id === 'admin/xp') view = this.xpAdjust();
+      else if (id === 'admin/nickname/logs') view = await this.nicknameLogs();
       else view = await this.settingsPage(id.split('/')[1]);
       if (generation !== this.generation) return;
       this.content.replaceChildren(
@@ -925,7 +928,7 @@ export class Dashboard {
         const url = new URL(path, 'https://offrecord.invalid');
         url.searchParams.set(cursorKey, cursor);
         const next = await this.client.request(`${url.pathname}${url.search}`);
-        append(next.items || []);
+        append(next.items || [], next);
         cursor = next.nextCursor;
         if (!cursor) more.remove();
       } catch (error) { this.error(error); } finally { more.disabled = false; }
@@ -1058,10 +1061,9 @@ export class Dashboard {
 
   async settingsPage(section) {
     const needsRoles = ['access', 'nickname', 'games', 'raffle'].includes(section);
-    const [response, roles, jobs] = await Promise.all([
+    const [response, roles] = await Promise.all([
       this.client.request('/api/settings'),
       needsRoles ? this.getRoles() : [],
-      section === 'nickname' ? this.jobPanel() : null,
     ]);
     const record = response.sections?.[section];
     if (!record) return card([p('forbidden')]);
@@ -1075,7 +1077,7 @@ export class Dashboard {
         this.simpleFields(section, value, roles)
       ))));
     }
-    if (jobs) view.append(jobs);
+    if (section === 'nickname') view.append(this.nicknameSyncPanel());
     return view;
   }
 
@@ -1500,68 +1502,39 @@ export class Dashboard {
     };
   }
 
-  async jobPanel() {
-    const data = await this.client.request('/api/jobs');
-    let after;
-    const count = element('p', { role: 'status' });
-    let next;
-    const enqueue = async () => {
+  nicknameSyncPanel() {
+    const status = element('p', { role: 'status' });
+    const sync = button('sync', async () => {
+      sync.disabled = true;
+      status.textContent = '';
       try {
-        const result = await this.mutate(`jobs:sync:${after || 'first'}`, '/api/jobs/sync', after ? { after } : {}, {
+        const result = await this.mutate('jobs:sync:first', '/api/jobs/sync', {}, {
           title: 'sync', preview: p('syncHelp'), keyed: false,
         });
-        if (result) {
-          after = result.nextCursor;
-          next.hidden = !after || result.scheduled;
-          this.client.draft('jobs:cursor', { after, scheduled: result.scheduled });
-          count.textContent = `${t('queued')} · ${number(result.queued)}${result.scheduled ? ` · ${t('syncScheduled')}` : ''}`;
-          return true;
-        }
-      } catch { /* The batch can be explicitly retried from the pending panel. */ }
-      return false;
-    };
-    next = button('syncNext', enqueue, 'or-secondary', { hidden: true });
-    const savedCursor = this.client.draft('jobs:cursor');
-    after = savedCursor?.after;
-    next.hidden = !after || savedCursor?.scheduled;
-    const list = element('div');
-    (data.items || []).forEach((job) => {
-      const total = Number(job.total) || 0;
-      const done = Number(job.completed) || 0;
-      list.append(card([
-        pairs([
-          ['id', job.id], ['targetMember', memberDisplayName(job)],
-          ['status', translatedStatus(job.status || job.state)], ['completed', job.completed ?? 0],
-          ['failed', job.failed ?? 0], ['queued', job.queued ?? 0], ['attempts', job.attempts ?? 0],
-          ['reason', job.error || job.reason || job.errorCode || '—'],
-        ]),
-        total ? element('progress', { max: total, value: done, 'aria-label': t('progress') }) : null,
-      ]));
+        if (result) status.textContent = t('syncRequested');
+      } catch { /* mutate displays the error and retains the request for retry. */ } finally {
+        sync.disabled = false;
+      }
     });
-    if (!list.children.length) list.append(p('empty'));
-    const counts = data.counts || {};
-    const total = Object.values(counts).reduce((sum, value) => sum + Number(value), 0);
-    const done = Number(counts.completed || counts.complete || 0) + Number(counts.failed || 0);
-    const panel = card([
-      heading('jobs'), p('syncHelp'),
-      data.sweep?.active ? p('syncScheduled') : null,
-      pairs(Object.entries(data.counts || {}).map(([state, countValue]) => [
-        translatedStatus(state), number(countValue),
-      ])),
-      button('sync', async () => {
-        const previous = after;
-        after = undefined;
-        if (!(await enqueue())) after = previous;
-      }), next, count, list,
-      button('refresh', () => this.render(), 'or-secondary'),
+    return card([
+      heading('nicknameSync'), p('syncHelp'),
+      element('div', { class: 'or-actions' }, [
+        sync, element('a', { href: '#/admin/nickname/logs', text: t('viewLogs') }),
+      ]),
+      status,
     ]);
-    if (total) panel.append(element('progress', { max: total, value: done, 'aria-label': t('progress') }));
-    this.appendMore(panel, data, '/api/jobs', (items) => {
-      items.forEach((job) => list.append(card([pairs([
-        ['id', job.id], ['targetMember', memberDisplayName(job)],
-        ['status', translatedStatus(job.status || job.state)],
-        ['attempts', job.attempts || 0], ['errorCode', job.errorCode || '—'],
-      ])])));
+  }
+
+  async nicknameLogs() {
+    const data = await this.client.request('/api/jobs');
+    const json = (value) => element('pre', { class: 'or-json', text: JSON.stringify(value, null, 2) });
+    const pages = element('div', {}, [json(data)]);
+    const panel = card([
+      element('a', { href: '#/admin/nickname', text: t('backToNickname') }),
+      pages,
+    ]);
+    this.appendMore(panel, data, '/api/jobs', (items, next) => {
+      pages.append(json(next));
     });
     return panel;
   }

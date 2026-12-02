@@ -6,6 +6,7 @@ export const ROUTES = [
   ['admin', 'summary', 'admin.view'], ['admin/attendance', 'attendance', 'attendance.manage'],
   ['admin/lifecycle', 'lifecycle', 'lifecycle.manage'], ['admin/gift', 'gift', 'gift.manage'],
   ['admin/nickname', 'nickname', 'nickname.manage'], ['admin/games', 'games', 'games.manage'],
+  ['admin/nickname/logs', 'nicknameLogs', 'nickname.manage'],
   ['admin/raffle', 'raffle', 'raffle.manage'],
   ['admin/products', 'products', 'shop.manage'], ['admin/orders', 'orders', 'orders.manage'],
   ['admin/audit', 'audit', 'audit.view'], ['admin/xp', 'xp', 'xp.adjust'],

@@ -155,7 +155,7 @@ test('member name lookup deduplicates targets without adding names to mutation b
   assert.deepEqual(app.memberNames, { [id]: '서버 별명' });
 });
 
-test('nickname settings start settings, roles and job requests concurrently', async () => {
+test('nickname settings start settings and roles concurrently without fetching logs', async () => {
   const started = [];
   let rejectSettings;
   const app = {
@@ -170,13 +170,9 @@ test('nickname settings start settings, roles and job requests concurrently', as
       started.push('roles');
       return new Promise(() => {});
     },
-    jobPanel: () => {
-      started.push('jobs');
-      return new Promise(() => {});
-    },
   };
   const loading = Dashboard.prototype.settingsPage.call(app, 'nickname');
-  assert.deepEqual(started, ['settings', 'roles', 'jobs']);
+  assert.deepEqual(started, ['settings', 'roles']);
   const failure = new Error('expected metadata failure');
   rejectSettings(failure);
   await assert.rejects(loading, failure);
@@ -194,7 +190,6 @@ test('simple settings do not start unrelated roles or job requests', async () =>
       },
     },
     getRoles: () => { started.push('roles'); },
-    jobPanel: () => { started.push('jobs'); },
   }, 'attendance');
   assert.deepEqual(started, ['settings']);
   await assert.rejects(loading, failure);
