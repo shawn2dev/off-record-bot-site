@@ -381,13 +381,17 @@ test('general requests omit cookies and include Bearer; expired requests never f
 test('idempotency keys and complete request bodies survive login, reload and explicit retry', async () => {
   const h = harness();
   const body = { productId: '1', version: 7 };
-  const original = h.client.prepare('purchase:1', '/api/purchases', body);
+  const summary = { title: '보라빛 기록', roleName: '보라빛 역할', priceXp: 100 };
+  const original = h.client.prepare('purchase:1', '/api/purchases', body, 'POST', { summary });
+  summary.title = '변경된 상품';
+  summary.priceXp = 500;
+  assert.deepEqual(original.summary, { title: '보라빛 기록', roleName: '보라빛 역할', priceXp: 100 });
   h.client.draft('setting:attendance', { version: 1, value: { rewardXp: 750 } });
   await h.client.startLogin(true);
   const second = harness({ storage: h.storage });
   assert.deepEqual(second.client.state.requests['purchase:1'], original);
   assert.equal(second.client.draft('setting:attendance').value.rewardXp, 750);
-  assert.deepEqual(second.client.prepare('purchase:1', '/api/purchases', body), original);
+  assert.deepEqual(second.client.prepare('purchase:1', '/api/purchases', body, 'POST', { summary }), original);
   assert.throws(() => second.client.prepare('purchase:1', '/api/purchases', { ...body, version: 8 }), { code: 'pendingConflict' });
   await assert.rejects(() => second.client.submit('purchase:1'), { status: 401 });
   assert.deepEqual(second.client.state.requests['purchase:1'], original);
@@ -396,6 +400,7 @@ test('idempotency keys and complete request bodies survive login, reload and exp
   second.client.expiresAt = Date.now() + 300000;
   await second.client.submit('purchase:1');
   assert.equal(second.requests[0].body, JSON.stringify(original.body));
+  assert.deepEqual(JSON.parse(second.requests[0].body), { ...body, key: original.body.key });
   assert.equal(second.client.state.requests['purchase:1'], undefined);
 });
 
@@ -497,4 +502,92 @@ test('new-product retry compares the actual JSON body, including omitted optiona
   const original = client.prepare('product:new', '/api/products', body);
   assert.equal(original.body.version, undefined);
   assert.deepEqual(client.prepare('product:new', '/api/products', body), original);
+});
+
+test('member receipts and purchase conflicts hide diagnostics without changing admin views', async () => {
+  const previousDocument = globalThis.document;
+  const previousNode = globalThis.Node;
+  const previousWindow = globalThis.window;
+  class TestNode {
+    constructor() {
+      this.children = [];
+      this.value = '';
+    }
+
+    set textContent(value) { this.value = String(value); }
+    get textContent() { return this.value + this.children.map((child) => child.textContent).join(' '); }
+    append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.value = ''; this.children = children; }
+    setAttribute() {}
+    addEventListener() {}
+    focus() {}
+  }
+  globalThis.Node = TestNode;
+  globalThis.document = {
+    createElement: () => new TestNode(),
+    createTextNode: (value) => {
+      const node = new TestNode();
+      node.textContent = value;
+      return node;
+    },
+  };
+  try {
+    const order = {
+      id: 42, userId: '123456789012345678', product: { title: '보라빛 기록', version: 7 },
+      amountXp: 100, state: 'completed', errorCode: 'RAW_DIAGNOSTIC',
+      details: { version: 7, key: 'internal-request-key' },
+    };
+    const app = new Dashboard(new TestNode(), { request: async () => ({ items: [order] }) });
+    for (const owner of [false, true]) {
+      app.me = { owner, permissions: [] };
+      const receipt = (await app.records('/api/orders', 'purchaseHistory')).textContent;
+      assert.match(receipt, /주문 번호 42/);
+      assert.match(receipt, /상품 보라빛 기록/);
+      assert.match(receipt, /필요 경험치 100 xp/);
+      assert.match(receipt, /상태 구매 완료/);
+      assert.doesNotMatch(receipt, /식별자|RAW_DIAGNOSTIC|version|internal-request-key|123456789012345678/);
+    }
+    order.state = 'constructor';
+    assert.match((await app.records('/api/orders', 'purchaseHistory')).textContent, /상태 확인 필요/);
+    order.state = 'completed';
+    app.me = { owner: true };
+    const admin = (await app.records('/api/orders?manage=true', 'orders', true)).textContent;
+    assert.match(admin, /RAW_DIAGNOSTIC/);
+    assert.match(admin, /internal-request-key/);
+    app.notice = new TestNode();
+    app.renderPending = () => {};
+    const conflict = { code: 'PRODUCT_CHANGED', status: 409, message: '상품 조건이 변경됐어요.' };
+    app.error(conflict, '/api/purchases');
+    assert.equal(app.notice.textContent, conflict.message);
+    app.error(conflict, '/api/settings/attendance');
+    assert.match(app.notice.textContent, /다른 관리자가 먼저 변경했어요/);
+    assert.match(app.notice.textContent, /상품 조건이 변경됐어요/);
+    globalThis.window = { location: { hash: '#/shop' } };
+    app.currentRoute = 'shop';
+    app.navigation = () => {};
+    app.content = new TestNode();
+    let failRead = true;
+    const unavailable = { code: 'UNAVAILABLE', status: 503, message: '상점 정보를 불러오지 못했어요.' };
+    app.shop = async () => {
+      if (failRead) throw unavailable;
+      return new TestNode();
+    };
+    await app.render();
+    assert.equal(app.readError, true);
+    assert.equal(app.notice.textContent, unavailable.message);
+    failRead = false;
+    await app.render();
+    assert.equal(app.readError, false);
+    assert.equal(app.notice.textContent, '');
+    app.error(unavailable, '/api/purchases');
+    await app.render();
+    assert.equal(app.notice.textContent, unavailable.message);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    if (previousNode === undefined) delete globalThis.Node;
+    else globalThis.Node = previousNode;
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
 });

@@ -29,6 +29,7 @@ body.off-record-page main > .section > div {
   font-family: var(--body-font-family);
   font-size: 15px;
   line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .off-record *,
@@ -764,6 +765,7 @@ body.off-record-page main > .section > div {
 }
 
 .off-record-dialog {
+  box-sizing: border-box;
   width: min(94vw, 600px);
   max-height: 88dvh;
   overflow-y: auto;

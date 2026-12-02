@@ -42,6 +42,27 @@ export const ALLOW_LOCALHOST_API = false;
 Oracle API와 Tunnel 실행, 아래 콘텐츠 발행 후 실제 로그인으로 검증해야 합니다.
 로컬 테스트 fixture는 실제 로그인이나 운영 API 검증을 대신하지 않습니다.
 
+## 로컬에서 실제 API 사용
+
+`http://localhost:3000/dashboard`에서 운영 HTTPS API를 사용하려면 API 서버에
+다음 값을 명시적으로 설정합니다. 운영 로그인 주소는 그대로 유지합니다.
+
+```dotenv
+XP_DASHBOARD_ALLOWED_URLS=https://main--off-record-bot-site--shawn2dev.aem.live/dashboard,http://localhost:3000/dashboard
+XP_API_ALLOWED_SITE_ORIGINS=https://main--off-record-bot-site--shawn2dev.aem.live,http://localhost:3000
+XP_API_ALLOW_HTTP_LOCAL=true
+```
+
+사이트의 `API_ORIGIN`은 기존 HTTPS 주소를 유지하며 `ALLOW_LOCALHOST_API`도
+변경하지 않습니다. 이 설정은 HTTP 로컬 API를 사용할 때만 필요합니다.
+Discord OAuth 콜백 주소 역시 기존 HTTPS API의 `/auth/callback`을 유지합니다.
+
+이 방식은 화면만 로컬이며, 설정 변경·구매 등의 요청은 실제 활성 서버의 데이터에
+반영됩니다. 다른 포트·호스트·경로는 별도로 허용하지 않는 한 사용할 수 없습니다.
+Worker의 `XP_API_ALLOWED_SITE_ORIGINS`에도 같은 Origin을 등록해야 연결 오류를
+로컬 화면에서 확인할 수 있습니다. 테스트가 끝나면 API와 Worker 설정에서 로컬
+URL과 Origin을 제거하고 HTTP 허용을 끕니다.
+
 ## da.live에서 한 번만 작성·발행
 
 1. `da.live`에서 조직 `shawn2dev`, 저장소 `off-record-bot-site`를 엽니다.

@@ -248,7 +248,7 @@ export class OffRecordClient {
     return data;
   }
 
-  prepare(id, path, body, method = 'POST', { keyed = true } = {}) {
+  prepare(id, path, body, method = 'POST', { keyed = true, summary } = {}) {
     const snapshot = JSON.parse(JSON.stringify(body));
     const existing = this.state.requests[id];
     if (existing) {
@@ -262,6 +262,7 @@ export class OffRecordClient {
       method,
       body: keyed ? { ...snapshot, key: randomKey() } : snapshot,
       at: Date.now(),
+      ...(summary === undefined ? {} : { summary: JSON.parse(JSON.stringify(summary)) }),
     };
     if (requestSize(record.body) > 32768) throw new ApiError('tooLarge', '', 413);
     this.state.requests[id] = record;

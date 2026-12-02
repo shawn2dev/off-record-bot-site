@@ -213,9 +213,36 @@ function details(value, names) {
   return element('pre', { class: 'or-json', text: JSON.stringify(memberPresentation(value, names), null, 2) });
 }
 
+function memberRequestLabel(path) {
+  if (path === '/api/purchases') return 'purchaseAction';
+  if (path === '/api/gifts') return 'gift';
+  if (/^\/api\/games\/(slots|wheel|oddEven|dice)$/.test(path)) return 'play';
+  return null;
+}
+
 function requestDetails(request, names) {
-  const { version, ...purchase } = request.body;
-  return details(request.path === '/api/purchases' ? purchase : request.body, names);
+  if (!memberRequestLabel(request.path)) return details(request.body, names);
+  const values = [];
+  if (request.path === '/api/purchases') {
+    values.push(['product', request.summary?.title ?? t('roleProduct')]);
+    if (request.summary?.roleName) values.push(['role', request.summary.roleName]);
+    if (request.summary?.priceXp !== undefined) {
+      values.push(['price', `${number(request.summary.priceXp)} ${t('xpUnit')}`]);
+    }
+  } else {
+    values.push(['amount', `${number(request.body.amount)} ${t('xpUnit')}`]);
+    if (request.path === '/api/gifts') {
+      values.push(['targetMember', memberDisplayName({
+        userId: request.body.userId, displayName: names?.[request.body.userId],
+      })]);
+    } else {
+      values.push(['gameKind', t(request.path.split('/').at(-1))]);
+      if (request.body.choice !== null && request.body.choice !== undefined) {
+        values.push(['choice', t(request.body.choice)]);
+      }
+    }
+  }
+  return pairs(values);
 }
 
 function resultView(result) {
@@ -301,6 +328,7 @@ export class Dashboard {
     this.generation = 0;
     this.dirtyForms = new Set();
     this.message = '';
+    this.readError = false;
     this.busy = false;
     this.memberNames = {};
   }
@@ -481,17 +509,20 @@ export class Dashboard {
       return true;
     } catch (error) {
       this.error(error);
+      this.readError = true;
       return false;
     }
   }
 
-  error(error) {
+  error(error, path) {
+    this.readError = false;
     const local = ['storageFailed', 'setupHelp', 'configInvalid', 'pendingConflict', 'tooLarge', 'sessionExpired'];
     const message = local.includes(error.code) ? t(error.code) : (error.message || t('error'));
+    const staleSetting = error.status === 409 && !memberRequestLabel(path);
     this.notice.replaceChildren(
-      element('p', { class: 'or-error', text: error.status === 409 ? t('stale') : message }),
+      element('p', { class: 'or-error', text: staleSetting ? t('stale') : message }),
     );
-    if (error.status === 409 && error.message && error.message !== error.code) {
+    if (staleSetting && error.message && error.message !== error.code) {
       this.notice.append(element('p', { class: 'or-error', text: error.message }));
     }
     if (error.retryAfter) this.notice.append(p('retryAfter'), element('span', { text: error.retryAfter }));
@@ -500,6 +531,7 @@ export class Dashboard {
   }
 
   success(key = 'requestSuccess') {
+    this.readError = false;
     this.notice.replaceChildren(element('p', { class: 'or-success', text: t(key) }));
   }
 
@@ -532,17 +564,26 @@ export class Dashboard {
       element('summary', { text: `${t('pendingTitle')} · ${number(records.length)}` }), p('pendingHelp'),
     ]);
     records.forEach(([id, request]) => {
+      const memberLabel = memberRequestLabel(request.path);
+      const purchase = request.path === '/api/purchases';
       container.append(card([
-        pairs([['action', request.path], ['createdAt', date(request.at)]]),
-        element('details', {}, [element('summary', { text: t('requestBody') }), requestDetails(request, this.memberNames)]),
+        pairs([['action', memberLabel ? t(memberLabel) : request.path], ['createdAt', date(request.at)]]),
+        memberLabel ? requestDetails(request, this.memberNames) : element('details', {}, [
+          element('summary', { text: t('requestBody') }), requestDetails(request, this.memberNames),
+        ]),
         element('div', { class: 'or-actions' }, [
-          button('retryOriginal', async () => {
+          button(purchase ? 'purchaseContinue' : 'retryOriginal', async () => {
             try {
               const { key, ...body } = request.body;
               const result = await this.mutate(id, request.path, body, {
                 method: request.method,
-                title: 'pendingTitle',
-                preview: () => [p('pendingHelp'), requestDetails(request, this.memberNames)],
+                title: purchase ? 'purchaseRetryTitle' : 'pendingTitle',
+                actionLabel: purchase ? 'purchaseContinue' : 'retryOriginal',
+                summary: request.summary,
+                preview: () => [
+                  p(purchase ? 'purchaseRetryHelp' : 'pendingHelp'),
+                  requestDetails(request, this.memberNames),
+                ],
               });
               if (result) {
                 if (await this.refreshMember()) await this.render();
@@ -550,7 +591,7 @@ export class Dashboard {
             } catch { /* The same saved request remains available if the retry failed. */ }
           }),
           button('clearPending', async () => {
-            if (await confirmAction('clearPending', p('clearPendingHelp'))) {
+            if (await confirmAction('clearPending', p('clearPendingHelp'), 'clearPending')) {
               this.client.forget(id);
               this.renderPending();
             }
@@ -563,6 +604,7 @@ export class Dashboard {
 
   async mutate(id, path, body, {
     method = 'POST', title = 'confirm', preview, draftId = id, keyed = true,
+    actionLabel = 'confirm', summary,
   } = {}) {
     if (this.busy) return null;
     this.busy = true;
@@ -572,18 +614,36 @@ export class Dashboard {
         this.renderPending();
       }
       const shownPreview = typeof preview === 'function' ? preview() : preview;
-      if (!(await confirmAction(title, shownPreview || p('danger')))) return null;
-      this.client.prepare(id, path, body, method, { keyed });
+      if (!(await confirmAction(title, shownPreview || p('danger'), actionLabel))) return null;
+      this.client.prepare(id, path, body, method, { keyed, summary });
       this.renderPending();
+      this.readError = false;
       this.notice.replaceChildren(p('requestSending'));
       const result = await this.client.submit(id);
+      this.readError = false;
       this.client.clearDraft(draftId);
       this.markDirty(draftId, false);
-      this.success();
+      if (path === '/api/purchases') {
+        const state = result.order?.state ?? result.order?.status;
+        const messages = {
+          completed: 'purchaseSuccess',
+          pending: 'purchaseQueued',
+          processing: 'purchaseQueued',
+          review: 'purchaseReview',
+          refunded: 'purchaseRefunded',
+          refund_forfeited: 'purchaseRefundForfeited',
+        };
+        const message = typeof state === 'string' && Object.hasOwn(messages, state)
+          ? messages[state] : 'purchaseUnknown';
+        let className = 'or-muted';
+        if (state === 'completed') className = 'or-success';
+        if (state === 'review' || message === 'purchaseUnknown') className = 'or-error';
+        this.notice.replaceChildren(p(message, className));
+      } else this.success();
       this.renderPending();
       return result;
     } catch (error) {
-      this.error(error);
+      this.error(error, path);
       throw error;
     } finally { this.busy = false; }
   }
@@ -594,7 +654,10 @@ export class Dashboard {
     const { generation } = this;
     const route = routeFor(window.location.hash);
     this.dirtyForms.clear();
-    if (this.currentRoute !== (route?.[0] || '')) this.notice.replaceChildren();
+    if (this.currentRoute !== (route?.[0] || '')) {
+      this.notice.replaceChildren();
+      this.readError = false;
+    }
     this.currentRoute = route?.[0] || '';
     this.navigation();
     if (!route || !can(this.me, route[2])) {
@@ -637,6 +700,10 @@ export class Dashboard {
         ]),
         view,
       );
+      if (this.readError) {
+        this.notice.replaceChildren();
+        this.readError = false;
+      }
       this.content.focus({ preventScroll: true });
     } catch (error) {
       if (generation !== this.generation) return;
@@ -645,6 +712,7 @@ export class Dashboard {
         button('retry', () => this.render()),
       ], 'or-state'));
       this.error(error);
+      this.readError = true;
     } finally {
       if (generation === this.generation) this.content.setAttribute('aria-busy', 'false');
     }
@@ -679,7 +747,14 @@ export class Dashboard {
         try {
           const result = await this.mutate(`purchase:${product.id}`, '/api/purchases', {
             productId: product.id, version: product.version,
-          }, { title: 'buyConfirm', preview });
+          }, {
+            title: 'buyConfirm',
+            actionLabel: 'buy',
+            summary: {
+              title: product.title, roleName: product.roleName, priceXp: product.priceXp,
+            },
+            preview,
+          });
           if (result) {
             if (await this.refreshMember()) await this.render();
           }
@@ -779,10 +854,20 @@ export class Dashboard {
 
   async records(path, title, management = false) {
     const data = await this.client.request(path);
+    const personalPurchase = !management && path === '/api/orders';
     const list = element('div', { class: 'or-records' });
     const append = (items) => {
       items.forEach((item) => {
-        const values = [
+        const state = item.status || item.state;
+        const values = (personalPurchase ? [
+          ['orderId', item.id],
+          ['product', item.product?.title || item.productTitle || item.title || t('roleProduct')],
+          ['status', state === 'completed' ? t('purchased') : translatedStatus(state)],
+          ['price', item.amountXp === undefined ? undefined : `${number(item.amountXp)} ${t('xpUnit')}`],
+          ['refundXp', ['refunded', 'refund_forfeited'].includes(state)
+            && item.refundXp !== undefined ? `${number(item.refundXp)} ${t('xpUnit')}` : undefined],
+          ['createdAt', item.createdAt ? date(item.createdAt) : undefined],
+        ] : [
           ['id', item.id], ['name', item.title || item.product?.title || item.productTitle || item.displayName],
           ['kind', item.kind || item.type || item.action],
           ['status', translatedStatus(item.status || item.state)],
@@ -795,9 +880,9 @@ export class Dashboard {
           ['actorId', item.actorId ? memberDisplayName(item, 'actorId') : undefined],
           ['reason', item.reason || item.error || item.errorCode],
           ['createdAt', item.createdAt ? date(item.createdAt) : undefined],
-        ].filter(([, value]) => value !== undefined);
+        ]).filter(([, value]) => value !== undefined);
         const itemCard = card([pairs(values)]);
-        if (item.details) {
+        if (item.details && !personalPurchase) {
           itemCard.append(element('details', {}, [
             element('summary', { text: t('recordDetails') }), details(item.details),
           ]));
@@ -942,29 +1027,38 @@ export class Dashboard {
 
   xpAdjust() {
     const user = field('userId', '', { required: true, maxlength: 20 });
-    const amount = numeric('amount', 1, 1);
+    const amount = numeric('amount', 1, 1, 1000000000);
     const operation = field('operation', 'add', {
-      type: 'select', items: ['add', 'remove'].map((id) => ({ id, label: t(id) })),
+      type: 'select', items: ['add', 'remove', 'set'].map((id) => ({ id, label: t(id) })),
     });
     const reason = field('reason', '', { type: 'textarea', maxlength: 500, required: true });
-    return card([p('danger'), this.actionForm('xp:adjust', [user, amount, operation, reason], 'adjust', () => ({
-      userId: user.read().trim(),
-      amount: amount.read(),
-      operation: operation.read(),
-      reason: reason.read().trim(),
-    }), '/api/xp/adjust')]);
+    const form = this.actionForm('xp:adjust', [user, amount, operation, reason], 'adjust', () => {
+      if (!integer(amount.input.value, operation.read() === 'set' ? 0 : 1, 1000000000)
+        || !['add', 'remove', 'set'].includes(operation.read())) throw new Error(t('invalid'));
+      return {
+        userId: user.read().trim(),
+        amount: amount.read(),
+        operation: operation.read(),
+        reason: reason.read().trim(),
+      };
+    }, '/api/xp/adjust');
+    const updateMinimum = () => {
+      amount.input.min = operation.read() === 'set' ? '0' : '1';
+    };
+    operation.input.addEventListener('change', updateMinimum);
+    updateMinimum();
+    return card([p('danger'), p('adjustHelp'), form]);
   }
 
   async settingsPage(section) {
     const needsRoles = ['access', 'nickname', 'games', 'raffle'].includes(section);
     const [response, roles, jobs] = await Promise.all([
-      section === 'raffle' && !can(this.me, 'raffle.manage')
-        ? { sections: {} } : this.client.request('/api/settings'),
+      this.client.request('/api/settings'),
       needsRoles ? this.getRoles() : [],
       section === 'nickname' ? this.jobPanel() : null,
     ]);
     const record = response.sections?.[section];
-    if (!record && !(section === 'raffle' && can(this.me, 'raffle.execute'))) return card([p('forbidden')]);
+    if (!record) return card([p('forbidden')]);
     const view = element('div');
     if (record && (section !== 'raffle' || can(this.me, 'raffle.manage'))) {
       const builders = {
@@ -976,9 +1070,6 @@ export class Dashboard {
       ))));
     }
     if (jobs) view.append(jobs);
-    if (section === 'raffle' && can(this.me, 'raffle.execute')) {
-      view.append(this.raffleForm(roles, record?.value));
-    }
     return view;
   }
 
@@ -1151,10 +1242,11 @@ export class Dashboard {
     if (section === 'raffle') {
       help = 'raffleHelp';
       fields = [
-        numeric('maxWinners', value.maxWinners, 1, 50),
+        roleField('adminRoleIds', value.adminRoleIds, roles, { multiple: true }),
+        toggle('feeEnabled', value.feeEnabled),
+        numeric('feePercent', value.feePercent, 0, 100, 0.01),
         numeric('maxAmountXp', value.maxAmountXp, 1, 1000000),
-        numeric('maxTotalXp', value.maxTotalXp, 1, 50000000),
-        numeric('previewTtlSeconds', value.previewTtlSeconds, 1, 900),
+        numeric('maxDurationMinutes', value.maxDurationMinutes, 1, 10080),
       ];
     }
     const preview = element('div', { class: 'or-preview' });
@@ -1186,7 +1278,6 @@ export class Dashboard {
             || /[\r\n]/.test(next.template))) {
           throw new Error('invalid');
         }
-        if (section === 'raffle' && next.maxTotalXp < next.maxAmountXp) throw new Error('invalid');
       },
     };
   }
@@ -1469,78 +1560,6 @@ export class Dashboard {
     return panel;
   }
 
-  raffleForm(roles, limits = {}) {
-    const role = roleField('targetRole', '', roles, { all: true });
-    // Raffle targeting does not grant roles, so higher/managed roles may be selected.
-    [...role.input.options].forEach((option) => { option.disabled = false; });
-    const winners = numeric('winners', 1, 1, limits.maxWinners || 50);
-    const amount = numeric('raffleAmount', Math.min(100, limits.maxAmountXp || 100), 1, limits.maxAmountXp || 1000000);
-    const form = element('form', { class: 'or-form' }, [role.node, winners.node, amount.node]);
-    const result = element('div');
-    const previewButton = button('previewRaffle', () => {}, '', { type: 'submit' });
-    let snapshot;
-    let snapshotBody;
-    const read = () => ({
-      ...(role.read() ? { roleId: role.read() } : {}),
-      winners: winners.read(),
-      amount: amount.read(),
-    });
-    const execute = button('executeRaffle', async () => {
-      if (!snapshot || canonical(read()) !== snapshotBody) return;
-      if (snapshot.expiresAt && new Date(snapshot.expiresAt).getTime() <= Date.now()) {
-        result.replaceChildren(p('expiredPreview'));
-        return;
-      }
-      try {
-        const response = await this.mutate(`raffle:${snapshot.previewId}`, '/api/raffles', {
-          previewId: snapshot.previewId,
-        }, {
-          title: 'executeRaffle', preview: [p('danger'), details(snapshot)], draftId: 'raffle:preview',
-        });
-        if (response) {
-          snapshot = null;
-          execute.disabled = true;
-          result.replaceChildren(heading('result', 3), resultView(response));
-        }
-      } catch { /* A retry always refers to the same candidate snapshot. */ }
-    }, 'or-danger', { disabled: true });
-    form.addEventListener('input', () => {
-      snapshot = null;
-      execute.disabled = true;
-      result.replaceChildren();
-      this.markDirty('raffle:preview', true);
-      try {
-        this.client.draft('raffle:preview', read());
-      } catch (error) { this.error(error); }
-    });
-    const draft = this.client.draft('raffle:preview');
-    if (draft) {
-      role.input.value = draft.roleId || '';
-      winners.input.value = draft.winners;
-      amount.input.value = draft.amount;
-    }
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      if (!form.reportValidity()) return;
-      previewButton.disabled = true;
-      try {
-        const body = read();
-        if (limits.maxTotalXp && body.winners * body.amount > limits.maxTotalXp) {
-          throw new Error(t('invalid'));
-        }
-        snapshot = await this.client.request('/api/raffles/preview', { method: 'POST', body });
-        snapshotBody = canonical(body);
-        result.replaceChildren(heading('snapshot', 3), pairs([
-          ['candidateCount', snapshot.candidateCount], ['winners', snapshot.winners ?? body.winners],
-          ['totalXp', snapshot.totalXp ?? body.winners * body.amount], ['previewExpires', date(snapshot.expiresAt)],
-        ]));
-        execute.disabled = false;
-      } catch (error) { this.error(error); } finally { previewButton.disabled = false; }
-    });
-    form.append(previewButton, result, execute);
-    return card([heading('raffle'), p('raffleHelp'), form]);
-  }
-
   async products() {
     const [data, roles, settings] = await Promise.all([
       this.client.request('/api/shop?manage=true'), this.getRoles(), this.client.request('/api/settings'),
@@ -1692,7 +1711,7 @@ function translatedStatus(status) {
     needs_review: 'needsReview',
     processing: 'pending',
   };
-  return status ? t(map[status] || 'unknown') : undefined;
+  return status ? t(Object.hasOwn(map, status) ? map[status] : 'unknown') : undefined;
 }
 
 export function levelForXp(xp) {

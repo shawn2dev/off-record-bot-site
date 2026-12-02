@@ -7,6 +7,111 @@ import {
   adminRolesFromPermissions, memberDisplayName, memberPresentation,
 } from '../scripts/off-record-core.js';
 import { Dashboard, levelForXp } from '../scripts/off-record-dashboard.js';
+import ko, { t, number } from '../scripts/off-record-locale.js';
+
+test('member and administrator labels use experience terminology and lowercase xp without money-like wording', () => {
+  for (const text of Object.values(ko)) {
+    assert.doesNotMatch(text, /\bXP\b|잔액|금액|가격|수수료|환불|손익|원금|배당|베팅|당첨금/);
+  }
+  assert.equal(t('xpUnit'), 'xp');
+  assert.equal(t('price'), '필요 경험치');
+  assert.equal(t('afterBalance'), '구매 후 예상 경험치');
+  assert.equal(t('feePercent'), '차감 비율 (%)');
+  assert.equal(t('refundOrder'), '사용 경험치 반환');
+  assert.equal(t('balanceAfter'), '처리 후 보유 경험치');
+  assert.equal(t('netXp'), '확정 경험치 변동');
+  assert.equal(`${number(1234)} ${t('xpUnit')}`, '1,234 xp');
+  assert.equal(`${number(-0.001)} ${t('xpUnit')}`, '-0.001 xp');
+});
+
+test('experience adjustment supports exact assignment, zero only for assignment, and restored drafts', () => {
+  const previousDocument = globalThis.document;
+  const previousNode = globalThis.Node;
+  class TestNode {
+    constructor(tag) {
+      this.tag = tag;
+      this.children = [];
+      this.listeners = {};
+      this.value = '';
+    }
+
+    set textContent(value) { this.text = String(value); }
+    get textContent() { return this.text || this.children.map((child) => child.textContent).join(''); }
+    setAttribute(key, value) { this[key] = String(value); }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    append(...children) {
+      this.children.push(...children);
+      if (this.tag === 'select') {
+        this.value = (this.children.find((child) => child.selected !== undefined)
+          || this.children[0])?.value || '';
+      }
+    }
+  }
+  globalThis.Node = TestNode;
+  globalThis.document = {
+    createElement: (tag) => new TestNode(tag),
+    createTextNode: (value) => Object.assign(new TestNode(), { textContent: String(value) }),
+  };
+  try {
+    let fields;
+    let read;
+    let saved;
+    const app = {
+      client: { draft: () => saved },
+      markDirty: () => {},
+      actionForm(id, controls, label, readBody, path) {
+        assert.equal(id, 'xp:adjust');
+        assert.equal(path, '/api/xp/adjust');
+        fields = controls;
+        read = readBody;
+        return Dashboard.prototype.actionForm.call(this, id, controls, label, readBody, path);
+      },
+    };
+    Dashboard.prototype.xpAdjust.call(app);
+    let [user, amount, operation, reason] = fields;
+    assert.deepEqual(operation.input.children.map((option) => [option.value, option.textContent]), [
+      ['add', '추가'], ['remove', '제거'], ['set', '지정'],
+    ]);
+    assert.equal(amount.input.min, '1');
+    assert.equal(amount.input.max, '1000000000');
+    user.input.value = ' 123456789012345678 ';
+    reason.input.value = ' 지정 사유 ';
+    operation.input.value = 'set';
+    operation.input.listeners.change();
+    assert.equal(amount.input.min, '0');
+    for (const value of ['0', '750', '1000000000']) {
+      amount.input.value = value;
+      assert.deepEqual(read(), {
+        userId: '123456789012345678', amount: Number(value), operation: 'set', reason: '지정 사유',
+      });
+    }
+    for (const value of ['', '-1', '0.5', '1000000001']) {
+      amount.input.value = value;
+      assert.throws(read, /입력값/);
+    }
+    for (const mode of ['add', 'remove']) {
+      operation.input.value = mode;
+      operation.input.listeners.change();
+      assert.equal(amount.input.min, '1');
+      amount.input.value = '0';
+      assert.throws(read, /입력값/);
+      amount.input.value = '5';
+      assert.equal(read().operation, mode);
+      assert.equal(read().amount, 5);
+    }
+    saved = { values: ['123456789012345678', '0', 'set', '복원한 사유'] };
+    Dashboard.prototype.xpAdjust.call(app);
+    [user, amount, operation, reason] = fields;
+    assert.equal(operation.read(), 'set');
+    assert.equal(amount.input.min, '0');
+    assert.deepEqual(read(), {
+      userId: user.read(), amount: 0, operation: 'set', reason: reason.read(),
+    });
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.Node = previousNode;
+  }
+});
 
 test('member names and nested display-only details never replace IDs in actual request bodies', () => {
   const id = '123456789012345678';
@@ -25,6 +130,14 @@ test('member names and nested display-only details never replace IDs in actual r
   assert.equal(displayed.reason, id);
   assert.equal(displayed.key, 'unchanged-key');
   assert.equal(canonical(raw), snapshot);
+});
+
+test('raffle dashboard is settings-only and cannot be opened with the retired execute permission', () => {
+  const route = routeFor('#/admin/raffle');
+  assert.equal(route[2], 'raffle.manage');
+  assert.equal(can({ permissions: ['raffle.execute'] }, route[2]), false);
+  assert.equal(can({ permissions: ['raffle.manage'] }, route[2]), true);
+  assert.equal(Dashboard.prototype.raffleForm, undefined);
 });
 
 test('member name lookup deduplicates targets without adding names to mutation bodies', async () => {
