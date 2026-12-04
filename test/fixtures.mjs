@@ -13,10 +13,11 @@ export const member = {
   attendance: { total: 24, streak: 8, totalRank: 7, streakRank: 3 },
 };
 export const roles = [
-  { id: '123456789012345001', name: '보라빛 기록', manageable: true },
-  { id: '123456789012345002', name: '서버 관리자', manageable: true, dangerous: true },
-  { id: '123456789012345003', name: '통합 역할', manageable: false, managed: true },
-  { id: '123456789012345004', name: '새 상품 역할', manageable: true },
+  { id: '123456789012345001', name: '보라빛 기록', position: 2, manageable: true },
+  { id: '123456789012345002', name: '서버 관리자', position: 5, manageable: true, dangerous: true },
+  { id: '123456789012345003', name: '통합 역할', position: 3, manageable: false, managed: true },
+  { id: '123456789012345004', name: '새 상품 역할', position: 1, manageable: true },
+  { id: '123456789012345005', name: '상위 상품 역할', position: 4, manageable: true },
 ];
 const product = {
   id: '1', version: 2, title: '보라빛 기록', description: '우리만의 특별한 역할이에요.',
@@ -42,8 +43,17 @@ export const sections = Object.fromEntries(Object.entries({
   }])),
 }).map(([id, value]) => [id, { version: 1, value }]));
 
-export function fixtureResponse(path) {
+export function fixtureResponse(path, { method, body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
+  if (url.pathname === '/api/products/reorder' && method === 'POST') {
+    const ordered = JSON.parse(body).items.map(({ id, version }, sortOrder) => {
+      const item = products.find((candidate) => candidate.id === id);
+      if (!item || item.version !== version) throw new Error('Stale fixture product');
+      return { ...item, sortOrder, version: version + Number(item.sortOrder !== sortOrder) };
+    });
+    products.splice(0, products.length, ...ordered);
+    return { items: ordered.map(({ id, version, sortOrder }) => ({ id, version, sortOrder })) };
+  }
   if (url.pathname === '/api/me') return member;
   if (url.pathname === '/api/owner/guild') return {
     guildId: member.guildId, guildName: '테스트 서버', version: 0, pendingRaffles: 0,

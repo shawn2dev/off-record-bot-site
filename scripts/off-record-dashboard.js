@@ -97,7 +97,7 @@ const numeric = (key, value, min = 0, max = Number.MAX_SAFE_INTEGER, step = 1) =
 const toggle = (key, value) => field(key, value, { type: 'checkbox' });
 
 function roleField(key, value, roles, {
-  multiple = false, locked = false, all = false, restricted = false,
+  multiple = false, locked = false, all = false, restricted = false, searchable = false,
 } = {}) {
   const items = roles.map((role) => ({
     id: role.id,
@@ -112,12 +112,12 @@ function roleField(key, value, roles, {
   }
   if (!multiple) items.unshift({ id: '', label: t(all ? 'allMembers' : 'chooseRole') });
   if (value && !multiple && !items.some(({ id }) => id === value)) {
-    items.push({ id: value, label: value, disabled: true });
+    items.push({ id: value, label: searchable ? t('roleUnavailable') : value, disabled: true });
   }
   const control = field(key, value, {
     type: 'select', multiple, items, disabled: locked,
   });
-  if (!multiple) return control;
+  if (!multiple && !searchable) return control;
   const label = element('span', {
     id: `${control.input.id}-label`, class: 'or-field-label', text: t(key),
   });
@@ -131,14 +131,21 @@ function roleField(key, value, roles, {
     type: 'search', placeholder: t('roleSearch'), 'aria-label': t('roleSearch'),
   });
   const empty = p('noRoleMatches', 'or-muted');
+  let picker;
   const options = [...control.input.options].map((option) => {
     const checkbox = element('input', {
-      type: 'checkbox',
+      type: multiple ? 'checkbox' : 'radio',
+      name: multiple ? undefined : `${control.input.id}-choice`,
       value: option.value,
       disabled: locked || option.disabled,
       oninput: (event) => {
         event.stopPropagation();
-        option.selected = checkbox.checked;
+        if (multiple) option.selected = checkbox.checked;
+        else {
+          [...control.input.options].forEach((item) => { item.selected = item === option; });
+          picker.open = false;
+          summary.focus();
+        }
         control.input.dispatchEvent(new Event('input', { bubbles: true }));
       },
     });
@@ -156,9 +163,10 @@ function roleField(key, value, roles, {
   const update = () => {
     options.forEach(({ option, checkbox }) => { checkbox.checked = option.selected; });
     const selected = [...control.input.selectedOptions].map((option) => option.textContent);
+    const emptySelection = multiple ? 'noRoleSelection' : 'chooseRole';
     summary.textContent = selected.length
       ? `${selected[0]}${selected.length > 1 ? ` · ${number(selected.length)}${t('roleCount')}` : ''}`
-      : t(all ? 'allMembers' : 'noRoleSelection');
+      : t(all ? 'allMembers' : emptySelection);
     summary.title = selected.join(', ');
   };
   const filter = (event) => {
@@ -171,13 +179,18 @@ function roleField(key, value, roles, {
   };
   search.addEventListener('input', filter);
   search.addEventListener('change', (event) => event.stopPropagation());
-  const picker = element('details', { class: 'or-role-picker' }, [
+  picker = element('details', { class: 'or-role-picker' }, [
     summary,
     element('div', { class: 'or-role-dropdown' }, [
       search,
       element('div', { class: 'or-role-options' }, [...options.map(({ node }) => node), empty]),
       button('clearSelection', () => {
         [...control.input.options].forEach((option) => { option.selected = false; });
+        if (!multiple) {
+          control.input.value = '';
+          picker.open = false;
+          summary.focus();
+        }
         control.input.dispatchEvent(new Event('input', { bubbles: true }));
       }, 'or-secondary', { disabled: locked }),
     ]),
@@ -297,23 +310,25 @@ function resultView(result) {
 }
 
 function formValues(container) {
-  return [...container.querySelectorAll('input[name], textarea[name], select[name]')].map((input) => {
-    if (input.type === 'checkbox') return input.checked;
-    if (input.multiple) return [...input.selectedOptions].map(({ value }) => value);
-    return input.value;
-  });
+  return [...container.querySelectorAll('input[name], textarea[name], select[name]')]
+    .filter((input) => input.type !== 'radio').map((input) => {
+      if (input.type === 'checkbox') return input.checked;
+      if (input.multiple) return [...input.selectedOptions].map(({ value }) => value);
+      return input.value;
+    });
 }
 
 function restoreValues(container, values = []) {
-  [...container.querySelectorAll('input[name], textarea[name], select[name]')].forEach((input, index) => {
-    const value = values[index];
-    if (value === undefined) return;
-    if (input.type === 'checkbox') input.checked = value;
-    else if (input.multiple) {
-      [...input.options].forEach((option) => { option.selected = value.includes(option.value); });
-      input.dispatchEvent(new Event('input'));
-    } else input.value = value;
-  });
+  [...container.querySelectorAll('input[name], textarea[name], select[name]')]
+    .filter((input) => input.type !== 'radio').forEach((input, index) => {
+      const value = values[index];
+      if (value === undefined) return;
+      if (input.type === 'checkbox') input.checked = value;
+      else if (input.multiple) {
+        [...input.options].forEach((option) => { option.selected = value.includes(option.value); });
+        input.dispatchEvent(new Event('input'));
+      } else input.value = value;
+    });
 }
 
 async function confirmAction(title, content, actionLabel = 'confirm') {
@@ -580,7 +595,10 @@ export class Dashboard {
         if (!cursor || seen.has(cursor)) break;
         seen.add(cursor);
       }
-      this.roles = [...new Map(items.map((role) => [role.id, role])).values()];
+      this.roles = [...new Map(items.map((role) => [role.id, role])).values()].sort(
+        (a, b) => (b.position ?? 0) - (a.position ?? 0)
+          || a.id.length - b.id.length || a.id.localeCompare(b.id),
+      );
     }
     return this.roles;
   }
@@ -639,7 +657,7 @@ export class Dashboard {
 
   async mutate(id, path, body, {
     method = 'POST', title = 'confirm', preview, draftId = id, keyed = true,
-    actionLabel = 'confirm', summary,
+    actionLabel = 'confirm', summary, confirm = true,
   } = {}) {
     if (this.busy) return null;
     this.busy = true;
@@ -649,7 +667,9 @@ export class Dashboard {
         this.renderPending();
       }
       const shownPreview = typeof preview === 'function' ? preview() : preview;
-      if (!(await confirmAction(title, shownPreview || p('danger'), actionLabel))) return null;
+      if (confirm && !(await confirmAction(title, shownPreview || p('danger'), actionLabel))) {
+        return null;
+      }
       this.client.prepare(id, path, body, method, { keyed, summary });
       this.renderPending();
       this.readError = false;
@@ -1316,6 +1336,17 @@ export class Dashboard {
     form.append(body, validation, state, element('div', { class: 'or-actions' }, [save, discard]), latestArea);
     form.addEventListener('input', () => { restored = true; hasEdits = true; refresh(); });
     form.addEventListener('change', () => { restored = true; hasEdits = true; refresh(); });
+    if (product) {
+      form.addEventListener('productorderchange', ({ detail }) => {
+        if (version !== detail.previousVersion) return;
+        const sort = form.querySelector('[name="sortOrder"]');
+        if (sort.value === String(initial.sortOrder)) sort.value = String(detail.sortOrder);
+        initial.sortOrder = detail.sortOrder;
+        version = detail.version;
+        baselineVersion = detail.version;
+        refresh();
+      });
+    }
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       refresh();
@@ -1706,8 +1737,20 @@ export class Dashboard {
     const [data, roles, settings] = await Promise.all([
       this.client.request('/api/shop?manage=true'), this.getRoles(), this.client.request('/api/settings'),
     ]);
-    const view = element('div');
-    const editorArea = element('div');
+    const seen = new Set();
+    while (data.nextCursor) {
+      if (seen.has(data.nextCursor)) throw new Error(t('error'));
+      seen.add(data.nextCursor);
+      // Reordering needs a complete snapshot, including products on later pages.
+      // eslint-disable-next-line no-await-in-loop
+      const page = await this.client.request(`/api/shop?manage=true&after=${encodeURIComponent(data.nextCursor)}`);
+      data.items.push(...page.items);
+      data.nextCursor = page.nextCursor;
+    }
+    let products = data.items || [];
+    const view = element('div', { class: 'or-product-management' });
+    const editorArea = element('div', { class: 'or-product-editor' });
+    let activeEditor;
     const open = async (product, restoring = false) => {
       if (!restoring && this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) return;
       const value = product || {
@@ -1724,25 +1767,136 @@ export class Dashboard {
         product: true,
       });
       editorArea.replaceChildren(heading(product ? 'editProduct' : 'addProduct'), editor);
+      activeEditor = product ? { id: product.id, form: editor.querySelector('form') } : null;
       editorArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     const list = element('div', { class: 'or-grid or-product-grid' });
-    const append = (items) => items.forEach((product) => list.append(card([
-      element('h2', { text: product.title }), pairs([
-        ['price', `${number(product.priceXp)} ${t('xpUnit')}`],
-        ['productVersion', product.version], ['role', product.roleId],
-      ]), product.roleLocked ? badge('roleLocked') : null,
-      button('edit', () => open(product), 'or-secondary'),
-    ], 'or-product')));
-    append(data.items || []);
+    const cards = new Map();
+    const handles = new Map();
+    const requestId = 'products:reorder';
+    let dragging;
+    let saving = false;
+    const available = () => !saving && !this.busy && !this.client.state.requests[requestId];
+    const updateControls = () => {
+      list.setAttribute('aria-busy', String(saving));
+      cards.forEach((node, id) => {
+        node.setAttribute('draggable', String(available()));
+        handles.get(id).disabled = !available();
+      });
+    };
+    const clearDrag = () => {
+      dragging = null;
+      cards.forEach((node) => node.classList.remove('or-drop-target', 'or-dragging'));
+    };
+    const reorder = async (from, to) => {
+      if (!available() || from === to || to < 0 || to >= products.length) return;
+      const previous = products;
+      const next = [...products];
+      next.splice(to, 0, ...next.splice(from, 1));
+      const items = next.map(({ id, version }) => ({ id, version }));
+      products = next;
+      list.replaceChildren(...next.map(({ id }) => cards.get(id)));
+      saving = true;
+      clearDrag();
+      updateControls();
+      try {
+        const result = await this.mutate(requestId, '/api/products/reorder', { items }, {
+          confirm: false, title: 'sortOrder',
+        });
+        if (!result) {
+          products = previous;
+          list.replaceChildren(...previous.map(({ id }) => cards.get(id)));
+          return;
+        }
+        result.items.forEach((item) => {
+          const product = products.find(({ id }) => id === item.id);
+          const previousVersion = product.version;
+          Object.assign(product, item);
+          if (activeEditor?.id === item.id) {
+            activeEditor.form.dispatchEvent(new CustomEvent('productorderchange', {
+              detail: { ...item, previousVersion },
+            }));
+          }
+        });
+      } catch (error) {
+        products = previous;
+        list.replaceChildren(...previous.map(({ id }) => cards.get(id)));
+        this.error(error, '/api/products/reorder');
+        if (error.status === 409) {
+          this.client.forget(requestId);
+          this.renderPending();
+          if (!this.dirty && this.currentRoute === 'admin/products') await this.render();
+        }
+        // Uncertain requests remain available for an idempotent retry.
+      } finally {
+        saving = false;
+        updateControls();
+      }
+    };
+    products.forEach((product) => {
+      const handle = button('moveProduct', () => {}, 'or-secondary or-product-drag-handle', {
+        title: t('productReorderHelp'),
+        'aria-label': `${product.title} · ${t('moveProduct')}`,
+        onkeydown: async (event) => {
+          if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+          event.preventDefault();
+          const from = products.indexOf(product);
+          await reorder(from, from + (event.key === 'ArrowUp' ? -1 : 1));
+          handle.focus();
+        },
+      });
+      const node = card([
+        element('div', { class: 'or-product-header' }, [element('h2', { text: product.title }), handle]),
+        pairs([
+          ['price', `${number(product.priceXp)} ${t('xpUnit')}`],
+          ['role', product.roleName || roles.find(({ id }) => id === product.roleId)?.name || t('roleUnavailable')],
+        ]), product.roleLocked ? badge('roleLocked') : null,
+        button('edit', () => open(product), 'or-secondary'),
+      ], 'or-product');
+      node.setAttribute('data-product-id', product.id);
+      node.addEventListener('dragstart', (event) => {
+        if (!available()) { event.preventDefault(); return; }
+        dragging = product.id;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', product.id);
+        node.classList.add('or-dragging');
+      });
+      node.addEventListener('dragover', (event) => {
+        if (!dragging || dragging === product.id || !available()) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        node.classList.add('or-drop-target');
+      });
+      node.addEventListener('dragleave', (event) => {
+        if (!node.contains(event.relatedTarget)) node.classList.remove('or-drop-target');
+      });
+      node.addEventListener('drop', (event) => {
+        event.preventDefault();
+        const result = dragging
+          ? reorder(products.findIndex(({ id }) => id === dragging), products.indexOf(product))
+          : undefined;
+        clearDrag();
+        return result;
+      });
+      node.addEventListener('dragend', clearDrag);
+      cards.set(product.id, node);
+      handles.set(product.id, handle);
+      list.append(node);
+    });
+    updateControls();
     if (!list.children.length) list.append(p('empty'));
     if (settings.sections?.shop) {
       view.append(this.settingEditor('shop', settings.sections.shop, (value) => (
         this.simpleFields('shop', value, roles)
       )));
     }
-    view.append(button('addProduct', () => open()), list, editorArea);
-    this.appendMore(view, data, '/api/shop?manage=true', append, 'after');
+    view.append(
+      element('div', { class: 'or-actions or-product-toolbar' }, [
+        button('addProduct', () => open()), p('productReorderHelp', 'or-muted'),
+      ]),
+      list,
+      editorArea,
+    );
     const savedEditor = this.client.draft('products:editor');
     if (savedEditor) {
       const saved = this.client.draft(`product:${savedEditor.id}`);
@@ -1761,7 +1915,7 @@ export class Dashboard {
     const title = field('title', value.title, { required: true, maxlength: 100 });
     const description = field('description', value.description, { type: 'textarea', maxlength: 4096, rows: 6 });
     const role = roleField('role', value.roleId, availableRoles, {
-      locked: original?.roleLocked, restricted: true,
+      locked: original?.roleLocked, restricted: true, searchable: true,
     });
     const price = numeric('price', value.priceXp, 1, 1000000000);
     const sort = numeric('sortOrder', value.sortOrder, -1000000, 1000000);
@@ -1778,7 +1932,8 @@ export class Dashboard {
     });
     const update = () => {
       const product = read();
-      const roleName = roles.find(({ id }) => id === product.roleId)?.name || product.roleId || '—';
+      const roleName = roles.find(({ id }) => id === product.roleId)?.name
+        || (product.roleId ? t('roleUnavailable') : '—');
       preview.replaceChildren(
         card([
           heading('discordPreview', 3), heading('selectPreview', 4),

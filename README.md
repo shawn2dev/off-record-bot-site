@@ -144,6 +144,17 @@ exclude `productRegistered` roles from `GET /api/roles`, including disabled
 products and products outside the current shop page. Editing retains the
 original product's role, while stale drafts are validated against available
 roles. The backend independently rejects duplicate role registration.
+Product cards display role names and omit the product version. The new-product
+toolbar and editor heading have separate spacing. Product management loads all
+shop pages before enabling drag-and-drop; dropping a card saves the entire order
+immediately, without confirmation. The **순서 이동** handle also supports up/down
+arrow keys. Ordering is shared with the member shop and Discord shop. Saves use
+the existing pending-request/idempotency flow; failed saves restore the displayed
+order, and stale snapshots are refreshed without discarding dirty editors.
+An open product editor adopts its updated ordering version while retaining
+unsaved field changes. The searchable single-role picker follows Discord's
+top-to-bottom role hierarchy after all role pages are loaded, retaining disabled
+unsafe options, duplicate-role filtering and locked existing selections.
 
 Manual nickname synchronization is dashboard-only. Nickname settings do not fetch
 job history; the **로그 보기** link opens `#/admin/nickname/logs` and displays

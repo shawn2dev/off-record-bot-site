@@ -135,6 +135,8 @@ const ko = {
   addProduct: '새 상품',
   edit: '편집',
   editProduct: '상품 편집',
+  moveProduct: '순서 이동',
+  productReorderHelp: '카드를 드래그해 놓으면 순서가 바로 저장돼요. 순서 이동 버튼에서 위·아래 방향키도 사용할 수 있어요.',
   roleLocked: '구매·지급 이력이 있어 역할을 변경할 수 없어요.',
   chooseRole: '역할을 선택해 주세요',
   unsafeRole: '관리 역할·위험한 역할·봇이 지급할 수 없는 역할은 선택할 수 없어요.',

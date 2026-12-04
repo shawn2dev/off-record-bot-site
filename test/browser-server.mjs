@@ -24,7 +24,7 @@ const server = createServer(async (request, response) => {
         const client = new OffRecordClient({origin:'https://api.offrecord.test', fetcher:async(url,init)=>{
           window.fixtureRequests.push({url,method:init.method,body:init.body});
           const failure=window.fixtureFailures[new URL(url).pathname];
-          return failure?Response.json(failure.body,{status:failure.status}):Response.json(fixtureResponse(url));
+          return failure?Response.json(failure.body,{status:failure.status}):Response.json(fixtureResponse(url,{method:init.method,body:init.body}));
         }});
         client.initialize=async()=>{client.token='fixture-only';client.expiresAt=Date.now()+300000;return {}};
         window.fixtureApp=await mountDashboard(document.querySelector('.off-record'),{client});

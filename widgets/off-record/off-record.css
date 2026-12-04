@@ -396,6 +396,38 @@ body.off-record-page main > .section > div {
   font-size: 12px;
 }
 
+.off-record .or-product-editor:not(:empty) {
+  margin-top: 32px;
+}
+
+.off-record .or-product-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.off-record .or-product-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.off-record .or-product .or-product-drag-handle {
+  flex-shrink: 0;
+  width: auto;
+  margin: 0;
+  cursor: grab;
+}
+
+.off-record .or-product.or-dragging {
+  opacity: 0.5;
+}
+
+.off-record .or-product.or-drop-target {
+  border-color: var(--or-accent);
+  box-shadow: 0 0 0 2px var(--or-accent);
+}
+
 .off-record .or-description,
 .off-record-dialog .or-description {
   overflow-wrap: anywhere;
@@ -642,6 +674,14 @@ body.off-record-page main > .section > div {
   flex-wrap: wrap;
   gap: 10px;
   margin: 18px 0 0;
+}
+
+.off-record .or-product-toolbar {
+  margin-bottom: 20px;
+}
+
+.off-record .or-product-toolbar p {
+  margin: 0;
 }
 
 .off-record .or-form > .or-actions {
