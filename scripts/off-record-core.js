@@ -79,6 +79,7 @@ export function validateProduct(product, original, roles) {
     && (!original?.roleLocked || sameRole) && allowedRole;
 }
 
+// here
 export function productState(product, balance, shopEnabled = true) {
   if (product.owned) return 'purchased';
   if (product.pending) return 'pending';
