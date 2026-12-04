@@ -2,7 +2,7 @@
 import { API_ORIGIN } from './off-record-config.js';
 import { OffRecordClient } from './off-record-auth.js';
 import {
-  ROUTES, can, routeFor, integer, safeRole, validateProduct, productState,
+  ROUTES, OWNER_PERMISSIONS, can, routeFor, integer, safeRole, validateProduct, productState,
   shortDescription, canonical, gamePreview, basicOutcomes, validateGame,
   adminRolesFromPermissions, memberDisplayName, memberPresentation,
 } from './off-record-core.js';
@@ -222,6 +222,8 @@ function details(value, names) {
 function memberRequestLabel(path) {
   if (path === '/api/purchases') return 'purchaseAction';
   if (path === '/api/gifts') return 'gift';
+  if (path === '/api/xp/adjust/role') return 'roleAdjustment';
+  if (path === '/api/owner/guild') return 'guildSettings';
   if (/^\/api\/games\/(slots|wheel|oddEven|dice)$/.test(path)) return 'play';
   return null;
 }
@@ -235,6 +237,17 @@ function requestDetails(request, names) {
     if (request.summary?.priceXp !== undefined) {
       values.push(['price', `${number(request.summary.priceXp)} ${t('xpUnit')}`]);
     }
+  } else if (request.path === '/api/owner/guild') {
+    values.push(['targetGuild', request.summary?.guildName ?? request.body.guildId]);
+    values.push(['guildId', request.body.guildId]);
+  } else if (request.path === '/api/xp/adjust/role') {
+    values.push(
+      ['adjustmentRole', request.summary?.roleName ?? request.body.roleId],
+      ['affectedMembers', number(request.summary?.memberCount)],
+      ['operation', t(request.body.operation)],
+      ['perMemberXp', `${number(request.body.amount)} ${t('xpUnit')}`],
+      ['reason', request.body.reason],
+    );
   } else {
     values.push(['amount', `${number(request.body.amount)} ${t('xpUnit')}`]);
     if (request.path === '/api/gifts') {
@@ -255,6 +268,12 @@ function resultView(result) {
   const values = [];
   if (result.game) values.push(['games', t(result.game)], ['result', outcomeLabel(result.outcome)]);
   if (result.userId) values.push(['targetMember', memberDisplayName(result)]);
+  if (result.roleName) values.push(['adjustmentRole', result.roleName]);
+  if (result.memberCount !== undefined) values.push(['affectedMembers', number(result.memberCount)]);
+  if (result.operation) values.push(['operation', t(result.operation)]);
+  if (result.operation === 'remove' && result.zeroedCount !== undefined) {
+    values.push(['zeroedMembers', number(result.zeroedCount)]);
+  }
   if (result.amountXp !== undefined) values.push(['amount', `${number(result.amountXp)} ${t('xpUnit')}`]);
   if (result.feeXp !== undefined) values.push(['fee', `${number(result.feeXp)} ${t('xpUnit')}`]);
   if (result.receivedXp !== undefined) values.push(['recipientGets', `${number(result.receivedXp)} ${t('xpUnit')}`]);
@@ -427,8 +446,8 @@ export class Dashboard {
   navigation() {
     this.nav.replaceChildren();
     const groups = [
-      ['ownerGroup', ROUTES.filter(([, , permission]) => permission === 'access.manage')],
-      ['management', ROUTES.filter(([, , permission]) => permission && permission !== 'access.manage')],
+      ['ownerGroup', ROUTES.filter(([, , permission]) => OWNER_PERMISSIONS.includes(permission))],
+      ['management', ROUTES.filter(([, , permission]) => permission && !OWNER_PERMISSIONS.includes(permission))],
       ['member', ROUTES.filter(([, , permission]) => !permission)],
     ];
     groups.forEach(([label, routes]) => {
@@ -495,7 +514,10 @@ export class Dashboard {
 
   async loadMember() {
     this.me = await this.client.request('/api/me');
-    if (this.client.bindActor(this.me.user.id)) this.memberNames = {};
+    if (this.client.bindActor(this.me.user.id, this.me.guildId)) {
+      this.memberNames = {};
+      this.roles = null;
+    }
     this.memberNames ||= {};
     this.memberNames[this.me.user.id] = this.me.user.displayName;
     this.client.confirmSession();
@@ -585,6 +607,7 @@ export class Dashboard {
               const { key, ...body } = request.body;
               const result = await this.mutate(id, request.path, body, {
                 method: request.method,
+                keyed: Object.hasOwn(request.body, 'key'),
                 title: purchase ? 'purchaseRetryTitle' : 'pendingTitle',
                 actionLabel: purchase ? 'purchaseContinue' : 'retryOriginal',
                 summary: request.summary,
@@ -594,6 +617,10 @@ export class Dashboard {
                 ],
               });
               if (result) {
+                if (request.path === '/api/owner/guild') {
+                  this.guildChanged();
+                  return;
+                }
                 if (await this.refreshMember()) await this.render();
               }
             } catch { /* The same saved request remains available if the retry failed. */ }
@@ -691,7 +718,8 @@ export class Dashboard {
       else if (id === 'admin/products') view = await this.products();
       else if (id === 'admin/orders') view = await this.orderPage();
       else if (id === 'admin/audit') view = await this.records('/api/audit', 'audit');
-      else if (id === 'admin/xp') view = this.xpAdjust();
+      else if (id === 'admin/xp') view = await this.xpAdjustPage();
+      else if (id === 'owner/guild') view = await this.guildSettings();
       else if (id === 'admin/nickname/logs') view = await this.nicknameLogs();
       else view = await this.settingsPage(id.split('/')[1]);
       if (generation !== this.generation) return;
@@ -991,7 +1019,7 @@ export class Dashboard {
     return card([heading('play'), p('gameHelp'), action]);
   }
 
-  actionForm(id, fields, label, read, path, title = label) {
+  actionForm(id, fields, label, read, path, title = label, { prepare } = {}) {
     const form = element('form', { class: 'or-form' }, fields.map((item) => item.node));
     const saved = this.client.draft(id);
     if (saved?.values) {
@@ -1010,18 +1038,21 @@ export class Dashboard {
     form.addEventListener('input', remember);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (!form.reportValidity() || this.busy) return;
+      if (!form.reportValidity() || this.busy || submit.disabled) return;
+      submit.disabled = true;
       try {
         const body = read();
         if (body.userId && !/^\d{15,20}$/.test(body.userId)) throw new Error(t('invalid'));
-        const response = await this.mutate(id, typeof path === 'function' ? path() : path, body, {
+        const prepared = prepare ? await prepare(body) : { body };
+        const response = await this.mutate(id, typeof path === 'function' ? path() : path, prepared.body, {
           title,
-          preview: () => [
+          summary: prepared.summary,
+          preview: prepared.preview || (() => [
             p('danger'),
             pairs(Object.entries(memberPresentation(body, this.memberNames)).map(([key, value]) => [
               key === 'userId' ? 'targetMember' : key, t(String(value)),
             ])),
-          ],
+          ]),
         });
         if (response) {
           result.replaceChildren(heading('result', 3), resultView(response));
@@ -1029,7 +1060,9 @@ export class Dashboard {
             this.content.querySelector('.or-metrics')?.replaceWith(this.metrics());
           }
         }
-      } catch (error) { if (!error.status) this.error(error); }
+      } catch (error) {
+        if (!error.status || prepare) this.error(error, typeof path === 'string' ? path : undefined);
+      } finally { submit.disabled = false; }
     });
     return form;
   }
@@ -1057,6 +1090,135 @@ export class Dashboard {
     operation.input.addEventListener('change', updateMinimum);
     updateMinimum();
     return card([p('danger'), p('adjustHelp'), form]);
+  }
+
+  async xpAdjustPage() {
+    const roles = await this.getRoles();
+    const target = field('adjustmentTarget', 'individual', {
+      type: 'select',
+      items: [
+        { id: 'individual', label: t('individualMember') },
+        { id: 'role', label: t('roleMembers') },
+      ],
+    });
+    const individual = this.xpAdjust();
+    const role = this.xpRoleAdjust(roles);
+    const saved = this.client.draft('xp:target');
+    if (['individual', 'role'].includes(saved?.value)) target.input.value = saved.value;
+    const update = () => {
+      individual.hidden = target.read() !== 'individual';
+      role.hidden = target.read() !== 'role';
+    };
+    target.input.addEventListener('change', () => {
+      update();
+      try { this.client.draft('xp:target', { value: target.read() }); } catch (error) { this.error(error); }
+    });
+    update();
+    return element('div', {}, [target.node, individual, role]);
+  }
+
+  xpRoleAdjust(roles) {
+    const role = roleField('adjustmentRole', '', roles);
+    role.input.required = true;
+    const amount = numeric('amount', 1, 1, 1000000000);
+    const operation = field('operation', 'add', {
+      type: 'select', items: ['add', 'remove', 'set'].map((id) => ({ id, label: t(id) })),
+    });
+    const reason = field('reason', '', { type: 'textarea', maxlength: 500, required: true });
+    const form = this.actionForm('xp:adjustRole', [role, amount, operation, reason], 'adjust', () => {
+      if (!roles.some(({ id }) => id === role.read())
+        || !integer(amount.input.value, operation.read() === 'set' ? 0 : 1, 1000000000)
+        || !['add', 'remove', 'set'].includes(operation.read())) throw new Error(t('invalid'));
+      return {
+        roleId: role.read(),
+        amount: amount.read(),
+        operation: operation.read(),
+        reason: reason.read().trim(),
+      };
+    }, '/api/xp/adjust/role', 'roleAdjustment', {
+      prepare: async (body) => {
+        const summary = await this.client.request('/api/xp/adjust/role/preview', {
+          method: 'POST', body,
+        });
+        return {
+          body: { ...body, targetHash: summary.targetHash },
+          summary: { roleName: summary.roleName, memberCount: summary.memberCount },
+          preview: [
+            p('roleAdjustHelp'),
+            requestDetails({
+              path: '/api/xp/adjust/role', body, summary,
+            }),
+          ],
+        };
+      },
+    });
+    const updateMinimum = () => { amount.input.min = operation.read() === 'set' ? '0' : '1'; };
+    operation.input.addEventListener('change', updateMinimum);
+    updateMinimum();
+    return card([p('roleAdjustHelp'), form]);
+  }
+
+  guildChanged() {
+    this.client.resetForGuildChange();
+    this.generation += 1;
+    this.roles = null;
+    this.memberNames = {};
+    this.notice.replaceChildren();
+    this.login('guildChanged');
+  }
+
+  async guildSettings() {
+    const current = await this.client.request('/api/owner/guild');
+    const target = field('targetGuildId', '', { required: true, maxlength: 20 });
+    const draftId = 'guild:change';
+    const saved = this.client.draft(draftId);
+    if (saved?.guildId) {
+      target.input.value = saved.guildId;
+      this.markDirty(draftId, true);
+    }
+    const submit = button('changeGuild', () => {}, '', { type: 'submit' });
+    const form = element('form', { class: 'or-form' }, [target.node, submit]);
+    form.addEventListener('input', () => {
+      this.markDirty(draftId, true);
+      try {
+        this.client.draft(draftId, { guildId: target.read() });
+      } catch (error) { this.error(error); }
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!form.reportValidity() || submit.disabled || this.busy) return;
+      submit.disabled = true;
+      try {
+        const guildId = target.read().trim();
+        if (!/^\d{17,20}$/.test(guildId)) throw new Error(t('invalid'));
+        const preview = await this.client.request('/api/owner/guild/preview', {
+          method: 'POST', body: { guildId },
+        });
+        const result = await this.mutate(draftId, '/api/owner/guild', {
+          guildId, version: preview.version,
+        }, {
+          keyed: false,
+          title: 'changeGuild',
+          summary: { guildName: preview.target.guildName },
+          preview: [
+            p('guildSwitchWarning'),
+            pairs([
+              ['currentGuild', `${preview.guildName} (${preview.guildId})`],
+              ['targetGuild', `${preview.target.guildName} (${guildId})`],
+              ['memberCount', number(preview.target.memberCount)],
+              ['pendingRaffles', number(preview.pendingRaffles)],
+            ]),
+          ],
+        });
+        if (result) this.guildChanged();
+      } catch (error) { this.error(error, '/api/owner/guild'); } finally {
+        submit.disabled = false;
+      }
+    });
+    return card([
+      pairs([['currentGuild', current.guildName], ['guildId', current.guildId]]),
+      p('guildSwitchHelp'), p('guildSwitchWarning'), form,
+    ]);
   }
 
   async settingsPage(section) {

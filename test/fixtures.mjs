@@ -7,6 +7,7 @@ export const permissions = [
 ];
 export const profile = { xp: 1000, level: 5, rank: 11 };
 export const member = {
+  guildId: '858648961811873824',
   user: { id: '123456789012345678', displayName: '기록하는 사람' },
   owner: true, permissions, permissionCatalog: permissions, profile,
   attendance: { total: 24, streak: 8, totalRank: 7, streakRank: 3 },
@@ -43,6 +44,9 @@ export const sections = Object.fromEntries(Object.entries({
 export function fixtureResponse(path) {
   const url = new URL(path, 'https://api.offrecord.test');
   if (url.pathname === '/api/me') return member;
+  if (url.pathname === '/api/owner/guild') return {
+    guildId: member.guildId, guildName: '테스트 서버', version: 0, pendingRaffles: 0,
+  };
   if (url.pathname === '/api/members') return { items: (url.searchParams.get('ids') || '').split(',').map((userId) => ({
     userId, displayName: userId === member.user.id ? member.user.displayName : null,
   })) };

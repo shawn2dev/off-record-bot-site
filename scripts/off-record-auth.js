@@ -90,7 +90,18 @@ export class OffRecordClient {
     this.persist();
   }
 
-  bindActor(userId) {
+  bindActor(userId, guildId) {
+    const changedGuild = guildId && this.state.guildId !== guildId;
+    if (changedGuild) {
+      this.state.drafts = {};
+      this.state.requests = {};
+      this.state.accounts = {};
+      delete this.state.actorId;
+    }
+    if (guildId && this.state.guildId !== guildId) {
+      this.state.guildId = guildId;
+      this.persist();
+    }
     if (this.state.actorId === userId) return false;
     this.state.accounts ||= {};
     if (this.state.actorId) {
@@ -105,6 +116,14 @@ export class OffRecordClient {
     this.state.actorId = userId;
     this.persist();
     return true;
+  }
+
+  resetForGuildChange() {
+    this.token = '';
+    this.expiresAt = 0;
+    this.inFlightReads.clear();
+    this.state = { drafts: {}, requests: {} };
+    this.persist();
   }
 
   async startLogin(restore = false) {

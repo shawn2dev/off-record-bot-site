@@ -1,5 +1,7 @@
 import { t } from './off-record-locale.js';
 
+export const OWNER_PERMISSIONS = ['access.manage', 'guild.manage'];
+
 // routes
 export const ROUTES = [
   ['shop', 'shop'], ['ranking', 'ranking'], ['me', 'me'],
@@ -11,6 +13,7 @@ export const ROUTES = [
   ['admin/products', 'products', 'shop.manage'], ['admin/orders', 'orders', 'orders.manage'],
   ['admin/audit', 'audit', 'audit.view'], ['admin/xp', 'xp', 'xp.adjust'],
   ['admin/access', 'access', 'access.manage'],
+  ['owner/guild', 'guildSettings', 'guild.manage'],
 ];
 
 export function memberDisplayName(record, key = 'userId', names = {}) {
@@ -33,7 +36,7 @@ export function can(me, permission) {
   if (!me) return false;
   if (me.owner) return true;
   if (!permission) return true;
-  if (permission === 'access.manage') return false;
+  if ([].concat(permission).some((id) => OWNER_PERMISSIONS.includes(id))) return false;
   return [].concat(permission).some((id) => me.permissions?.includes(id));
 }
 
@@ -41,7 +44,9 @@ export function adminRolesFromPermissions(original, assignments) {
   const roles = new Set([...Object.keys(original), ...Object.values(assignments).flat()]);
   return Object.fromEntries([...roles].map((roleId) => {
     const granted = Object.entries(assignments)
-      .filter(([permission, ids]) => permission !== 'access.manage' && ids.includes(roleId))
+      .filter(([permission, ids]) => (
+        !OWNER_PERMISSIONS.includes(permission) && ids.includes(roleId)
+      ))
       .map(([permission]) => permission);
     const previous = original[roleId] || [];
     return [roleId, [

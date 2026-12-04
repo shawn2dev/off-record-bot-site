@@ -142,3 +142,26 @@ access), just like the sync action. A direct API URL cannot carry the dashboard'
 in-memory bearer token; the viewer uses the existing authenticated client without
 putting credentials in URLs or making logs public. Verify that saving settings
 and level changes still schedule automatic nickname updates.
+
+Experience adjustment has individual and role target modes. The role mode selects
+one role, shows the server-verified human member count in the confirmation, and
+applies add/remove/set per member. Removal floors insufficient experience at zero.
+The preview and execution use `/api/xp/adjust/role/preview` and
+`/api/xp/adjust/role`; both require `xp.adjust`. Pending requests retain the original
+membership fingerprint and idempotency key. Verify role membership changes reject
+an uncommitted batch, retry does not apply twice, and individual mode still works.
+
+The owner-only **대상 서버 변경** entry uses `#/owner/guild`. It previews a
+server ID through `/api/owner/guild/preview`, then confirms the destination and
+cancellation/refund of active raffles before a versioned POST to `/api/owner/guild`.
+Only the fixed owner is authorized; `guild.manage` is a UI guard, not a delegable
+permission. The backend verifies bot/owner membership and preserves each guild's
+own data/settings. The bot runtime briefly reloads after the response.
+
+After switching, all users must sign in again. Tokens are revoked on the server,
+and the client clears guild-bound pending requests/drafts and role/name caches.
+On the next login, `/api/me.guildId` also isolates state for users who were not
+online during the change. Legacy drafts without a known guild are discarded on
+their first guild-aware login to prevent accidental cross-server writes.
+For UI-only checks use the fixture with mocked owner endpoints; never point
+automated server-switch tests at the live API.

@@ -30,6 +30,47 @@ function harness(overrides = {}) {
   return { client, memory, storage, requests, navigations };
 }
 
+test('guild changes discard previous guild drafts and requests even for the same owner', () => {
+  const { client } = harness();
+  client.bindActor('owner', '111111111111111111');
+  client.draft('xp:adjustRole', { values: ['old-role'] });
+  client.prepare('xp:adjustRole', '/api/xp/adjust/role', {
+    roleId: 'old-role', targetHash: 'old-hash', amount: 50,
+  });
+  client.bindActor('member', '111111111111111111');
+  client.bindActor('owner', '111111111111111111');
+  assert.ok(client.state.requests['xp:adjustRole']);
+  assert.equal(client.bindActor('owner', '222222222222222222'), true);
+  assert.deepEqual(client.state.drafts, {});
+  assert.deepEqual(client.state.requests, {});
+  assert.deepEqual(client.state.accounts, {});
+  assert.equal(client.state.guildId, '222222222222222222');
+  client.bindActor('owner', '111111111111111111');
+  assert.deepEqual(client.state.requests, {});
+});
+
+test('unscoped legacy requests cannot be replayed after binding a guild', () => {
+  const { client } = harness();
+  client.bindActor('owner');
+  client.prepare('adjust', '/api/xp/adjust', { userId: 'old-user', amount: 1 });
+  client.bindActor('owner', '111111111111111111');
+  assert.deepEqual(client.state.requests, {});
+});
+
+test('successful server switching clears bearer credentials, in-flight reads and account drafts', () => {
+  const { client } = harness();
+  client.token = 'old-token';
+  client.expiresAt = Date.now() + 60000;
+  client.bindActor('owner', '111111111111111111');
+  client.draft('old-draft', { value: 'old' });
+  client.inFlightReads.set('/api/settings', { promise: Promise.resolve({}) });
+  client.resetForGuildChange();
+  assert.equal(client.token, '');
+  assert.equal(client.expiresAt, 0);
+  assert.equal(client.inFlightReads.size, 0);
+  assert.deepEqual(client.state, { drafts: {}, requests: {} });
+});
+
 test('identical in-flight reads share one fetch but completed reads are never cached', async () => {
   let resolve;
   let calls = 0;
