@@ -4,7 +4,7 @@ export const OWNER_PERMISSIONS = ['access.manage', 'guild.manage'];
 
 // routes
 export const ROUTES = [
-  ['shop', 'shop'], ['ranking', 'ranking'], ['me', 'me'],
+  ['me', 'me'], ['ranking', 'ranking'], ['shop', 'shop'],
   ['admin', 'summary', 'admin.view'], ['admin/attendance', 'attendance', 'attendance.manage'],
   ['admin/lifecycle', 'lifecycle', 'lifecycle.manage'], ['admin/gift', 'gift', 'gift.manage'],
   ['admin/nickname', 'nickname', 'nickname.manage'], ['admin/games', 'games', 'games.manage'],

@@ -16,6 +16,7 @@ export const roles = [
   { id: '123456789012345001', name: '보라빛 기록', manageable: true },
   { id: '123456789012345002', name: '서버 관리자', manageable: true, dangerous: true },
   { id: '123456789012345003', name: '통합 역할', manageable: false, managed: true },
+  { id: '123456789012345004', name: '새 상품 역할', manageable: true },
 ];
 const product = {
   id: '1', version: 2, title: '보라빛 기록', description: '우리만의 특별한 역할이에요.',
@@ -51,7 +52,11 @@ export function fixtureResponse(path) {
     userId, displayName: userId === member.user.id ? member.user.displayName : null,
   })) };
   if (url.pathname === '/api/shop') return { items: products, profile, enabled: true };
-  if (url.pathname === '/api/roles') return { items: roles };
+  if (url.pathname === '/api/roles') return {
+    items: roles.map((role) => ({
+      ...role, productRegistered: products.some((item) => item.roleId === role.id),
+    })),
+  };
   if (url.pathname === '/api/settings') return { sections };
   if (url.pathname === '/api/rankings') {
     return { items: [{ userId: member.user.id, displayName: '기록하는 사람', rank: 1, xp: 1000, total: 24, streak: 8 }], own: { rank: 11, xp: 1000, total: 24, streak: 8 } };

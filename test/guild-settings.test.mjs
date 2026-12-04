@@ -61,6 +61,25 @@ const makeApp = () => {
   };
 };
 
+test('member navigation shows personal history, rankings and shop in order for all account types', async () => {
+  await withDom(async () => {
+    for (const account of [{ permissions: [] }, { permissions: ['admin.view'] }, { owner: true }]) {
+      const app = {
+        me: { ...account, user: { displayName: '회원' } },
+        nav: new TestNode('nav'), account: new TestNode('div'), renderPending() {},
+        currentRoute: 'ranking',
+      };
+      Dashboard.prototype.navigation.call(app);
+      const heading = app.nav.children.findIndex((child) => child.textContent === t('member'));
+      const links = app.nav.children.slice(heading + 1);
+      assert.deepEqual(links.map((child) => [child.href, child.textContent]), [
+        ['#/me', t('me')], ['#/ranking', t('ranking')], ['#/shop', t('shop')],
+      ]);
+      assert.equal(links[1]['aria-current'], 'page');
+    }
+  });
+});
+
 test('server management is owner-only and cannot be delegated through administrator permissions', async () => {
   const route = routeFor('#/owner/guild');
   assert.equal(route[2], 'guild.manage');

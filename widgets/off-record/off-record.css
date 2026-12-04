@@ -333,6 +333,11 @@ body.off-record-page main > .section > div {
   margin-bottom: 0;
 }
 
+.off-record .or-product-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 18px;
+}
+
 .off-record .or-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -361,7 +366,22 @@ body.off-record-page main > .section > div {
 .off-record .or-product {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
+  padding: 20px;
+  border-radius: 14px;
+  font-size: 13px;
+}
+
+.off-record .or-product h2 {
+  font-size: 19px;
+}
+
+.off-record .or-product h3 {
+  font-size: 15px;
+}
+
+.off-record .or-product h4 {
+  font-size: 13px;
 }
 
 .off-record .or-product h2,
@@ -371,7 +391,9 @@ body.off-record-page main > .section > div {
 
 .off-record .or-product button {
   width: 100%;
-  margin-top: 6px;
+  margin-top: 4px;
+  padding: 8px 14px;
+  font-size: 12px;
 }
 
 .off-record .or-description,
@@ -383,7 +405,11 @@ body.off-record-page main > .section > div {
 .off-record .or-product .or-description {
   flex: 1;
   color: var(--or-muted);
-  font-size: 14px;
+  font-size: 12px;
+}
+
+.off-record .or-web-product-preview .or-description {
+  font-size: 13px;
 }
 
 .off-record .or-price {
@@ -409,6 +435,20 @@ body.off-record-page main > .section > div {
 .off-record .or-muted {
   color: var(--or-muted);
   font-size: 12px;
+}
+
+.off-record .or-product .or-price {
+  margin: 8px 0;
+  font-size: 20px;
+}
+
+.off-record .or-product .or-badge {
+  padding: 3px 8px;
+  font-size: 9px;
+}
+
+.off-record .or-product .or-muted {
+  font-size: 10px;
 }
 
 .off-record .or-error,
@@ -628,6 +668,12 @@ body.off-record-page main > .section > div {
   margin: 0;
   font-weight: 550;
   overflow-wrap: anywhere;
+}
+
+.off-record .or-product .or-pairs {
+  gap: 8px 14px;
+  margin: 10px 0 14px;
+  font-size: 11px;
 }
 
 .off-record .or-tabs {

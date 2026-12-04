@@ -112,6 +112,7 @@ const ko = {
   buyConfirm: '이 역할을 구매할까요?',
   purchaseAction: '역할 상품 구매',
   roleProduct: '역할 상품',
+  productRoleHelp: '이미 상품에 등록된 역할은 제외됩니다. 판매 중지된 상품도 포함되며, 기존 상품의 지급 역할은 그대로 유지할 수 있어요.',
   purchaseRetryTitle: '구매를 이어서 진행할까요?',
   purchaseContinue: '구매 이어서 진행하기',
   purchaseRetryHelp: '처음 확인한 상품과 필요 경험치로 구매를 이어서 진행해요. 아직 구매되지 않았다면 경험치가 차감되고 역할이 지급될 수 있어요. 이미 완료된 같은 구매는 경험치가 다시 차감되지 않아요.',

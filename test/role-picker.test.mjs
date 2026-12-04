@@ -47,6 +47,36 @@ const roles = [
   { id: '123456789012345002', name: '두 번째 역할', dangerous: true },
 ];
 
+test('new product role lists exclude registered roles and reject stale drafts while edits keep their own role', () => {
+  withDom(() => {
+    const available = [
+      { ...roles[0], productRegistered: true },
+      { id: '123456789012345003', name: '새 상품 역할', productRegistered: false },
+    ];
+    const product = {
+      title: '상품', description: '', roleId: '', priceXp: 100, sortOrder: 0, enabled: false,
+    };
+    const created = Dashboard.productFields(product, null, available);
+    const select = descendants(created.nodes).find((node) => node.tagName === 'SELECT');
+    assert.deepEqual(select.options.map((option) => option.value), [
+      '', available[1].id,
+    ]);
+    assert.throws(() => created.validate({ ...product, roleId: roles[0].id }), /invalidProduct/);
+    assert.doesNotThrow(() => created.validate({ ...product, roleId: available[1].id }));
+    const stale = Dashboard.productFields({ ...product, roleId: roles[0].id }, null, available);
+    const staleSelect = descendants(stale.nodes).find((node) => node.tagName === 'SELECT');
+    assert.equal(Object.hasOwn(staleSelect.options.find((option) => option.value === roles[0].id), 'disabled'), true);
+    assert.throws(() => stale.validate(stale.read()), /invalidProduct/);
+    const original = { ...product, roleId: roles[0].id };
+    const edited = Dashboard.productFields(original, original, available);
+    const editSelect = descendants(edited.nodes).find((node) => node.tagName === 'SELECT');
+    assert.deepEqual(editSelect.options.map((option) => option.value), [
+      '', roles[0].id, available[1].id,
+    ]);
+    assert.doesNotThrow(() => edited.validate(original));
+  });
+});
+
 test('role label presses preserve focus until native checkbox activation without swallowing checkbox presses', () => {
   withDom(() => {
     const editor = Dashboard.prototype.simpleFields.call({}, 'raffle', {

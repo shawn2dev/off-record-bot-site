@@ -767,7 +767,7 @@ export class Dashboard {
   async shop() {
     const data = await this.client.request('/api/shop');
     const balance = data.profile?.xp ?? this.me.profile?.xp ?? 0;
-    const grid = element('div', { class: 'or-grid' });
+    const grid = element('div', { class: 'or-grid or-product-grid' });
     const append = (items) => items.forEach((product) => {
       const state = productState(product, balance, data.enabled);
       const buyButton = button(state, async () => {
@@ -1702,6 +1702,7 @@ export class Dashboard {
   }
 
   async products() {
+    this.roles = null;
     const [data, roles, settings] = await Promise.all([
       this.client.request('/api/shop?manage=true'), this.getRoles(), this.client.request('/api/settings'),
     ]);
@@ -1725,14 +1726,14 @@ export class Dashboard {
       editorArea.replaceChildren(heading(product ? 'editProduct' : 'addProduct'), editor);
       editorArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
-    const list = element('div', { class: 'or-grid' });
+    const list = element('div', { class: 'or-grid or-product-grid' });
     const append = (items) => items.forEach((product) => list.append(card([
       element('h2', { text: product.title }), pairs([
         ['price', `${number(product.priceXp)} ${t('xpUnit')}`],
         ['productVersion', product.version], ['role', product.roleId],
       ]), product.roleLocked ? badge('roleLocked') : null,
       button('edit', () => open(product), 'or-secondary'),
-    ])));
+    ], 'or-product')));
     append(data.items || []);
     if (!list.children.length) list.append(p('empty'));
     if (settings.sections?.shop) {
@@ -1754,9 +1755,12 @@ export class Dashboard {
   }
 
   static productFields(value, original, roles) {
+    const availableRoles = roles.filter((role) => (
+      !role.productRegistered || role.id === original?.roleId
+    ));
     const title = field('title', value.title, { required: true, maxlength: 100 });
     const description = field('description', value.description, { type: 'textarea', maxlength: 4096, rows: 6 });
-    const role = roleField('role', value.roleId, roles, {
+    const role = roleField('role', value.roleId, availableRoles, {
       locked: original?.roleLocked, restricted: true,
     });
     const price = numeric('price', value.priceXp, 1, 1000000000);
@@ -1794,19 +1798,19 @@ export class Dashboard {
           element('p', { class: 'or-description', text: product.description }),
           element('strong', { class: 'or-price', text: `${number(product.priceXp)} ${t('xpUnit')}` }),
           element('span', { text: roleName }),
-        ]),
+        ], 'or-product or-web-product-preview'),
       );
     };
     fields.forEach(({ input }) => input.addEventListener('input', update));
     update();
     return {
       nodes: [
-        p('unsafeRole'), ...fields.map((item) => item.node),
+        p('unsafeRole'), p('productRoleHelp'), ...fields.map((item) => item.node),
         original?.roleLocked ? p('roleLocked') : null, preview,
       ].filter(Boolean),
       read,
       validate: (product) => {
-        if (!validateProduct(product, original, roles)) throw new Error('invalidProduct');
+        if (!validateProduct(product, original, availableRoles)) throw new Error('invalidProduct');
       },
     };
   }

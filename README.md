@@ -135,6 +135,16 @@ node test/browser-server.mjs
 문제가 된 역할 이름과 상품 충돌/역할 삭제 여부를 구분하여 안내합니다.
 Discord 관리자 권한이나 봇보다 높은 역할 위치 자체는 관리자 설정의 차단 사유가 아닙니다.
 
+Member navigation is ordered personal history, rankings, then the experience
+shop. Shop cards, product-management cards and the web-product preview use the
+same compact card styling, with card typography reduced by 2px and smaller
+padding/gaps; other dashboard panels and 44px button touch targets are unchanged.
+Product management reloads role metadata when opened. New product role options
+exclude `productRegistered` roles from `GET /api/roles`, including disabled
+products and products outside the current shop page. Editing retains the
+original product's role, while stale drafts are validated against available
+roles. The backend independently rejects duplicate role registration.
+
 Manual nickname synchronization is dashboard-only. Nickname settings do not fetch
 job history; the **로그 보기** link opens `#/admin/nickname/logs` and displays
 paginated JSON from `GET /api/jobs`. It requires `nickname.manage` (or owner
