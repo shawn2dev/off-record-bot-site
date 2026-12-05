@@ -1,4 +1,10 @@
 import { basicOutcomes } from '../scripts/off-record-core.js';
+import { t } from '../scripts/off-record-locale.js';
+
+export const categories = [
+  { id: 'default', name: '열람권' },
+  { id: 'special', name: '특별한 기록' },
+];
 
 export const permissions = [
   'attendance.manage', 'lifecycle.manage', 'access.manage', 'gift.manage', 'nickname.manage',
@@ -22,10 +28,11 @@ export const roles = [
 const product = {
   id: '1', version: 2, title: '보라빛 기록', description: '우리만의 특별한 역할이에요.',
   roleId: roles[0].id, roleName: roles[0].name, priceXp: 100, sortOrder: 1, enabled: true,
+  categoryId: 'default',
 };
 export const products = [
   product, { ...product, id: '2', title: '완료한 기록', purchased: true, owned: true },
-  { ...product, id: '3', title: '이미 보유한 역할', owned: true },
+  { ...product, id: '3', title: '이미 보유한 역할', categoryId: 'special', owned: true },
   { ...product, id: '4', title: '지급 중인 역할', pending: true },
   { ...product, id: '5', title: '<img src=x onerror=alert(1)>', description: '<script>danger()</script>', priceXp: 1500 },
 ];
@@ -33,7 +40,7 @@ export const sections = Object.fromEntries(Object.entries({
   attendance: { rewardXp: 500 }, lifecycle: { resetOnLeave: true },
   access: { adminRoles: { [roles[0].id]: ['attendance.manage'] } },
   gift: { enabled: true, feePercent: 15 },
-  shop: { enabled: true },
+  shop: { enabled: true, intro: t('shopHelp'), categories },
   nickname: { enabled: false, template: '[lv.{레벨}]', excludedRoleIds: [] },
   raffle: { maxAmountXp: 10000, maxDurationMinutes: 1440, adminRoleIds: [], feeEnabled: true, feePercent: 15 },
   games: Object.fromEntries(['slots', 'wheel', 'oddEven', 'dice'].map((kind) => [kind, {
@@ -46,13 +53,36 @@ export const sections = Object.fromEntries(Object.entries({
 export function fixtureResponse(path, { method, body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
   if (url.pathname === '/api/products/reorder' && method === 'POST') {
-    const ordered = JSON.parse(body).items.map(({ id, version }, sortOrder) => {
+    const ordered = JSON.parse(body).items.map(({ id, version, categoryId }, sortOrder) => {
       const item = products.find((candidate) => candidate.id === id);
       if (!item || item.version !== version) throw new Error('Stale fixture product');
-      return { ...item, sortOrder, version: version + Number(item.sortOrder !== sortOrder) };
+      return {
+        ...item, sortOrder, categoryId,
+        version: version + Number(item.sortOrder !== sortOrder || item.categoryId !== categoryId),
+      };
     });
     products.splice(0, products.length, ...ordered);
-    return { items: ordered.map(({ id, version, sortOrder }) => ({ id, version, sortOrder })) };
+    return { items: ordered.map(({ id, version, sortOrder, categoryId }) => ({ id, version, sortOrder, categoryId })) };
+  }
+  if (url.pathname === '/api/settings/shop' && method === 'PUT') {
+    const { version, patch } = JSON.parse(body);
+    if (version !== sections.shop.version) throw new Error('Stale fixture settings');
+    Object.assign(sections.shop.value, patch);
+    sections.shop.version += 1;
+    return sections.shop;
+  }
+  if (url.pathname.startsWith('/api/products') && ['POST', 'PUT'].includes(method)) {
+    const { product: next, version } = JSON.parse(body);
+    const id = url.pathname.split('/')[3];
+    const previous = id ? products.find((item) => item.id === id) : null;
+    if ((previous?.version ?? 0) !== version) throw new Error('Stale fixture product');
+    const saved = {
+      ...next, id: id || String(Math.max(...products.map((item) => Number(item.id))) + 1),
+      version: version + 1, roleName: roles.find((role) => role.id === next.roleId)?.name,
+    };
+    if (previous) Object.assign(previous, saved);
+    else products.push(saved);
+    return { product: saved };
   }
   if (url.pathname === '/api/me') return member;
   if (url.pathname === '/api/owner/guild') return {
@@ -61,7 +91,18 @@ export function fixtureResponse(path, { method, body } = {}) {
   if (url.pathname === '/api/members') return { items: (url.searchParams.get('ids') || '').split(',').map((userId) => ({
     userId, displayName: userId === member.user.id ? member.user.displayName : null,
   })) };
-  if (url.pathname === '/api/shop') return { items: products, profile, enabled: true };
+  if (url.pathname === '/api/shop') {
+    const settings = sections.shop.value;
+    const selected = url.searchParams.get('categoryId');
+    return {
+      ...settings, profile,
+      items: products.filter((item) => !selected || item.categoryId === selected)
+        .map((item) => ({
+          ...item, categoryName: settings.categories.find((category) => category.id === item.categoryId).name,
+        }))
+        .sort((a, b) => a.sortOrder - b.sortOrder || Number(a.id) - Number(b.id)),
+    };
+  }
   if (url.pathname === '/api/roles') return {
     items: roles.map((role) => ({
       ...role, productRegistered: products.some((item) => item.roleId === role.id),

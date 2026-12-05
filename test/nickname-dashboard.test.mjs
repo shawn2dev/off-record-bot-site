@@ -14,6 +14,7 @@ class TestNode {
   setAttribute(key, value) { this[key] = String(value); }
   set textContent(value) { this.text = String(value); }
   get textContent() { return this.text ?? this.children.map((child) => child.textContent).join(''); }
+  get childNodes() { return this.children; }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   addEventListener(type, callback) { this.listeners[type] = callback; }

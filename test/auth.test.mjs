@@ -7,6 +7,7 @@ import {
   OffRecordClient, makeProof, captureAuthCallback,
 } from '../scripts/off-record-auth.js';
 import { Dashboard } from '../scripts/off-record-dashboard.js';
+import { t } from '../scripts/off-record-locale.js';
 
 function harness(overrides = {}) {
   const memory = new Map();
@@ -290,7 +291,7 @@ test('initialization reveals login, expiry, configuration and error screens inst
       { result: { redirecting: false }, expected: [['login', undefined]] },
       { result: { error: 'sessionExpired' }, expected: [['login', 'sessionExpired']] },
       { result: { setup: true }, expected: [['setup']] },
-      { failure: new Error('storage unavailable'), expected: [['login', undefined], ['error', 'storage unavailable']] },
+      { failure: new Error('storage unavailable'), expected: [['error', 'storage unavailable']] },
     ]) {
       const root = { hidden: false };
       const calls = [];
@@ -308,6 +309,7 @@ test('initialization reveals login, expiry, configuration and error screens inst
         setup: () => calls.push(['setup']),
         login: (error) => calls.push(['login', error]),
         error: (error) => calls.push(['error', error.message]),
+        sessionError: (error) => calls.push(['error', error.message]),
       });
       assert.equal(root.hidden, false);
       assert.deepEqual(calls, scenario.expected);
@@ -335,6 +337,7 @@ test('restored member data and the initial view stay hidden until ready, then re
         assert.equal(root.hidden, true);
         app.me = { user: { id: '123456789012345678' } };
       },
+      loadSession: () => Dashboard.prototype.loadSession.call(app),
       render: () => {
         assert.equal(root.hidden, true);
         rendering();
@@ -537,6 +540,261 @@ test('simultaneous expired requests start only one browser-bound restore attempt
   assert.equal(url.searchParams.get('attempt'), client.state.auth.attempt);
 });
 
+test('later expiry notifications cannot show login after automatic navigation has already started', async () => {
+  const { client, navigations } = harness();
+  const states = [];
+  const app = {
+    client,
+    restoring: () => states.push('restoring'),
+    login: (key) => states.push(`login:${key}`),
+    error: (error) => { throw error; },
+  };
+  await Dashboard.prototype.signIn.call(app, true);
+  await Dashboard.prototype.signIn.call(app, true);
+  await Dashboard.prototype.signIn.call(app, true);
+  assert.equal(navigations.length, 1);
+  assert.deepEqual(states, ['restoring']);
+});
+
+test('a protected bootstrap failure restores the session without briefly exposing a login screen', async () => {
+  const previousWindow = globalThis.window;
+  globalThis.window = { addEventListener() {} };
+  let complete;
+  let started;
+  const restoringStarted = new Promise((resolve) => { started = resolve; });
+  const states = [];
+  const app = {
+    root: { hidden: false },
+    client: {
+      initialize: async () => ({}), token: 'fixture-token',
+      startLogin: () => {
+        started();
+        return new Promise((resolve) => { complete = resolve; });
+      },
+    },
+    shell() {},
+    loadMember: async () => { throw Object.assign(new Error('expired'), { status: 401 }); },
+    loadSession: () => Dashboard.prototype.loadSession.call(app),
+    signIn: (restore) => Dashboard.prototype.signIn.call(app, restore),
+    restoring: () => states.push('restoring'),
+    login: () => states.push('login'),
+    error: () => { app.signIn(true); },
+  };
+  const initializing = Dashboard.prototype.initialize.call(app);
+  try {
+    await restoringStarted;
+    assert.deepEqual(states, ['restoring']);
+    assert.equal(app.root.hidden, true);
+  } finally {
+    complete(true);
+    await initializing;
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
+test('route changes do not restart reads or replace the UI during session restoration', async () => {
+  const app = {
+    me: { user: { id: '123456789012345678' } }, authNavigating: true,
+    navigation: () => { throw new Error('Navigation must wait for restoration'); },
+  };
+  await Dashboard.prototype.render.call(app);
+});
+
+test('temporary identity failures preserve the authenticated state and retry verification without showing login', async () => {
+  const previousWindow = globalThis.window;
+  globalThis.window = { addEventListener() {} };
+  const member = { user: { id: '123456789012345678' } };
+  const states = [];
+  let retry;
+  let failing = true;
+  const app = {
+    me: member, root: { hidden: false },
+    client: { initialize: async () => ({}), token: 'fixture-token' },
+    shell() {},
+    loadSession: () => Dashboard.prototype.loadSession.call(app),
+    loadMember: async () => {
+      if (failing) throw Object.assign(new Error('temporary outage'), { status: 503 });
+    },
+    render: async () => states.push('ready'),
+    sessionError: (error, next) => { states.push(error.status); retry = next; },
+    login: () => states.push('login'),
+    content: { focus() {} },
+  };
+  try {
+    await Dashboard.prototype.initialize.call(app);
+    assert.deepEqual(states, [503]);
+    assert.equal(app.root.hidden, false);
+    assert.equal(app.me, member);
+    failing = false;
+    await retry();
+    assert.deepEqual(states, [503, 'ready']);
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
+class AuthNode {
+  constructor(tag) {
+    this.tagName = tag?.toUpperCase();
+    this.children = [];
+    this.attributes = {};
+    this.listeners = {};
+    this.hidden = false;
+  }
+  setAttribute(key, value) { this.attributes[key] = String(value); }
+  set textContent(value) { this.text = String(value); }
+  get textContent() { return this.text ?? this.children.map((child) => child.textContent).join(' '); }
+  get childNodes() { return this.children; }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.text = undefined; this.children = children; }
+  addEventListener(type, callback) { this.listeners[type] = callback; }
+  focus() {}
+}
+
+async function withAuthDom(callback) {
+  const saved = { document: globalThis.document, Node: globalThis.Node, window: globalThis.window };
+  globalThis.Node = AuthNode;
+  globalThis.document = {
+    createElement: (tag) => new AuthNode(tag),
+    createTextNode: (value) => Object.assign(new AuthNode(), { textContent: String(value) }),
+  };
+  globalThis.window = { location: { hash: '#/shop' } };
+  try { await callback(); } finally {
+    Object.entries(saved).forEach(([key, value]) => {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    });
+  }
+}
+
+const authApp = (client) => {
+  const app = new Dashboard(new AuthNode('div'), client);
+  app.content = new AuthNode('main');
+  app.notice = new AuthNode('div');
+  app.navigation = () => {};
+  app.renderPending = () => {};
+  return app;
+};
+
+test('restoration silently preserves the current view, identity and drafts while coalescing unauthorized responses', async () => {
+  await withAuthDom(async () => {
+    let attempts = 0;
+    const drafts = { 'product:1': { value: { title: '미저장' } } };
+    const client = {
+      state: { drafts, requests: {} },
+      startLogin: async () => { attempts += 1; return true; },
+    };
+    const app = authApp(client);
+    const member = { user: { id: '123456789012345678' } };
+    const currentView = Object.assign(new AuthNode('section'), { textContent: '기존 상품' });
+    app.content.append(currentView);
+    app.me = member;
+    app.dirtyForms.add('product:1');
+    app.error({ status: 401, message: t('sessionExpired') });
+    await Promise.resolve();
+    app.error({ status: 401, message: t('sessionExpired') });
+    assert.equal(attempts, 1);
+    assert.equal(app.me, member);
+    assert.equal(app.dirty, true);
+    assert.equal(client.state.drafts, drafts);
+    assert.equal(app.authNavigating, true);
+    assert.equal(app.root.hidden, false);
+    assert.equal(app.content.attributes['aria-busy'], 'true');
+    assert.equal(app.content.children[0], currentView);
+    assert.equal(app.content.textContent, '기존 상품');
+    assert.equal(app.content.inert, true);
+    assert.ok(!app.content.textContent.includes(t('login')));
+    assert.ok(!app.notice.textContent.includes(t('sessionExpired')));
+  });
+});
+
+test('a refused restore still shows the genuine expired-session login UI and clears the busy state', async () => {
+  await withAuthDom(async () => {
+    const app = authApp({ startLogin: async () => false });
+    app.me = { user: { id: '123456789012345678' } };
+    await app.signIn(true);
+    assert.equal(app.authNavigating, false);
+    assert.equal(app.me, null);
+    assert.equal(app.content.attributes['aria-busy'], 'false');
+    assert.equal(app.content.inert, false);
+    assert.equal(app.pendingView, null);
+    assert.ok(app.content.textContent.includes(t('sessionExpired')));
+    assert.ok(app.content.textContent.includes(t('login')));
+  });
+});
+
+test('failed restoration displays an explicit retryable error rather than login or a stuck checking state', async () => {
+  await withAuthDom(async () => {
+    let failing = true;
+    const app = authApp({ startLogin: async () => {
+      if (failing) throw Object.assign(new Error('일시적인 오류'), { status: 503 });
+      return true;
+    } });
+    await app.signIn(true);
+    assert.equal(app.authNavigating, false);
+    assert.equal(app.content.attributes['aria-busy'], 'false');
+    assert.equal(app.content.inert, false);
+    assert.ok(app.notice.textContent.includes('일시적인 오류'));
+    assert.ok(!app.content.textContent.includes(t('login')));
+    const retry = app.content.children[0].children.find((node) => node.tagName === 'BUTTON');
+    failing = false;
+    await retry.listeners.click();
+    assert.equal(app.authNavigating, true);
+    assert.equal(app.content.attributes['aria-busy'], 'true');
+    assert.equal(app.content.inert, true);
+    assert.ok(app.content.textContent.includes(t('error')));
+  });
+});
+
+test('a late page response cannot replace the silently preserved view or mark it idle', async () => {
+  await withAuthDom(async () => {
+    const app = authApp({ startLogin: async () => true });
+    app.me = { user: { id: '123456789012345678' }, permissions: [] };
+    const currentView = Object.assign(new AuthNode('section'), { textContent: '기존 상품' });
+    app.content.append(currentView);
+    let complete;
+    let started;
+    const pending = new Promise((resolve) => { started = resolve; });
+    app.shop = () => {
+      started();
+      return new Promise((resolve) => { complete = resolve; });
+    };
+    const rendering = app.render();
+    await pending;
+    await app.signIn(true);
+    complete(Object.assign(new AuthNode('section'), { textContent: '이전 페이지' }));
+    await rendering;
+    assert.equal(app.content.children[0], currentView);
+    assert.equal(app.content.textContent, '기존 상품');
+    assert.equal(app.content.inert, true);
+    assert.ok(!app.content.textContent.includes('이전 페이지'));
+    assert.equal(app.content.attributes['aria-busy'], 'true');
+  });
+});
+
+test('overlapping page loads preserve the last complete view rather than an intermediate loading message', async () => {
+  await withAuthDom(async () => {
+    const app = authApp({ startLogin: async () => true });
+    app.me = { user: { id: '123456789012345678' }, permissions: [] };
+    const currentView = Object.assign(new AuthNode('section'), { textContent: '기존 상품' });
+    app.content.append(currentView);
+    let complete;
+    app.shop = () => new Promise((resolve) => { complete = resolve; });
+    app.rankings = async () => { throw Object.assign(new Error('expired'), { status: 401 }); };
+    const oldRequest = app.render();
+    window.location.hash = '#/ranking';
+    await app.render();
+    complete(new AuthNode('section'));
+    await oldRequest;
+    assert.equal(app.content.children[0], currentView);
+    assert.equal(app.content.textContent, '기존 상품');
+    assert.equal(app.pendingView, null);
+    assert.equal(app.content.inert, true);
+  });
+});
+
 test('new-product retry compares the actual JSON body, including omitted optional version', () => {
   const { client } = harness();
   const body = { product: { title: '새 상품', priceXp: 100 }, version: undefined };
@@ -557,6 +815,7 @@ test('member receipts and purchase conflicts hide diagnostics without changing a
 
     set textContent(value) { this.value = String(value); }
     get textContent() { return this.value + this.children.map((child) => child.textContent).join(' '); }
+    get childNodes() { return this.children; }
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.value = ''; this.children = children; }
     setAttribute() {}

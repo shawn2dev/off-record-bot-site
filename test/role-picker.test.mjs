@@ -39,6 +39,8 @@ class TestNode {
   querySelectorAll(selector) {
     const nodes = descendants(this.children);
     if (selector === '[name="sortOrder"]') return nodes.filter((node) => node.name === 'sortOrder');
+    if (selector === '[name="categoryId"]') return nodes.filter((node) => node.name === 'categoryId');
+    if (selector.startsWith('.')) return nodes.filter((node) => node.classList.contains(selector.slice(1)));
     if (selector === 'form') return nodes.filter((node) => node.tagName === 'FORM');
     return nodes.filter((node) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(node.tagName) && node.name);
   }
@@ -66,6 +68,7 @@ const roles = [
   { id: '123456789012345001', name: '첫 역할' },
   { id: '123456789012345002', name: '두 번째 역할', dangerous: true },
 ];
+const categories = [{ id: 'default', name: '기본 카테고리' }, { id: 'special', name: '특별한 기록' }];
 
 test('new product role lists exclude registered roles and reject stale drafts while edits keep their own role', async () => {
   await withDom(() => {
@@ -74,21 +77,21 @@ test('new product role lists exclude registered roles and reject stale drafts wh
       { id: '123456789012345003', name: '새 상품 역할', productRegistered: false },
     ];
     const product = {
-      title: '상품', description: '', roleId: '', priceXp: 100, sortOrder: 0, enabled: false,
+      title: '상품', description: '', roleId: '', priceXp: 100, sortOrder: 0, enabled: false, categoryId: 'default',
     };
-    const created = Dashboard.productFields(product, null, available);
+    const created = Dashboard.productFields(product, null, available, categories);
     const select = descendants(created.nodes).find((node) => node.tagName === 'SELECT');
     assert.deepEqual(select.options.map((option) => option.value), [
       '', available[1].id,
     ]);
     assert.throws(() => created.validate({ ...product, roleId: roles[0].id }), /invalidProduct/);
     assert.doesNotThrow(() => created.validate({ ...product, roleId: available[1].id }));
-    const stale = Dashboard.productFields({ ...product, roleId: roles[0].id }, null, available);
+    const stale = Dashboard.productFields({ ...product, roleId: roles[0].id }, null, available, categories);
     const staleSelect = descendants(stale.nodes).find((node) => node.tagName === 'SELECT');
     assert.equal(Object.hasOwn(staleSelect.options.find((option) => option.value === roles[0].id), 'disabled'), true);
     assert.throws(() => stale.validate(stale.read()), /invalidProduct/);
     const original = { ...product, roleId: roles[0].id };
-    const edited = Dashboard.productFields(original, original, available);
+    const edited = Dashboard.productFields(original, original, available, categories);
     const editSelect = descendants(edited.nodes).find((node) => node.tagName === 'SELECT');
     assert.deepEqual(editSelect.options.map((option) => option.value), [
       '', roles[0].id, available[1].id,
@@ -164,9 +167,9 @@ test('the same role-label focus guard preserves shared nickname and permission s
 test('single product role search filters by name and ID without edits, selects once and keeps unsafe and locked roles disabled', async () => {
   await withDom(() => {
     const value = {
-      title: '상품', description: '', roleId: '', priceXp: 100, sortOrder: 0, enabled: false,
+      title: '상품', description: '', roleId: '', priceXp: 100, sortOrder: 0, enabled: false, categoryId: 'default',
     };
-    const editor = Dashboard.productFields(value, null, roles);
+    const editor = Dashboard.productFields(value, null, roles, categories);
     const nodes = descendants(editor.nodes);
     const select = nodes.find((node) => node.tagName === 'SELECT');
     const picker = nodes.find((node) => node.tagName === 'DETAILS');
@@ -187,9 +190,9 @@ test('single product role search filters by name and ID without edits, selects o
     assert.equal(select.hidden, true);
     assert.equal(picker.open, false);
     assert.equal(picker.children[0].textContent, roles[0].name);
-    const locked = Dashboard.productFields({ ...value, roleId: roles[0].id }, { ...value, roleId: roles[0].id, roleLocked: true }, roles);
+    const locked = Dashboard.productFields({ ...value, roleId: roles[0].id }, { ...value, roleId: roles[0].id, roleLocked: true }, roles, categories);
     assert.ok(descendants(locked.nodes).filter((node) => node.type === 'radio').every((node) => Object.hasOwn(node, 'disabled')));
-    const unknown = Dashboard.productFields({ ...value, roleId: '123456789012345999' }, null, roles);
+    const unknown = Dashboard.productFields({ ...value, roleId: '123456789012345999' }, null, roles, categories);
     assert.ok(!unknown.nodes.map((node) => node.textContent).join('').includes('123456789012345999'));
   });
 });
@@ -214,8 +217,9 @@ const productApp = (items, mutate) => {
   const requests = {};
   const mutations = [];
   const errors = [];
+  const editors = [];
   const app = {
-    calls, mutations, errors,
+    calls, mutations, errors, editors,
     client: {
       state: { requests },
       draft: (key, value) => {
@@ -227,12 +231,13 @@ const productApp = (items, mutate) => {
         calls.push(path);
         if (path === '/api/settings') return { sections: {} };
         return path.includes('&after=')
-          ? { items: items.slice(50), nextCursor: null }
-          : { items: items.slice(0, 50), nextCursor: items.length > 50 ? '50.50' : null };
+          ? { items: items.slice(50), nextCursor: null, categories }
+          : { items: items.slice(0, 50), nextCursor: items.length > 50 ? '50.50' : null, categories };
       },
     },
     getRoles: async () => roles,
-    settingEditor: () => {
+    settingEditor: (...args) => {
+      editors.push(args);
       const panel = new TestNode('section');
       panel.append(new TestNode('form'));
       return panel;
@@ -249,11 +254,22 @@ const productApp = (items, mutate) => {
 };
 const makeProducts = (count) => Array.from({ length: count }, (_, index) => ({
   id: String(index + 1), version: 1, title: `상품 ${index + 1}`,
-  roleId: roles[0].id, priceXp: 100, sortOrder: index, enabled: false,
+  roleId: roles[0].id, priceXp: 100, sortOrder: index, enabled: false, categoryId: 'default',
 }));
 const productCards = (view) => descendants([view]).filter((node) => node.classList.contains('or-product'));
 const dragEvent = () => ({
-  preventDefault() {}, dataTransfer: { setData() {} },
+  preventDefault() {}, stopPropagation() {}, dataTransfer: { setData() {} },
+});
+
+test('old APIs report a clear upgrade requirement instead of crashing on missing categories', async () => {
+  await withDom(async () => {
+    const app = {
+      client: { request: async () => ({ items: [] }) },
+      getRoles: async () => roles,
+    };
+    await assert.rejects(Dashboard.prototype.products.call(app), new RegExp(t('shopUpdateRequired')));
+    await assert.rejects(Dashboard.prototype.shop.call(app), new RegExp(t('shopUpdateRequired')));
+  });
 });
 
 test('product management hides versions and IDs and immediately saves a drop including products beyond page 50', async () => {
@@ -261,7 +277,7 @@ test('product management hides versions and IDs and immediately saves a drop inc
     const app = productApp(makeProducts(51));
     const view = await Dashboard.prototype.products.call(app);
     const cards = productCards(view);
-    const list = cards[0] && descendants([view]).find((node) => node.classList.contains('or-product-grid'));
+    const list = () => descendants([view]).find((node) => node.classList.contains('or-product-grid'));
     assert.equal(cards.length, 51);
     assert.ok(!view.textContent.includes(t('productVersion')));
     assert.ok(!view.textContent.includes(roles[0].id));
@@ -269,14 +285,14 @@ test('product management hides versions and IDs and immediately saves a drop inc
     assert.equal(app.calls.includes('/api/shop?manage=true&after=50.50'), true);
     cards[0].listeners.dragstart[0](dragEvent());
     await cards[50].listeners.drop[0](dragEvent());
-    assert.deepEqual(list.children.map((node) => node['data-product-id']), [...Array.from({ length: 50 }, (_, index) => String(index + 2)), '1']);
+    assert.deepEqual(list().children.map((node) => node['data-product-id']), [...Array.from({ length: 50 }, (_, index) => String(index + 2)), '1']);
     assert.equal(app.mutations.length, 1);
     assert.equal(app.mutations[0][1], '/api/products/reorder');
     assert.equal(app.mutations[0][2].items.length, 51);
     assert.equal(app.mutations[0][3].confirm, false);
-    const handle = cards[0].children[0].children[1];
-    await handle.listeners.keydown[0]({ key: 'ArrowUp', preventDefault() {} });
-    assert.equal(handle.focused, true);
+    assert.equal(descendants([view]).some((node) => node.classList.contains('or-product-drag-handle')), false);
+    cards[0].listeners.dragstart[0](dragEvent());
+    await cards[49].listeners.drop[0](dragEvent());
     assert.equal(app.mutations[1][2].items.find((item) => item.id === '1').version, 2);
   });
 });
@@ -291,14 +307,135 @@ test('failed drops restore order, retain uncertain requests and clear definitive
       app.dirty = true;
       const view = await Dashboard.prototype.products.call(app);
       const cards = productCards(view);
-      const list = descendants([view]).find((node) => node.classList.contains('or-product-grid'));
       cards[0].listeners.dragstart[0](dragEvent());
       await cards[2].listeners.drop[0](dragEvent());
+      const list = descendants([view]).find((node) => node.classList.contains('or-product-grid'));
       assert.deepEqual(list.children.map((node) => node['data-product-id']), ['1', '2', '3']);
       assert.equal(app.errors.length, 1);
       assert.equal(Boolean(app.client.state.requests['products:reorder']), status === 500);
       assert.equal(cards[0].draggable, String(status !== 500));
     }
+  });
+});
+
+test('new products default to the highest persisted order plus one across pages and include disabled products', async () => {
+  await withDom(async () => {
+    for (const [items, expected] of [
+      [[], 0],
+      [makeProducts(2), 2],
+      [makeProducts(51), 51],
+      [[{ ...makeProducts(1)[0], sortOrder: 7, enabled: false }], 8],
+    ]) {
+      const app = productApp(items);
+      const view = await Dashboard.prototype.products.call(app);
+      const add = descendants([view]).find((node) => node.tagName === 'BUTTON' && node.textContent === t('addProduct'));
+      await add.listeners.click[0]();
+      assert.equal(app.editors.at(-1)[1].value.sortOrder, expected);
+      assert.equal(app.editors.at(-1)[1].value.categoryId, categories[0].id);
+    }
+  });
+});
+
+test('category editors add stable identities, edit names and reject empty or duplicate categories while shop copy stays editable', async () => {
+  await withDom(() => {
+    const editor = Dashboard.categoryFields(categories);
+    const add = descendants(editor.nodes).find((node) => node.tagName === 'BUTTON');
+    add.dispatchEvent(new Event('click'));
+    const names = descendants(editor.nodes).filter((node) => node.name === 'categoryName');
+    assert.equal(names.length, 3);
+    assert.throws(() => editor.validate(editor.read()), /categoryInvalid/);
+    names[0].value = '첫 번째 기록';
+    names[2].value = '새로운 기록';
+    const saved = editor.read();
+    assert.equal(saved[0].id, categories[0].id);
+    assert.equal(saved[0].name, '첫 번째 기록');
+    assert.match(saved[2].id, /^[A-Za-z0-9_-]+$/);
+    assert.doesNotThrow(() => editor.validate(saved));
+    names[2].value = '첫 번째 기록';
+    assert.throws(() => editor.validate(editor.read()), /categoryInvalid/);
+    const settings = Dashboard.prototype.simpleFields.call({}, 'shop', {
+      enabled: true, intro: t('shopHelp'), categories,
+    }, []);
+    const intro = descendants(settings.nodes).find((node) => node.name === 'intro');
+    intro.value = '편집한 상점 안내';
+    assert.equal(settings.read().intro, '편집한 상점 안내');
+    assert.deepEqual(settings.read().categories, categories);
+    assert.equal(settings.read().enabled, true);
+  });
+});
+
+test('product categories are required and unsaved category IDs cannot be selected', async () => {
+  await withDom(() => {
+    const value = { title: '상품', description: '', roleId: roles[0].id, priceXp: 100, sortOrder: 0, enabled: false, categoryId: 'default' };
+    const editor = Dashboard.productFields(value, null, roles, categories);
+    assert.doesNotThrow(() => editor.validate(value));
+    assert.throws(() => editor.validate({ ...value, categoryId: '' }), /invalidProduct/);
+    assert.throws(() => editor.validate({ ...value, categoryId: 'unsaved' }), /invalidProduct/);
+    const category = descendants(editor.nodes).find((node) => node.name === 'categoryId');
+    assert.ok(Object.hasOwn(category, 'required'));
+    assert.deepEqual(category.options.map((option) => option.value), ['', 'default', 'special']);
+  });
+});
+
+test('dropping into an empty category changes membership and later editing uses the saved category and version', async () => {
+  await withDom(async () => {
+    const app = productApp(makeProducts(2));
+    const view = await Dashboard.prototype.products.call(app);
+    const [first] = productCards(view);
+    const target = descendants([view]).find((node) => node['data-category-id'] === 'special');
+    first.listeners.dragstart[0](dragEvent());
+    await target.listeners.drop[0](dragEvent());
+    assert.equal(app.mutations.length, 1);
+    assert.deepEqual(app.mutations[0][2].items, [
+      { id: '2', version: 1, categoryId: 'default' },
+      { id: '1', version: 1, categoryId: 'special' },
+    ]);
+    const group = descendants([view]).find((node) => node['data-category-id'] === 'special');
+    assert.equal(productCards(group)[0]['data-product-id'], '1');
+    const edit = descendants([first]).find((node) => node.tagName === 'BUTTON');
+    await edit.listeners.click[0]();
+    assert.equal(app.editors.at(-1)[1].value.categoryId, 'special');
+    assert.equal(app.editors.at(-1)[1].version, 2);
+    assert.equal(app.editors.at(-1)[1].value.sortOrder, 1);
+  });
+});
+
+test('the shop defaults to all categories, keeps category headings in filtered views and uses the filter on pagination', async () => {
+  await withDom(async () => {
+    const items = makeProducts(2).map((item, index) => ({
+      ...item, categoryId: index ? 'special' : 'default',
+      categoryName: categories[index].name, enabled: true,
+    }));
+    const calls = [];
+    const app = {
+      me: { profile: { xp: 1000 } }, shopCategory: '',
+      client: { request: async (path) => {
+        calls.push(path);
+        const selected = new URL(path, 'https://api.test').searchParams.get('categoryId');
+        return {
+          items: items.filter((item) => !selected || item.categoryId === selected),
+          categories, intro: '상점에 오신 것을 환영해요', enabled: true, profile: { xp: 1000 }, nextCursor: '1.1',
+        };
+      } },
+      metrics: () => new TestNode('div'),
+      appendMore: (...args) => { app.more = args; },
+      render: async () => { app.view = await Dashboard.prototype.shop.call(app); },
+    };
+    const view = await Dashboard.prototype.shop.call(app);
+    assert.ok(view.textContent.includes('상점에 오신 것을 환영해요'));
+    assert.equal(calls[0], '/api/shop');
+    assert.equal(descendants([view]).filter((node) => node.classList.contains('or-category-group')).length, 2);
+    const filter = descendants([view]).find((node) => node.name === 'categoryFilter');
+    assert.equal(filter.value, '');
+    filter.value = 'special';
+    await filter.listeners.change[0]();
+    assert.equal(calls.at(-1), '/api/shop?categoryId=special');
+    assert.equal(app.more[2], '/api/shop?categoryId=special');
+    assert.equal(productCards(app.view).length, 1);
+    const group = descendants([app.view]).find((node) => node.classList.contains('or-category-group'));
+    assert.equal(group.children[0].textContent, categories[1].name);
+    app.more[3]([{ ...items[1], id: '3' }]);
+    assert.equal(productCards(app.view).length, 2);
   });
 });
 
@@ -332,17 +469,18 @@ test('an open editor adopts the reordered version and position while preserving 
       client: { draft: (key, value) => { if (value) drafts.set(key, value); return drafts.get(key); } },
       markDirty() {}, error: (error) => { throw error; },
     };
-    const value = { title: '상품', description: '', roleId: roles[0].id, priceXp: 100, sortOrder: 0, enabled: false };
-    const panel = Dashboard.prototype.settingEditor.call(app, 'products', { version: 1, value }, (draft) => Dashboard.productFields(draft, value, roles), { id: 'product:1', product: true });
+    const value = { title: '상품', description: '', roleId: roles[0].id, priceXp: 100, sortOrder: 0, enabled: false, categoryId: 'default' };
+    const panel = Dashboard.prototype.settingEditor.call(app, 'products', { version: 1, value }, (draft) => Dashboard.productFields(draft, value, roles, categories), { id: 'product:1', product: true });
     const form = panel.querySelector('form');
     const title = descendants([form]).find((node) => node.name === 'title');
     title.value = '편집 중';
     form.dispatchEvent(new Event('input'));
-    form.dispatchEvent({ type: 'productorderchange', detail: { previousVersion: 1, version: 2, sortOrder: 3 } });
+    form.dispatchEvent({ type: 'productorderchange', detail: { previousVersion: 1, version: 2, sortOrder: 3, categoryId: 'special' } });
     assert.equal(drafts.get('product:1').version, 2);
     assert.equal(drafts.get('product:1').value.sortOrder, 3);
     assert.equal(drafts.get('product:1').value.title, '편집 중');
-    assert.equal(drafts.get('product:1').rawValues.length, 6);
+    assert.equal(drafts.get('product:1').value.categoryId, 'special');
+    assert.equal(drafts.get('product:1').rawValues.length, 7);
     form.dispatchEvent({ type: 'productorderchange', detail: { previousVersion: 1, version: 4, sortOrder: 7 } });
     assert.equal(drafts.get('product:1').version, 2);
   });

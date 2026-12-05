@@ -380,6 +380,12 @@ body.off-record-page main > .section > div {
   font-size: 15px;
 }
 
+.off-record .or-product > h3 {
+  margin: 0;
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+
 .off-record .or-product h4 {
   font-size: 13px;
 }
@@ -400,22 +406,26 @@ body.off-record-page main > .section > div {
   margin-top: 32px;
 }
 
-.off-record .or-product-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.off-record .or-category-group {
+  margin-bottom: 28px;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: 14px;
 }
 
-.off-record .or-product-header h2 {
-  min-width: 0;
+.off-record .or-category-group > h2 {
+  margin: 0 0 16px;
+  font-size: 20px;
   overflow-wrap: anywhere;
 }
 
-.off-record .or-product .or-product-drag-handle {
-  flex-shrink: 0;
-  width: auto;
-  margin: 0;
+.off-record .or-category-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 16px;
+}
+
+.off-record .or-product-management .or-product[draggable="true"] {
   cursor: grab;
 }
 
@@ -423,7 +433,8 @@ body.off-record-page main > .section > div {
   opacity: 0.5;
 }
 
-.off-record .or-product.or-drop-target {
+.off-record .or-product.or-drop-target,
+.off-record .or-category-group.or-drop-target {
   border-color: var(--or-accent);
   box-shadow: 0 0 0 2px var(--or-accent);
 }

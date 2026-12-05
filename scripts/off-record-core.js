@@ -70,17 +70,19 @@ export function safeRole(role) {
   return Boolean(role) && !role.managed && !role.dangerous && role.manageable !== false;
 }
 
-export function validateProduct(product, original, roles) {
+export function validateProduct(product, original, roles, categories) {
   const sameRole = Boolean(original) && original.roleId === product.roleId;
   const allowedRole = (product.enabled === false && sameRole)
     || safeRole(roles.find(({ id }) => id === product.roleId));
   return Object.keys(product).every((key) => (
-    ['title', 'description', 'roleId', 'priceXp', 'sortOrder', 'enabled'].includes(key)
+    ['title', 'description', 'roleId', 'priceXp', 'sortOrder', 'enabled', 'categoryId'].includes(key)
   )) && typeof product.enabled === 'boolean'
     && typeof product.title === 'string' && typeof product.description === 'string'
     && product.title.trim().length > 0
     && product.title.length <= 100 && product.description.length <= 4096
     && integer(product.priceXp, 1, 1000000000) && integer(product.sortOrder, -1000000, 1000000)
+    && typeof product.categoryId === 'string'
+    && categories.some(({ id }) => id === product.categoryId)
     && (!original?.roleLocked || sameRole) && allowedRole;
 }
 

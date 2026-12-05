@@ -33,11 +33,20 @@ const card = (children, className = '') => element('section', { class: `or-card 
 const badge = (key) => element('span', { class: 'or-badge', text: t(key) });
 const heading = (key, level = 2) => element(`h${level}`, { text: t(key) });
 
+function shopCategories(data) {
+  if (!Array.isArray(data.categories) || !data.categories.length) {
+    throw new Error(t('shopUpdateRequired'));
+  }
+  return data.categories;
+}
+
 function field(key, value, options = {}) {
   const id = `or-field-${field.sequence += 1}`;
   let input;
   if (options.type === 'select') {
-    const attributes = { id, name: key, multiple: options.multiple };
+    const attributes = {
+      id, name: key, multiple: options.multiple, required: options.required,
+    };
     input = element('select', attributes, options.items.map((item) => {
       const selected = options.multiple
         ? (value || []).includes(item.id) : String(value) === item.id;
@@ -371,6 +380,8 @@ export class Dashboard {
     this.readError = false;
     this.busy = false;
     this.memberNames = {};
+    this.pendingView = null;
+    this.shopCategory = '';
   }
 
   get dirty() {
@@ -396,13 +407,13 @@ export class Dashboard {
       }
       if (result.setup) this.setup();
       else if (this.client.token) {
-        await this.loadMember();
-        await this.render();
+        await this.loadSession();
       } else this.login(result.error);
     } catch (error) {
-      this.login();
-      this.error(error);
+      if (error.status === 401) await this.signIn(true);
+      else this.sessionError(error, () => this.signIn(true));
     }
+    if (this.authNavigating) return;
     this.root.hidden = false;
     if (this.me) this.content.focus({ preventScroll: true });
     window.addEventListener('hashchange', async () => {
@@ -498,17 +509,59 @@ export class Dashboard {
   }
 
   login(errorKey) {
+    this.generation += 1;
+    this.authNavigating = false;
     this.me = null;
+    this.pendingView = null;
     this.dirtyForms.clear();
     this.navigation();
+    this.content.inert = false;
+    this.content.setAttribute('aria-busy', 'false');
     this.content.replaceChildren(card([
       heading('loginTitle', 1), p(errorKey || 'loginHelp'),
       button('login', () => this.signIn(false)),
     ], 'or-state'));
   }
 
+  restoring() {
+    this.generation += 1;
+    if (this.pendingView) {
+      this.content.replaceChildren(...this.pendingView);
+      this.pendingView = null;
+    }
+    this.content.inert = true;
+    this.content.setAttribute('aria-busy', 'true');
+  }
+
+  sessionError(error, retry) {
+    const retryButton = button('retry', async () => {
+      retryButton.disabled = true;
+      try { await retry(); } finally { retryButton.disabled = false; }
+    });
+    this.pendingView = null;
+    this.content.inert = false;
+    this.content.setAttribute('aria-busy', 'false');
+    this.content.replaceChildren(card([
+      heading(error.status === 403 ? 'forbidden' : 'error'), retryButton,
+    ], 'or-state'));
+    this.error(error);
+    this.readError = true;
+  }
+
+  async loadSession() {
+    try {
+      await this.loadMember();
+      await this.render();
+    } catch (error) {
+      if (error.status === 401) await this.signIn(true);
+      else this.sessionError(error, () => this.loadSession());
+    }
+  }
+
   async signIn(restore) {
+    if (this.authNavigating) return;
     this.authNavigating = true;
+    if (restore) this.restoring();
     try {
       const started = await this.client.startLogin(restore);
       if (!started) {
@@ -517,7 +570,8 @@ export class Dashboard {
       }
     } catch (error) {
       this.authNavigating = false;
-      this.error(error);
+      if (error.status === 401) this.login('sessionExpired');
+      else this.sessionError(error, () => this.signIn(restore));
     }
   }
 
@@ -561,6 +615,10 @@ export class Dashboard {
 
   error(error, path) {
     this.readError = false;
+    if (error.status === 401) {
+      this.signIn(true);
+      return;
+    }
     const local = ['storageFailed', 'setupHelp', 'configInvalid', 'pendingConflict', 'tooLarge', 'sessionExpired'];
     const message = local.includes(error.code) ? t(error.code) : (error.message || t('error'));
     const staleSetting = error.status === 409 && !memberRequestLabel(path);
@@ -571,7 +629,6 @@ export class Dashboard {
       this.notice.append(element('p', { class: 'or-error', text: error.message }));
     }
     if (error.retryAfter) this.notice.append(p('retryAfter'), element('span', { text: error.retryAfter }));
-    if (error.status === 401) this.signIn(true);
     this.renderPending();
   }
 
@@ -704,7 +761,7 @@ export class Dashboard {
   }
 
   async render() {
-    if (!this.me) return;
+    if (!this.me || this.authNavigating) return;
     this.generation += 1;
     const { generation } = this;
     const route = routeFor(window.location.hash);
@@ -716,6 +773,8 @@ export class Dashboard {
     this.currentRoute = route?.[0] || '';
     this.navigation();
     if (!route || !can(this.me, route[2])) {
+      this.pendingView = null;
+      this.content.inert = false;
       document.title = `${t(route ? 'forbidden' : 'notFound')} · ${t('brand')}`;
       this.content.replaceChildren(card([
         heading(route ? 'forbidden' : 'notFound', 1),
@@ -726,6 +785,7 @@ export class Dashboard {
       return;
     }
     document.title = `${t(route[1])} · ${t('brand')}`;
+    if (!this.pendingView) this.pendingView = [...this.content.childNodes];
     this.content.replaceChildren(p('loading'));
     this.content.setAttribute('aria-busy', 'true');
     try {
@@ -743,6 +803,7 @@ export class Dashboard {
       else if (id === 'admin/nickname/logs') view = await this.nicknameLogs();
       else view = await this.settingsPage(id.split('/')[1]);
       if (generation !== this.generation) return;
+      this.pendingView = null;
       this.content.replaceChildren(
         element('div', { class: 'or-page-heading' }, [
           heading(label, 1),
@@ -764,14 +825,20 @@ export class Dashboard {
       this.content.focus({ preventScroll: true });
     } catch (error) {
       if (generation !== this.generation) return;
-      this.content.replaceChildren(card([
-        heading(error.status === 403 ? 'forbidden' : 'error'),
-        button('retry', () => this.render()),
-      ], 'or-state'));
+      if (error.status !== 401) {
+        this.pendingView = null;
+        this.content.replaceChildren(card([
+          heading(error.status === 403 ? 'forbidden' : 'error'),
+          button('retry', () => this.render()),
+        ], 'or-state'));
+      }
       this.error(error);
       this.readError = true;
     } finally {
-      if (generation === this.generation) this.content.setAttribute('aria-busy', 'false');
+      if (generation === this.generation) {
+        this.content.inert = false;
+        this.content.setAttribute('aria-busy', 'false');
+      }
     }
   }
 
@@ -785,10 +852,25 @@ export class Dashboard {
   }
 
   async shop() {
-    const data = await this.client.request('/api/shop');
+    const path = this.shopCategory
+      ? `/api/shop?categoryId=${encodeURIComponent(this.shopCategory)}` : '/api/shop';
+    const data = await this.client.request(path);
+    const categories = shopCategories(data);
     const balance = data.profile?.xp ?? this.me.profile?.xp ?? 0;
-    const grid = element('div', { class: 'or-grid or-product-grid' });
+    const groups = element('div', { class: 'or-category-groups' });
+    const grids = new Map();
+    categories.filter(({ id }) => !this.shopCategory || id === this.shopCategory)
+      .forEach((category) => {
+        const grid = element('div', { class: 'or-grid or-product-grid' }, [p('empty')]);
+        grids.set(category.id, grid);
+        groups.append(element('section', { class: 'or-category-group', 'data-category-id': category.id }, [
+          element('h2', { text: category.name }), grid,
+        ]));
+      });
     const append = (items) => items.forEach((product) => {
+      const grid = grids.get(product.categoryId);
+      if (!grid) throw new Error(t('error'));
+      if (!grid.querySelector('.or-product')) grid.replaceChildren();
       const state = productState(product, balance, data.enabled);
       const buyButton = button(state, async () => {
         const remaining = balance - product.priceXp;
@@ -819,7 +901,8 @@ export class Dashboard {
       }, '', { disabled: state !== 'buy' });
       grid.append(card([
         element('div', { class: 'or-card-top' }, [badge(state === 'buy' ? 'role' : state)]),
-        element('h2', { text: product.title }),
+        element('h3', { text: product.title }),
+        element('span', { class: 'or-muted', text: product.categoryName }),
         element('p', { class: 'or-description', text: product.description }),
         element('span', { class: 'or-muted', text: `${t('role')} · ${product.roleName ?? t('missingRole')}` }),
         element('strong', { class: 'or-price', text: `${number(product.priceXp)} ${t('xpUnit')}` }),
@@ -827,11 +910,19 @@ export class Dashboard {
       ], 'or-product'));
     });
     append(data.items || []);
-    if (!grid.children.length) grid.append(p('empty'));
+    const filter = field('categoryFilter', this.shopCategory || '', {
+      type: 'select',
+      items: [{ id: '', label: t('allCategories') }, ...categories.map(({ id, name }) => ({ id, label: name }))],
+    });
+    filter.input.addEventListener('change', async () => {
+      this.shopCategory = filter.read();
+      await this.render();
+    });
     const view = element('div', {}, [
-      p(data.enabled === false ? 'shopDisabled' : 'shopHelp'), this.metrics(data.profile), grid,
+      data.enabled === false ? p('shopDisabled') : element('p', { class: 'or-description', text: data.intro }),
+      this.metrics(data.profile), filter.node, groups,
     ]);
-    this.appendMore(view, data, '/api/shop', append, 'after');
+    this.appendMore(view, data, path, append, 'after');
     return view;
   }
 
@@ -1184,6 +1275,7 @@ export class Dashboard {
     this.roles = null;
     this.memberNames = {};
     this.notice.replaceChildren();
+    this.shopCategory = '';
     this.login('guildChanged');
   }
 
@@ -1291,7 +1383,7 @@ export class Dashboard {
       } catch (error) {
         valid = false;
         let key = section === 'games' ? 'invalidGame' : 'invalid';
-        if (['invalid', 'invalidProduct', 'invalidGame', 'gamePrecision', 'missingRoleHelp']
+        if (['invalid', 'invalidProduct', 'invalidGame', 'gamePrecision', 'missingRoleHelp', 'categoryInvalid']
           .includes(error.message)) key = error.message;
         validation.textContent = `${error.gameKind ? `${t(error.gameKind)}: ` : ''}${t(key)}`;
         validation.classList.add('or-error');
@@ -1342,6 +1434,9 @@ export class Dashboard {
         const sort = form.querySelector('[name="sortOrder"]');
         if (sort.value === String(initial.sortOrder)) sort.value = String(detail.sortOrder);
         initial.sortOrder = detail.sortOrder;
+        const category = form.querySelector('[name="categoryId"]');
+        if (category.value === initial.categoryId) category.value = detail.categoryId;
+        initial.categoryId = detail.categoryId;
         version = detail.version;
         baselineVersion = detail.version;
         refresh();
@@ -1433,7 +1528,12 @@ export class Dashboard {
     if (section === 'gift') {
       fields = [toggle('enabled', value.enabled), numeric('feePercent', value.feePercent, 0, 100, 0.01)];
     }
-    if (section === 'shop') fields = [toggle('enabled', value.enabled)];
+    if (section === 'shop') {
+      fields = [
+        toggle('enabled', value.enabled),
+        field('intro', value.intro, { type: 'textarea', maxlength: 4096, rows: 3 }),
+      ];
+    }
     if (section === 'nickname') {
       fields = [
         toggle('enabled', value.enabled), field('template', value.template, { maxlength: 32, required: true }),
@@ -1464,7 +1564,7 @@ export class Dashboard {
     fields.forEach(({ input }) => input.addEventListener('input', updatePreview));
     updatePreview();
     return {
-      nodes: [p(help), ...fields.map((item) => item.node), preview],
+      nodes: [...(section === 'shop' ? [] : [p(help)]), ...fields.map((item) => item.node), preview],
       read: () => ({
         ...value,
         ...Object.fromEntries(fields.map((item) => [item.input.name, item.read()])),
@@ -1748,18 +1848,28 @@ export class Dashboard {
       data.nextCursor = page.nextCursor;
     }
     let products = data.items || [];
+    const categories = shopCategories(data);
     const view = element('div', { class: 'or-product-management' });
     const editorArea = element('div', { class: 'or-product-editor' });
     let activeEditor;
     const open = async (product, restoring = false) => {
       if (!restoring && this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) return;
       const value = product || {
-        title: '', description: '', roleId: '', priceXp: 1, sortOrder: 0, enabled: false,
+        title: '',
+        description: '',
+        roleId: '',
+        priceXp: 1,
+        enabled: false,
+        categoryId: categories[0].id,
+        sortOrder: products.length
+          ? products.reduce((max, item) => (
+            Math.max(max, item.sortOrder)
+          ), products[0].sortOrder) + 1 : 0,
       };
       const id = `product:${product?.id || 'new'}`;
       this.client.draft('products:editor', { id: product?.id || 'new' });
       const editor = this.settingEditor('products', { version: product?.version ?? 0, value }, (draft) => (
-        Dashboard.productFields(draft, product, roles)
+        Dashboard.productFields(draft, product, roles, categories)
       ), {
         id,
         path: product ? `/api/products/${encodeURIComponent(product.id)}` : '/api/products',
@@ -1770,32 +1880,70 @@ export class Dashboard {
       activeEditor = product ? { id: product.id, form: editor.querySelector('form') } : null;
       editorArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
-    const list = element('div', { class: 'or-grid or-product-grid' });
+    const list = element('div', { class: 'or-category-groups' });
     const cards = new Map();
-    const handles = new Map();
     const requestId = 'products:reorder';
     let dragging;
     let saving = false;
     const available = () => !saving && !this.busy && !this.client.state.requests[requestId];
     const updateControls = () => {
       list.setAttribute('aria-busy', String(saving));
-      cards.forEach((node, id) => {
+      cards.forEach((node) => {
         node.setAttribute('draggable', String(available()));
-        handles.get(id).disabled = !available();
       });
     };
     const clearDrag = () => {
       dragging = null;
       cards.forEach((node) => node.classList.remove('or-drop-target', 'or-dragging'));
+      list.querySelectorAll('.or-category-group').forEach((node) => node.classList.remove('or-drop-target'));
     };
-    const reorder = async (from, to) => {
-      if (!available() || from === to || to < 0 || to >= products.length) return;
+    let reorder;
+    const paintOrder = () => {
+      list.replaceChildren(...categories.map((category) => {
+        const items = products.filter((product) => product.categoryId === category.id);
+        const grid = element(
+          'div',
+          { class: 'or-grid or-product-grid' },
+          items.length ? items.map(({ id }) => cards.get(id)) : [p('empty')],
+        );
+        const group = element('section', {
+          class: 'or-category-group', 'data-category-id': category.id,
+        }, [element('h2', { text: category.name }), grid]);
+        group.addEventListener('dragover', (event) => {
+          if (!dragging || !available()) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'move';
+          group.classList.add('or-drop-target');
+        });
+        group.addEventListener('dragleave', (event) => {
+          if (!group.contains(event.relatedTarget)) group.classList.remove('or-drop-target');
+        });
+        group.addEventListener('drop', (event) => {
+          event.preventDefault();
+          group.classList.remove('or-drop-target');
+          if (!dragging) return undefined;
+          const from = products.findIndex(({ id }) => id === dragging);
+          const last = products.findLastIndex((product) => product.categoryId === category.id);
+          const to = last < 0 ? products.length - 1 : last + Number(from > last);
+          const result = reorder(from, to, category.id);
+          clearDrag();
+          return result;
+        });
+        return group;
+      }));
+    };
+    reorder = async (from, to, categoryId) => {
+      if (!available() || from < 0 || to < 0 || to >= products.length
+        || (from === to && products[from].categoryId === categoryId)) return;
       const previous = products;
       const next = [...products];
-      next.splice(to, 0, ...next.splice(from, 1));
-      const items = next.map(({ id, version }) => ({ id, version }));
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, { ...moved, categoryId });
+      const items = next.map(({ id, version, categoryId: category }) => (
+        { id, version, categoryId: category }
+      ));
       products = next;
-      list.replaceChildren(...next.map(({ id }) => cards.get(id)));
+      paintOrder();
       saving = true;
       clearDrag();
       updateControls();
@@ -1805,13 +1953,14 @@ export class Dashboard {
         });
         if (!result) {
           products = previous;
-          list.replaceChildren(...previous.map(({ id }) => cards.get(id)));
+          paintOrder();
           return;
         }
         result.items.forEach((item) => {
           const product = products.find(({ id }) => id === item.id);
           const previousVersion = product.version;
           Object.assign(product, item);
+          product.categoryName = categories.find(({ id }) => id === product.categoryId).name;
           if (activeEditor?.id === item.id) {
             activeEditor.form.dispatchEvent(new CustomEvent('productorderchange', {
               detail: { ...item, previousVersion },
@@ -1820,7 +1969,7 @@ export class Dashboard {
         });
       } catch (error) {
         products = previous;
-        list.replaceChildren(...previous.map(({ id }) => cards.get(id)));
+        paintOrder();
         this.error(error, '/api/products/reorder');
         if (error.status === 409) {
           this.client.forget(requestId);
@@ -1834,24 +1983,13 @@ export class Dashboard {
       }
     };
     products.forEach((product) => {
-      const handle = button('moveProduct', () => {}, 'or-secondary or-product-drag-handle', {
-        title: t('productReorderHelp'),
-        'aria-label': `${product.title} · ${t('moveProduct')}`,
-        onkeydown: async (event) => {
-          if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-          event.preventDefault();
-          const from = products.indexOf(product);
-          await reorder(from, from + (event.key === 'ArrowUp' ? -1 : 1));
-          handle.focus();
-        },
-      });
       const node = card([
-        element('div', { class: 'or-product-header' }, [element('h2', { text: product.title }), handle]),
+        element('h3', { text: product.title }),
         pairs([
           ['price', `${number(product.priceXp)} ${t('xpUnit')}`],
           ['role', product.roleName || roles.find(({ id }) => id === product.roleId)?.name || t('roleUnavailable')],
         ]), product.roleLocked ? badge('roleLocked') : null,
-        button('edit', () => open(product), 'or-secondary'),
+        button('edit', () => open(products.find(({ id }) => id === product.id)), 'or-secondary'),
       ], 'or-product');
       node.setAttribute('data-product-id', product.id);
       node.addEventListener('dragstart', (event) => {
@@ -1872,23 +2010,33 @@ export class Dashboard {
       });
       node.addEventListener('drop', (event) => {
         event.preventDefault();
+        event.stopPropagation();
+        const target = products.find((item) => item.id === product.id);
         const result = dragging
-          ? reorder(products.findIndex(({ id }) => id === dragging), products.indexOf(product))
+          ? reorder(
+            products.findIndex(({ id }) => id === dragging),
+            products.indexOf(target),
+            target.categoryId,
+          )
           : undefined;
         clearDrag();
         return result;
       });
       node.addEventListener('dragend', clearDrag);
       cards.set(product.id, node);
-      handles.set(product.id, handle);
-      list.append(node);
     });
+    paintOrder();
     updateControls();
-    if (!list.children.length) list.append(p('empty'));
     if (settings.sections?.shop) {
-      view.append(this.settingEditor('shop', settings.sections.shop, (value) => (
-        this.simpleFields('shop', value, roles)
-      )));
+      view.append(this.settingEditor('shop', settings.sections.shop, (value) => {
+        const simple = this.simpleFields('shop', value, roles);
+        const category = Dashboard.categoryFields(value.categories);
+        return {
+          nodes: [...simple.nodes, ...category.nodes],
+          read: () => ({ ...simple.read(), categories: category.read() }),
+          validate: (next) => { simple.validate(next); category.validate(next.categories); },
+        };
+      }));
     }
     view.append(
       element('div', { class: 'or-actions or-product-toolbar' }, [
@@ -1908,19 +2056,53 @@ export class Dashboard {
     return view;
   }
 
-  static productFields(value, original, roles) {
+  static categoryFields(categories) {
+    const list = element('div', { class: 'or-category-editor' });
+    const controls = [];
+    const append = (category) => {
+      const name = field('categoryName', category.name, { required: true, maxlength: 100 });
+      controls.push({ id: category.id, name });
+      list.append(name.node);
+      return name.input;
+    };
+    categories.forEach(append);
+    const add = button('addCategory', () => {
+      const input = append({ id: crypto.randomUUID(), name: '' });
+      add.disabled = controls.length >= 100;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+    }, 'or-secondary', { disabled: categories.length >= 100 });
+    return {
+      nodes: [heading('categories'), p('categoryHelp', 'or-muted'), list, add],
+      read: () => controls.map(({ id, name }) => ({ id, name: name.read().trim() })),
+      validate: (next) => {
+        if (next.length < 1 || next.length > 100
+          || next.some(({ name }) => !name || name.length > 100)
+          || new Set(next.map(({ name }) => name)).size !== next.length) {
+          throw new Error('categoryInvalid');
+        }
+      },
+    };
+  }
+
+  static productFields(value, original, roles, categories) {
     const availableRoles = roles.filter((role) => (
       !role.productRegistered || role.id === original?.roleId
     ));
     const title = field('title', value.title, { required: true, maxlength: 100 });
     const description = field('description', value.description, { type: 'textarea', maxlength: 4096, rows: 6 });
+    const category = field('categoryId', value.categoryId ?? categories[0].id, {
+      type: 'select',
+      required: true,
+      items: [{ id: '', label: t('chooseCategory') }, ...categories.map(({ id, name }) => ({ id, label: name }))],
+    });
     const role = roleField('role', value.roleId, availableRoles, {
       locked: original?.roleLocked, restricted: true, searchable: true,
     });
     const price = numeric('price', value.priceXp, 1, 1000000000);
     const sort = numeric('sortOrder', value.sortOrder, -1000000, 1000000);
     const enabled = toggle('enabled', value.enabled);
-    const fields = [title, description, role, price, sort, enabled];
+    const fields = [title, description, role, price, sort, category, enabled];
     const preview = element('div', { class: 'or-preview-grid' });
     const read = () => ({
       title: title.read().trim(),
@@ -1928,6 +2110,7 @@ export class Dashboard {
       roleId: role.read(),
       priceXp: price.read(),
       sortOrder: sort.read(),
+      categoryId: category.read(),
       enabled: enabled.read(),
     });
     const update = () => {
@@ -1959,13 +2142,14 @@ export class Dashboard {
     fields.forEach(({ input }) => input.addEventListener('input', update));
     update();
     return {
+      draftLayout: 'product-categories-v1',
       nodes: [
         p('unsafeRole'), p('productRoleHelp'), ...fields.map((item) => item.node),
         original?.roleLocked ? p('roleLocked') : null, preview,
       ].filter(Boolean),
       read,
       validate: (product) => {
-        if (!validateProduct(product, original, availableRoles)) throw new Error('invalidProduct');
+        if (!validateProduct(product, original, availableRoles, categories)) throw new Error('invalidProduct');
       },
     };
   }

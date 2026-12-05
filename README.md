@@ -42,6 +42,17 @@ export const ALLOW_LOCALHOST_API = false;
 Oracle API와 Tunnel 실행, 아래 콘텐츠 발행 후 실제 로그인으로 검증해야 합니다.
 로컬 테스트 fixture는 실제 로그인이나 운영 API 검증을 대신하지 않습니다.
 
+Authenticated initialization stays hidden and token expiry silently keeps the
+existing view while restoration is pending, without login or progress messages.
+Preserved controls are temporarily inert until restoration finishes or fails.
+A redirect is started
+only once per page even when multiple requests expire; new route reads pause,
+and older responses cannot overwrite the preserved view. Temporary identity or
+restoration errors show an explicit retry action without discarding identity,
+drafts or pending mutations. Login remains available for a refused restoration,
+an explicit logout or a confirmed authentication failure. Bearer tokens remain
+memory-only; the existing cookie/PKCE flow and 30-second restore guard are unchanged.
+
 ## 로컬에서 실제 API 사용
 
 `http://localhost:3000/dashboard`에서 운영 HTTPS API를 사용하려면 API 서버에
@@ -147,14 +158,35 @@ roles. The backend independently rejects duplicate role registration.
 Product cards display role names and omit the product version. The new-product
 toolbar and editor heading have separate spacing. Product management loads all
 shop pages before enabling drag-and-drop; dropping a card saves the entire order
-immediately, without confirmation. The **순서 이동** handle also supports up/down
-arrow keys. Ordering is shared with the member shop and Discord shop. Saves use
+immediately, without confirmation. There is no separate ordering button;
+keyboard users can edit the product's numeric sort order. New products default
+to the highest current sort order plus one, including disabled products and
+later pages (zero for an empty shop). Ordering is shared with the member shop
+and Discord shop. Saves use
 the existing pending-request/idempotency flow; failed saves restore the displayed
 order, and stale snapshots are refreshed without discarding dirty editors.
 An open product editor adopts its updated ordering version while retaining
 unsaved field changes. The searchable single-role picker follows Discord's
 top-to-bottom role hierarchy after all role pages are loaded, retaining disabled
 unsafe options, duplicate-role filtering and locked existing selections.
+
+The shop settings form above **새 상품** edits the shop introduction and creates
+or renames categories. Category names are unique, 1–100 characters; 1–100
+categories can be saved. Save category changes before selecting them for a
+product. Every product requires a saved category. Schema v7 assigns existing
+uncategorized products to the editable first/default category **열람권** without changing
+their roles, XP prices or purchase history. Management displays category
+headings with their products underneath, including empty categories as drop
+targets. Dropping a product into another category atomically saves membership
+and order; failed drops restore both. An open product editor adopts the new
+version and category unless the user has already edited that field.
+The member shop defaults to **전체 표시** and supports category selection.
+Both all-products and filtered views retain category headings; pagination uses
+the selected category on every page. The edited introduction is displayed as
+plain text, preserving line breaks without executing HTML.
+The API must be upgraded before shipping this frontend. An older API that lacks
+category metadata displays an explicit upgrade-required error instead of a
+JavaScript property-access failure.
 
 Manual nickname synchronization is dashboard-only. Nickname settings do not fetch
 job history; the **로그 보기** link opens `#/admin/nickname/logs` and displays
