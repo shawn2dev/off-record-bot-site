@@ -2,12 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { apiOrigin } from '../scripts/off-record-config.js';
 import {
-  can, routeFor, validateProduct, productState, shortDescription,
+  can, routeFor, validateProduct, productState, shortDescription, nextProductSortOrder,
   basicOutcomes, gamePreview, validateGame, canonical, requestSize,
   adminRolesFromPermissions, memberDisplayName, memberPresentation,
 } from '../scripts/off-record-core.js';
 import { Dashboard, levelForXp } from '../scripts/off-record-dashboard.js';
 import ko, { t, number } from '../scripts/off-record-locale.js';
+
+test('new product order uses the selected category maximum including disabled products and an empty category starts at zero', () => {
+  const items = [
+    { categoryId: 'default', sortOrder: 0 },
+    { categoryId: 'special', sortOrder: 99 },
+    { categoryId: 'default', sortOrder: 7, enabled: false },
+  ];
+  assert.equal(nextProductSortOrder(items, 'default'), 8);
+  assert.equal(nextProductSortOrder(items, 'special'), 100);
+  assert.equal(nextProductSortOrder(items, 'empty'), 0);
+  assert.equal(nextProductSortOrder([], 'default'), 0);
+});
 
 test('role policy is owner-only even with forged delegated permissions and role-unavailable products cannot be purchased', () => {
   assert.equal(can({ owner: false, permissions: ['rolepolicy.manage'] }, 'rolepolicy.manage'), false);

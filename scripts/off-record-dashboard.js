@@ -3,7 +3,7 @@ import { API_ORIGIN } from './off-record-config.js';
 import { OffRecordClient } from './off-record-auth.js';
 import {
   ROUTES, OWNER_PERMISSIONS, can, routeFor, integer, safeRole, validateProduct, productState,
-  shortDescription, canonical, gamePreview, basicOutcomes, validateGame,
+  shortDescription, nextProductSortOrder, canonical, gamePreview, basicOutcomes, validateGame,
   adminRolesFromPermissions, memberDisplayName, memberPresentation,
 } from './off-record-core.js';
 import { t, number, date } from './off-record-locale.js';
@@ -903,7 +903,6 @@ export class Dashboard {
       grid.append(card([
         element('div', { class: 'or-card-top' }, [badge(state === 'buy' ? 'role' : state)]),
         element('h3', { text: product.title }),
-        element('span', { class: 'or-muted', text: product.categoryName }),
         element('p', { class: 'or-description', text: product.description }),
         element('span', { class: 'or-muted', text: `${t('role')} · ${product.roleName ?? t('missingRole')}` }),
         element('strong', { class: 'or-price', text: `${number(product.priceXp)} ${t('xpUnit')}` }),
@@ -1942,15 +1941,12 @@ export class Dashboard {
         priceXp: 1,
         enabled: false,
         categoryId: categories[0].id,
-        sortOrder: products.length
-          ? products.reduce((max, item) => (
-            Math.max(max, item.sortOrder)
-          ), products[0].sortOrder) + 1 : 0,
+        sortOrder: nextProductSortOrder(products, categories[0].id),
       };
       const id = `product:${product?.id || 'new'}`;
       this.client.draft('products:editor', { id: product?.id || 'new' });
       const editor = this.settingEditor('products', { version: product?.version ?? 0, value }, (draft) => (
-        Dashboard.productFields(draft, product, roles, categories)
+        Dashboard.productFields(draft, product, roles, categories, () => products)
       ), {
         id,
         path: product ? `/api/products/${encodeURIComponent(product.id)}` : '/api/products',
@@ -2066,6 +2062,7 @@ export class Dashboard {
     products.forEach((product) => {
       const node = card([
         element('h3', { text: product.title }),
+        element('p', { class: 'or-description', text: product.description }),
         pairs([
           ['price', `${number(product.priceXp)} ${t('xpUnit')}`],
           ['role', product.roleName || roles.find(({ id }) => id === product.roleId)?.name || t('roleUnavailable')],
@@ -2166,7 +2163,7 @@ export class Dashboard {
     };
   }
 
-  static productFields(value, original, roles, categories) {
+  static productFields(value, original, roles, categories, getProducts = () => []) {
     const availableRoles = roles.filter((role) => (
       !role.productRegistered || role.id === original?.roleId
     ));
@@ -2221,6 +2218,12 @@ export class Dashboard {
       );
     };
     fields.forEach(({ input }) => input.addEventListener('input', update));
+    category.input.addEventListener('change', () => {
+      if (!original) {
+        sort.input.value = String(nextProductSortOrder(getProducts(), category.read()));
+      }
+      update();
+    });
     update();
     return {
       draftLayout: 'product-categories-v1',

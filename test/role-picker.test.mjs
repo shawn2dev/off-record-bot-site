@@ -293,13 +293,19 @@ const productApp = (items, mutate) => {
     mutate: async (...args) => {
       mutations.push(args);
       if (mutate) return mutate(...args);
-      return { items: args[2].items.map((item, sortOrder) => ({ ...item, version: item.version + 1, sortOrder })) };
+      const categoryOrders = new Map();
+      return { items: args[2].items.map((item) => {
+        const sortOrder = categoryOrders.get(item.categoryId) ?? 0;
+        categoryOrders.set(item.categoryId, sortOrder + 1);
+        return { ...item, version: item.version + 1, sortOrder };
+      }) };
     },
   };
   return app;
 };
 const makeProducts = (count) => Array.from({ length: count }, (_, index) => ({
   id: String(index + 1), version: 1, title: `상품 ${index + 1}`,
+  description: `상품 설명 ${index + 1}`,
   roleId: roles[0].id, priceXp: 100, sortOrder: index, enabled: false, categoryId: 'default',
 }));
 const productCards = (view) => descendants([view]).filter((node) => node.classList.contains('or-product'));
@@ -328,6 +334,8 @@ test('product management hides versions and IDs and immediately saves a drop inc
     assert.ok(!view.textContent.includes(t('productVersion')));
     assert.ok(!view.textContent.includes(roles[0].id));
     assert.ok(view.textContent.includes(roles[0].name));
+    assert.deepEqual(cards.map((node) => descendants([node]).find((child) => child.classList.contains('or-description')).textContent),
+      makeProducts(51).map((item) => item.description));
     assert.equal(app.calls.includes('/api/shop?manage=true&after=50.50'), true);
     cards[0].listeners.dragstart[0](dragEvent());
     await cards[50].listeners.drop[0](dragEvent());
@@ -371,6 +379,8 @@ test('new products default to the highest persisted order plus one across pages 
       [makeProducts(2), 2],
       [makeProducts(51), 51],
       [[{ ...makeProducts(1)[0], sortOrder: 7, enabled: false }], 8],
+      [[{ ...makeProducts(1)[0], sortOrder: 99, categoryId: 'special' }], 0],
+      [[...makeProducts(2), { ...makeProducts(1)[0], id: '3', sortOrder: 99, categoryId: 'special' }], 2],
     ]) {
       const app = productApp(items);
       const view = await Dashboard.prototype.products.call(app);
@@ -379,6 +389,65 @@ test('new products default to the highest persisted order plus one across pages 
       assert.equal(app.editors.at(-1)[1].value.sortOrder, expected);
       assert.equal(app.editors.at(-1)[1].value.categoryId, categories[0].id);
     }
+  });
+});
+
+test('new product category changes choose the latest category end while existing product orders remain editable', async () => {
+  await withDom(() => {
+    let products = [
+      ...makeProducts(2),
+      { ...makeProducts(1)[0], id: '3', categoryId: 'special', sortOrder: 7, enabled: false },
+    ];
+    const value = {
+      title: '새 상품', description: '상품 설명', roleId: roles[0].id,
+      priceXp: 100, sortOrder: 2, categoryId: 'default', enabled: false,
+    };
+    const editor = Dashboard.productFields(value, null, roles, categories, () => products);
+    const nodes = descendants(editor.nodes);
+    const category = nodes.find((node) => node.name === 'categoryId');
+    const sort = nodes.find((node) => node.name === 'sortOrder');
+    category.value = 'special';
+    category.dispatchEvent(new Event('change'));
+    assert.equal(editor.read().sortOrder, 8);
+    assert.equal(editor.read().title, value.title);
+    assert.equal(editor.read().description, value.description);
+    sort.value = '123';
+    products = [{ ...products[0], sortOrder: 4 }, products[2]];
+    category.value = 'default';
+    category.dispatchEvent(new Event('change'));
+    assert.equal(editor.read().sortOrder, 5);
+    const existing = Dashboard.productFields({ ...value, sortOrder: 77 }, value, roles, categories, () => products);
+    const existingCategory = descendants(existing.nodes).find((node) => node.name === 'categoryId');
+    existingCategory.value = 'special';
+    existingCategory.dispatchEvent(new Event('change'));
+    assert.equal(existing.read().sortOrder, 77);
+  });
+});
+
+test('new-product drafts retain the selected category and its default order on editor restoration', async () => {
+  await withDom(() => {
+    const drafts = new Map();
+    const app = {
+      client: { draft: (key, value) => { if (value) drafts.set(key, value); return drafts.get(key); } },
+      markDirty() {}, success() {}, error: (error) => { throw error; },
+    };
+    const products = [{ ...makeProducts(1)[0], categoryId: 'special', sortOrder: 7 }];
+    const value = {
+      title: '새 상품', description: '상품 설명', roleId: roles[0].id,
+      priceXp: 100, sortOrder: 0, categoryId: 'default', enabled: false,
+    };
+    const build = (draft) => Dashboard.productFields(draft, null, roles, categories, () => products);
+    const panel = Dashboard.prototype.settingEditor.call(app, 'products', { version: 0, value }, build, { id: 'product:new', product: true });
+    const form = panel.querySelector('form');
+    const category = descendants([form]).find((node) => node.name === 'categoryId');
+    category.value = 'special';
+    category.dispatchEvent(new Event('change'));
+    form.dispatchEvent(new Event('change'));
+    assert.equal(drafts.get('product:new').value.categoryId, 'special');
+    assert.equal(drafts.get('product:new').value.sortOrder, 8);
+    const restored = Dashboard.prototype.settingEditor.call(app, 'products', { version: 0, value }, build, { id: 'product:new', product: true });
+    assert.equal(restored.querySelector('[name="categoryId"]').value, 'special');
+    assert.equal(restored.querySelector('[name="sortOrder"]').value, '8');
   });
 });
 
@@ -442,7 +511,7 @@ test('dropping into an empty category changes membership and later editing uses 
     await edit.listeners.click[0]();
     assert.equal(app.editors.at(-1)[1].value.categoryId, 'special');
     assert.equal(app.editors.at(-1)[1].version, 2);
-    assert.equal(app.editors.at(-1)[1].value.sortOrder, 1);
+    assert.equal(app.editors.at(-1)[1].value.sortOrder, 0);
   });
 });
 
@@ -471,6 +540,10 @@ test('the shop defaults to all categories, keeps category headings in filtered v
     assert.ok(view.textContent.includes('상점에 오신 것을 환영해요'));
     assert.equal(calls[0], '/api/shop');
     assert.equal(descendants([view]).filter((node) => node.classList.contains('or-category-group')).length, 2);
+    productCards(view).forEach((node) => {
+      assert.ok(!node.textContent.includes(categories[0].name));
+      assert.ok(!node.textContent.includes(categories[1].name));
+    });
     const filter = descendants([view]).find((node) => node.name === 'categoryFilter');
     assert.equal(filter.value, '');
     filter.value = 'special';

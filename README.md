@@ -132,6 +132,20 @@ The backend independently enforces this restriction; hiding a page is not the
 authorization boundary. Saves use `PUT /api/settings/rolepolicy` with the
 standard conflict, confirmation and draft-recovery flow.
 
+## Category-local product ordering
+
+Product order numbers are independent within each category. Dragging reassigns
+zero-based positions in both the source and destination categories and saves
+immediately. New products default to the selected category's highest saved
+position plus one, including disabled products and later pages; an empty
+category starts at zero. Selecting another category in a new-product form
+updates the default without clearing other fields. Existing product editors
+retain manually edited order values.
+Management cards include product descriptions. The member shop keeps category
+headings but omits the redundant category label from each product card.
+The matching backend upgrades legacy ordering metadata to schema v8; deploy
+the backend before the frontend and retain a compatible source/database backup.
+
 ## 개발·검증
 
 ```sh

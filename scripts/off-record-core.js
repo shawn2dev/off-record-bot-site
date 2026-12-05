@@ -96,6 +96,13 @@ export function productState(product, balance, shopEnabled = true) {
   return 'buy';
 }
 
+export function nextProductSortOrder(products, categoryId) {
+  const items = products.filter((product) => product.categoryId === categoryId);
+  return items.length
+    ? items.reduce((max, product) => Math.max(max, product.sortOrder), items[0].sortOrder) + 1
+    : 0;
+}
+
 export function shortDescription(value) {
   return String(value).replace(/\s+/g, ' ').trim().slice(0, 100)
     .replace(/[\uD800-\uDBFF]$/, '');

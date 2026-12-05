@@ -34,14 +34,14 @@ export const roles = [
 ];
 const product = {
   id: '1', version: 2, title: '보라빛 기록', description: '우리만의 특별한 역할이에요.',
-  roleId: roles[0].id, roleName: roles[0].name, priceXp: 100, sortOrder: 1, enabled: true,
+  roleId: roles[0].id, roleName: roles[0].name, priceXp: 100, sortOrder: 0, enabled: true,
   categoryId: 'default',
 };
 export const products = [
-  product, { ...product, id: '2', title: '완료한 기록', purchased: true, owned: true },
+  product, { ...product, id: '2', title: '완료한 기록', sortOrder: 1, purchased: true, owned: true },
   { ...product, id: '3', title: '이미 보유한 역할', categoryId: 'special', owned: true },
-  { ...product, id: '4', title: '지급 중인 역할', pending: true },
-  { ...product, id: '5', title: '<img src=x onerror=alert(1)>', description: '<script>danger()</script>', priceXp: 1500 },
+  { ...product, id: '4', title: '지급 중인 역할', sortOrder: 2, pending: true },
+  { ...product, id: '5', title: '<img src=x onerror=alert(1)>', sortOrder: 3, description: '<script>danger()</script>', priceXp: 1500 },
 ];
 export const sections = Object.fromEntries(Object.entries({
   attendance: { rewardXp: 500 }, lifecycle: { resetOnLeave: true },
@@ -71,12 +71,16 @@ export function fixtureResponse(path, { method, body } = {}) {
     return sections.rolepolicy;
   }
   if (url.pathname === '/api/products/reorder' && method === 'POST') {
-    const ordered = JSON.parse(body).items.map(({ id, version, categoryId }, sortOrder) => {
+    const categoryOrders = new Map();
+    const ordered = JSON.parse(body).items.map(({ id, version, categoryId }) => {
       const item = products.find((candidate) => candidate.id === id);
       if (!item || item.version !== version) throw new Error('Stale fixture product');
+      const category = categoryId ?? item.categoryId;
+      const sortOrder = categoryOrders.get(category) ?? 0;
+      categoryOrders.set(category, sortOrder + 1);
       return {
-        ...item, sortOrder, categoryId,
-        version: version + Number(item.sortOrder !== sortOrder || item.categoryId !== categoryId),
+        ...item, sortOrder, categoryId: category,
+        version: version + Number(item.sortOrder !== sortOrder || item.categoryId !== category),
       };
     });
     products.splice(0, products.length, ...ordered);
