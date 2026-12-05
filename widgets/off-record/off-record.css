@@ -679,6 +679,39 @@ body.off-record-page main > .section > div {
   accent-color: var(--or-accent);
 }
 
+.off-record .or-permission-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.off-record .or-permission-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--or-border);
+}
+
+.off-record .or-permission-row label {
+  grid-column: 2;
+  grid-row: 1;
+  overflow-wrap: anywhere;
+}
+
+.off-record .or-permission-row input {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.off-record .or-permission-row .or-badge {
+  grid-column: 3;
+  grid-row: 1;
+  font-size: 10px;
+}
+
 .off-record .or-actions,
 .off-record-dialog .or-actions {
   display: flex;

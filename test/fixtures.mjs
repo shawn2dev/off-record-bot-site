@@ -5,11 +5,18 @@ export const categories = [
   { id: 'default', name: '열람권' },
   { id: 'special', name: '특별한 기록' },
 ];
+export const rolePolicyCatalog = [
+  { id: 'Administrator', label: '관리자', defaultBlocked: true },
+  { id: 'ManageRoles', label: '역할 관리', defaultBlocked: true },
+  { id: 'MentionEveryone', label: '전체 멘션', defaultBlocked: true },
+  { id: 'ViewChannel', label: '채널 보기', defaultBlocked: false },
+];
 
 export const permissions = [
   'attendance.manage', 'lifecycle.manage', 'access.manage', 'gift.manage', 'nickname.manage',
   'games.manage', 'raffle.manage', 'raffle.execute', 'xp.adjust', 'shop.manage',
   'orders.manage', 'admin.view', 'audit.view',
+  'rolepolicy.manage',
 ];
 export const profile = { xp: 1000, level: 5, rank: 11 };
 export const member = {
@@ -41,6 +48,7 @@ export const sections = Object.fromEntries(Object.entries({
   access: { adminRoles: { [roles[0].id]: ['attendance.manage'] } },
   gift: { enabled: true, feePercent: 15 },
   shop: { enabled: true, intro: t('shopHelp'), categories },
+  rolepolicy: { blockedPermissions: rolePolicyCatalog.filter((item) => item.defaultBlocked).map((item) => item.id) },
   nickname: { enabled: false, template: '[lv.{레벨}]', excludedRoleIds: [] },
   raffle: { maxAmountXp: 10000, maxDurationMinutes: 1440, adminRoleIds: [], feeEnabled: true, feePercent: 15 },
   games: Object.fromEntries(['slots', 'wheel', 'oddEven', 'dice'].map((kind) => [kind, {
@@ -52,6 +60,16 @@ export const sections = Object.fromEntries(Object.entries({
 
 export function fixtureResponse(path, { method, body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
+  if (url.pathname === '/api/owner/role-policy') {
+    return { ...sections.rolepolicy, catalog: rolePolicyCatalog };
+  }
+  if (url.pathname === '/api/settings/rolepolicy' && method === 'PUT') {
+    const { version, patch } = JSON.parse(body);
+    if (version !== sections.rolepolicy.version) throw new Error('Stale fixture policy');
+    Object.assign(sections.rolepolicy.value, patch);
+    sections.rolepolicy.version += 1;
+    return sections.rolepolicy;
+  }
   if (url.pathname === '/api/products/reorder' && method === 'POST') {
     const ordered = JSON.parse(body).items.map(({ id, version, categoryId }, sortOrder) => {
       const item = products.find((candidate) => candidate.id === id);

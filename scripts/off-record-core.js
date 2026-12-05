@@ -1,6 +1,6 @@
 import { t } from './off-record-locale.js';
 
-export const OWNER_PERMISSIONS = ['access.manage', 'guild.manage'];
+export const OWNER_PERMISSIONS = ['access.manage', 'guild.manage', 'rolepolicy.manage'];
 
 // routes
 export const ROUTES = [
@@ -14,6 +14,7 @@ export const ROUTES = [
   ['admin/audit', 'audit', 'audit.view'], ['admin/xp', 'xp', 'xp.adjust'],
   ['admin/access', 'access', 'access.manage'],
   ['owner/guild', 'guildSettings', 'guild.manage'],
+  ['owner/rolepolicy', 'rolePolicy', 'rolepolicy.manage'],
 ];
 
 export function memberDisplayName(record, key = 'userId', names = {}) {
@@ -89,6 +90,7 @@ export function validateProduct(product, original, roles, categories) {
 export function productState(product, balance, shopEnabled = true) {
   if (product.owned) return 'purchased';
   if (product.pending) return 'pending';
+  if (product.roleUnavailable) return 'productRoleUnavailable';
   if (!product.enabled || !shopEnabled) return 'disabled';
   if (Number(balance) < product.priceXp) return 'insufficient';
   return 'buy';

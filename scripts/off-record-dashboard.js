@@ -76,7 +76,7 @@ function field(key, value, options = {}) {
     else input.value = value ?? '';
   }
   input.disabled = !!options.disabled;
-  const label = element('label', { for: id, text: t(key) });
+  const label = element('label', { for: id, text: options.label || t(key) });
   const node = element('div', { class: `or-field ${options.type === 'checkbox' ? 'or-toggle' : ''}` }, [label, input]);
   return {
     node,
@@ -800,6 +800,7 @@ export class Dashboard {
       else if (id === 'admin/audit') view = await this.records('/api/audit', 'audit');
       else if (id === 'admin/xp') view = await this.xpAdjustPage();
       else if (id === 'owner/guild') view = await this.guildSettings();
+      else if (id === 'owner/rolepolicy') view = await this.rolePolicyPage();
       else if (id === 'admin/nickname/logs') view = await this.nicknameLogs();
       else view = await this.settingsPage(id.split('/')[1]);
       if (generation !== this.generation) return;
@@ -1355,6 +1356,84 @@ export class Dashboard {
     return view;
   }
 
+  async rolePolicyPage() {
+    const record = await this.client.request('/api/owner/role-policy');
+    return this.settingEditor('rolepolicy', record, (value) => (
+      Dashboard.rolePolicyFields(value, record.catalog)
+    ));
+  }
+
+  static rolePolicyFields(value, catalog) {
+    if (!Array.isArray(catalog) || !Array.isArray(value.blockedPermissions)
+      || value.blockedPermissions.some((id) => !catalog.some((item) => item.id === id))) {
+      throw new Error(t('invalidRolePolicy'));
+    }
+    const list = element('div', { class: 'or-permission-list' });
+    const count = element('p', { class: 'or-muted', role: 'status' });
+    const empty = p('noPermissionMatches', 'or-muted');
+    empty.hidden = true;
+    const controls = catalog.map((permission) => {
+      const control = field(permission.id, value.blockedPermissions.includes(permission.id), {
+        type: 'checkbox', label: permission.label,
+      });
+      control.node.classList.add('or-permission-row');
+      if (permission.defaultBlocked) control.node.append(badge('defaultBlocked'));
+      list.append(control.node);
+      return { permission, control };
+    });
+    const read = () => {
+      const selected = controls.filter(({ control }) => control.read())
+        .map(({ permission }) => permission.id);
+      return {
+        blockedPermissions: [
+          ...value.blockedPermissions.filter((id) => selected.includes(id)),
+          ...selected.filter((id) => !value.blockedPermissions.includes(id)),
+        ],
+      };
+    };
+    const update = () => {
+      count.textContent = `${t('blockedPermissionCount')} · ${number(read().blockedPermissions.length)}/${number(catalog.length)}`;
+    };
+    controls.forEach(({ control }) => control.input.addEventListener('input', update));
+    const search = element('input', {
+      type: 'search',
+      placeholder: t('permissionSearch'),
+      'aria-label': t('permissionSearch'),
+      oninput: (event) => {
+        event.stopPropagation();
+        const query = search.value.trim().toLocaleLowerCase();
+        controls.forEach(({ permission, control }) => {
+          control.node.hidden = !permission.label.toLocaleLowerCase().includes(query);
+        });
+        empty.hidden = controls.some(({ control }) => !control.node.hidden);
+      },
+      onchange: (event) => event.stopPropagation(),
+      onkeydown: (event) => {
+        if (event.key === 'Enter') event.preventDefault();
+      },
+    });
+    const reset = button('resetBlockedPermissions', () => {
+      controls.forEach(({ permission, control }) => {
+        control.input.checked = permission.defaultBlocked;
+      });
+      update();
+      list.dispatchEvent(new Event('input', { bubbles: true }));
+    }, 'or-secondary');
+    update();
+    return {
+      draftLayout: `role-permissions:${catalog.map(({ id }) => id).join(',')}`,
+      nodes: [p('rolePolicyHelp'), p('rolePolicyWarning', 'or-muted'), count, search, list, empty, reset],
+      read,
+      preview: (next) => [
+        p('rolePolicyWarning'),
+        next.blockedPermissions.length
+          ? element('ul', {}, next.blockedPermissions.map((id) => (
+            element('li', { text: catalog.find((permission) => permission.id === id).label })
+          ))) : p('noBlockedPermissions'),
+      ],
+    };
+  }
+
   settingEditor(section, record, build, {
     id = `setting:${section}`, path = `/api/settings/${section}`, method = 'PUT', product = false,
   } = {}) {
@@ -1452,8 +1531,10 @@ export class Dashboard {
         const result = await this.mutate(id, path, request, {
           method,
           keyed: product,
-          title: section === 'access' || section === 'lifecycle' ? 'danger' : 'save',
-          preview: [p(section === 'access' ? 'accessHelp' : 'danger'), details(current)],
+          title: ['access', 'lifecycle', 'rolepolicy'].includes(section) ? 'danger' : 'save',
+          preview: editor.preview ? editor.preview(current) : [
+            p(section === 'access' ? 'accessHelp' : 'danger'), details(current),
+          ],
         });
         if (result) {
           this.client.clearDraft(id);
@@ -1592,7 +1673,7 @@ export class Dashboard {
     Object.keys(value.adminRoles || {}).filter((id) => !roles.some((role) => role.id === id))
       .forEach((id) => editableRoles.push({ id, name: `${t('missingRole')} · ${id}`, missing: true }));
     ids.forEach((id) => {
-      if (id === 'access.manage') {
+      if (OWNER_PERMISSIONS.includes(id)) {
         list.append(element('div', { class: 'or-settings-row' }, [
           element('span', { class: 'or-field-label', text: t(permissionLabel(id)) }),
           badge('ownerOnly'),
@@ -2160,6 +2241,7 @@ function permissionLabel(id) {
     'attendance.manage': 'attendance',
     'lifecycle.manage': 'lifecycle',
     'access.manage': 'access',
+    'rolepolicy.manage': 'rolePolicy',
     'gift.manage': 'gift',
     'nickname.manage': 'nickname',
     'games.manage': 'games',

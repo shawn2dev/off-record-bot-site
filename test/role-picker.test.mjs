@@ -70,6 +70,52 @@ const roles = [
 ];
 const categories = [{ id: 'default', name: '기본 카테고리' }, { id: 'special', name: '특별한 기록' }];
 
+test('owner role-policy controls search without edits, retain hidden choices, reset defaults and preview Korean permission names', async () => {
+  await withDom(() => {
+    const catalog = [
+      { id: 'Administrator', label: '관리자', defaultBlocked: true },
+      { id: 'MentionEveryone', label: '전체 멘션', defaultBlocked: true },
+      { id: 'ViewChannel', label: '채널 보기', defaultBlocked: false },
+    ];
+    const value = { blockedPermissions: ['Administrator', 'MentionEveryone'] };
+    const editor = Dashboard.rolePolicyFields(value, catalog);
+    assert.deepEqual(editor.read(), value);
+    const nodes = descendants(editor.nodes);
+    const search = nodes.find((node) => node.type === 'search');
+    const mention = nodes.find((node) => node.name === 'MentionEveryone');
+    mention.checked = false;
+    const before = editor.read();
+    search.value = '전체';
+    let stopped = false;
+    search.dispatchEvent({ type: 'input', stopPropagation: () => { stopped = true; } });
+    assert.equal(stopped, true);
+    assert.deepEqual(editor.read(), before);
+    const rows = nodes.filter((node) => node.classList.contains('or-permission-row'));
+    assert.deepEqual(rows.map((node) => node.hidden), [true, false, true]);
+    const reset = nodes.find((node) => node.tagName === 'BUTTON');
+    reset.dispatchEvent(new Event('click'));
+    assert.deepEqual(editor.read(), value);
+    const preview = editor.preview(editor.read()).map((node) => node.textContent).join('');
+    assert.ok(preview.includes('전체 멘션'));
+    assert.ok(!preview.includes('MentionEveryone'));
+    assert.throws(() => Dashboard.rolePolicyFields({ blockedPermissions: ['UnknownPermission'] }, catalog), /서버의 권한 목록/);
+  });
+});
+
+test('owner role-policy pages use the protected catalog and standard versioned settings editor', async () => {
+  const record = { version: 3, value: { blockedPermissions: [] }, catalog: [] };
+  let request;
+  let editor;
+  const app = {
+    client: { request: async (path) => { request = path; return record; } },
+    settingEditor: (...args) => { editor = args; return 'policy-panel'; },
+  };
+  assert.equal(await Dashboard.prototype.rolePolicyPage.call(app), 'policy-panel');
+  assert.equal(request, '/api/owner/role-policy');
+  assert.equal(editor[0], 'rolepolicy');
+  assert.equal(editor[1], record);
+});
+
 test('new product role lists exclude registered roles and reject stale drafts while edits keep their own role', async () => {
   await withDom(() => {
     const available = [

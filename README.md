@@ -112,6 +112,26 @@ da.live 콘텐츠를 자동 발행하지 않습니다.
 curl https://main--off-record-bot-site--shawn2dev.aem.live/dashboard.plain.html
 ```
 
+## Owner-only shop permission policy
+
+The owner navigation includes **상품 권한 차단** (`#/owner/rolepolicy`).
+It lists all distinct Discord permissions returned by
+`GET /api/owner/role-policy` with Korean labels, search, a selected count and
+default-policy badges. Checking a permission blocks roles with that permission.
+Search preserves hidden selections. **기본 차단 목록으로 되돌리기** only changes
+the draft; the normal save confirmation applies the versioned update.
+Permission previews use Korean names rather than internal identifiers.
+The existing 15 restrictions stay selected by default. Unchecking **전체 멘션**
+allows that permission unless another blocked permission or independent role
+restriction applies. Administrator inherits all permissions, so it remains
+blocked while any permission is blocked. Already granted roles are not revoked.
+Unavailable-role products cannot be purchased from the web or bot shop.
+
+`rolepolicy.manage` is owner-only in both navigation and access assignment.
+The backend independently enforces this restriction; hiding a page is not the
+authorization boundary. Saves use `PUT /api/settings/rolepolicy` with the
+standard conflict, confirmation and draft-recovery flow.
+
 ## 개발·검증
 
 ```sh

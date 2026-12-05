@@ -9,6 +9,17 @@ import {
 import { Dashboard, levelForXp } from '../scripts/off-record-dashboard.js';
 import ko, { t, number } from '../scripts/off-record-locale.js';
 
+test('role policy is owner-only even with forged delegated permissions and role-unavailable products cannot be purchased', () => {
+  assert.equal(can({ owner: false, permissions: ['rolepolicy.manage'] }, 'rolepolicy.manage'), false);
+  assert.equal(can({ owner: true }, 'rolepolicy.manage'), true);
+  assert.deepEqual(routeFor('#/owner/rolepolicy'), ['owner/rolepolicy', 'rolePolicy', 'rolepolicy.manage']);
+  assert.deepEqual(adminRolesFromPermissions({}, { 'rolepolicy.manage': ['role'], 'shop.manage': ['role'] }), {
+    role: ['shop.manage'],
+  });
+  assert.equal(productState({ enabled: true, priceXp: 100, roleUnavailable: true }, 1000), 'productRoleUnavailable');
+  assert.equal(productState({ owned: true, roleUnavailable: true }, 1000), 'purchased');
+});
+
 test('member and administrator labels use experience terminology and lowercase xp without money-like wording', () => {
   for (const text of Object.values(ko)) {
     assert.doesNotMatch(text, /\bXP\b|잔액|금액|가격|수수료|환불|손익|원금|배당|베팅|당첨금/);
