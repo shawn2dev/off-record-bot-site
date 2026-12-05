@@ -146,6 +146,29 @@ headings but omits the redundant category label from each product card.
 The matching backend upgrades legacy ordering metadata to schema v8; deploy
 the backend before the frontend and retain a compatible source/database backup.
 
+## Discord log channel settings
+
+**서버 운영 → 로그 설정** (`#/admin/logs`) is available to the owner and
+administrators explicitly granted `logs.manage`. The owner can assign this
+capability from the existing role/permission management page.
+
+Four selectors configure purchase, raffle, experience gift and administrator XP
+adjustment logs. They fetch `GET /api/channels`, show channel/category names
+instead of IDs, disable channels without bot sending permissions, and preserve
+missing saved selections as unavailable until cleared or replaced. Multiple log
+types may select the same channel. **전송 안 함** disables new events.
+The standard versioned save, confirmation, draft restoration and conflict flow
+applies. Reloading the page refreshes the current guild's channel list and
+`GET /api/logs` pending/retrying counts.
+
+Only final purchase completion/refund and raffle result/cancellation events are
+recorded; gifts and add/remove/set adjustments are logged after success.
+Pending deliveries retain their original channel and automatically retry without
+repeating the economy action. No historical logs are backfilled. The bot must have
+View Channel, Send Messages and Embed Links in the selected text/announcement
+channel. Deploy the schema-v9 backend before this frontend and keep a compatible
+source/database backup.
+
 ## 개발·검증
 
 ```sh

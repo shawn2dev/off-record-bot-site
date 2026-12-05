@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Dashboard } from '../scripts/off-record-dashboard.js';
 import { t } from '../scripts/off-record-locale.js';
+import { can, routeFor } from '../scripts/off-record-core.js';
 
 class TestNode {
   constructor(tag) {
@@ -69,6 +70,61 @@ const roles = [
   { id: '123456789012345002', name: '두 번째 역할', dangerous: true },
 ];
 const categories = [{ id: 'default', name: '기본 카테고리' }, { id: 'special', name: '특별한 기록' }];
+
+test('log settings show channel/category names, allow shared channels and disable unavailable channels', async () => {
+  await withDom(() => {
+    const channels = [
+      { id: '123456789012346001', name: '▸역할구매로그', categoryName: '서버 기록', sendable: true },
+      { id: '123456789012346002', name: '권한 없음', categoryName: null, sendable: false },
+    ];
+    const value = { purchase: channels[0].id, raffle: channels[0].id, gift: null, xp: null };
+    const editor = Dashboard.logFields(value, channels);
+    assert.deepEqual(editor.read(), value);
+    editor.validate(editor.read());
+    const selects = descendants(editor.nodes).filter((node) => node.tagName === 'SELECT');
+    assert.equal(selects.length, 4);
+    assert.ok(selects.every((select) => select.options[1].textContent === '서버 기록 · #▸역할구매로그'));
+    assert.ok(selects.every((select) => select.options[2].disabled === ''));
+    assert.ok(editor.preview(value).some((node) => node.textContent.includes('▸역할구매로그')));
+    assert.ok(editor.preview(value).every((node) => !node.textContent.includes(channels[0].id)));
+    selects[0].value = '';
+    assert.equal(editor.read().purchase, null);
+    const missing = Dashboard.logFields({ ...value, purchase: '999999999999999999' }, channels);
+    assert.equal(missing.read().purchase, '999999999999999999');
+    assert.throws(() => missing.validate(missing.read()), /invalidLogChannel/);
+    assert.throws(() => editor.validate({ ...value, xp: channels[1].id }), /invalidLogChannel/);
+  });
+});
+
+test('log route requires delegatable logs.manage and loads settings, fresh channels and retry status', async () => {
+  await withDom(async () => {
+    const route = routeFor('#/admin/logs');
+    assert.equal(route[2], 'logs.manage');
+    assert.equal(can({ owner: true }, route[2]), true);
+    assert.equal(can({ permissions: ['logs.manage'] }, route[2]), true);
+    assert.equal(can({ permissions: ['admin.view'] }, route[2]), false);
+    const requests = [];
+    const app = {
+      client: { request: async (path) => {
+        requests.push(path);
+        if (path === '/api/settings') return { sections: { logs: { version: 0, value: { purchase: null, raffle: null, gift: null, xp: null } } } };
+        if (path === '/api/channels') return { items: [] };
+        return { items: [{ kind: 'gift', pending: 2, failed: 1 }] };
+      } },
+      settingEditor: (section, record, builder) => {
+        assert.equal(section, 'logs');
+        assert.equal(record.version, 0);
+        const node = new TestNode('div');
+        node.append(...builder(record.value).nodes);
+        return node;
+      },
+    };
+    const view = await Dashboard.prototype.settingsPage.call(app, 'logs');
+    assert.deepEqual(requests.sort(), ['/api/settings', '/api/channels', '/api/logs'].sort());
+    assert.ok(view.textContent.includes(t('failedLogs')));
+    assert.ok(view.textContent.includes(t('logSettingsHelp')));
+  });
+});
 
 test('owner role-policy controls search without edits, retain hidden choices, reset defaults and preview Korean permission names', async () => {
   await withDom(() => {

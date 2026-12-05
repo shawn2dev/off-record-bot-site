@@ -17,6 +17,7 @@ export const permissions = [
   'games.manage', 'raffle.manage', 'raffle.execute', 'xp.adjust', 'shop.manage',
   'orders.manage', 'admin.view', 'audit.view',
   'rolepolicy.manage',
+  'logs.manage',
 ];
 export const profile = { xp: 1000, level: 5, rank: 11 };
 export const member = {
@@ -32,6 +33,11 @@ export const roles = [
   { id: '123456789012345004', name: '새 상품 역할', position: 1, manageable: true },
   { id: '123456789012345005', name: '상위 상품 역할', position: 4, manageable: true },
 ];
+export const channels = [
+  { id: '123456789012346001', name: '▸역할구매로그', categoryName: '서버 기록', sendable: true },
+  { id: '123456789012346002', name: '▸경험치로그', categoryName: '서버 기록', sendable: true },
+  { id: '123456789012346003', name: '권한 없는 채널', categoryName: null, sendable: false },
+];
 const product = {
   id: '1', version: 2, title: '보라빛 기록', description: '우리만의 특별한 역할이에요.',
   roleId: roles[0].id, roleName: roles[0].name, priceXp: 100, sortOrder: 0, enabled: true,
@@ -45,6 +51,7 @@ export const products = [
 ];
 export const sections = Object.fromEntries(Object.entries({
   attendance: { rewardXp: 500 }, lifecycle: { resetOnLeave: true },
+  logs: { purchase: null, raffle: null, gift: null, xp: null },
   access: { adminRoles: { [roles[0].id]: ['attendance.manage'] } },
   gift: { enabled: true, feePercent: 15 },
   shop: { enabled: true, intro: t('shopHelp'), categories },
@@ -60,6 +67,17 @@ export const sections = Object.fromEntries(Object.entries({
 
 export function fixtureResponse(path, { method, body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
+  if (url.pathname === '/api/channels') return { items: channels };
+  if (url.pathname === '/api/logs') return {
+    items: ['purchase', 'raffle', 'gift', 'xp'].map((kind) => ({ kind, pending: 0, failed: 0 })),
+  };
+  if (url.pathname === '/api/settings/logs' && method === 'PUT') {
+    const { version, patch } = JSON.parse(body);
+    if (version !== sections.logs.version) throw new Error('Stale fixture logs');
+    Object.assign(sections.logs.value, patch);
+    sections.logs.version += 1;
+    return sections.logs;
+  }
   if (url.pathname === '/api/owner/role-policy') {
     return { ...sections.rolepolicy, catalog: rolePolicyCatalog };
   }

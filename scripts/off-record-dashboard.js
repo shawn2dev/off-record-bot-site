@@ -9,6 +9,9 @@ import {
 import { t, number, date } from './off-record-locale.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const logLabels = {
+  purchase: 'purchaseLog', raffle: 'raffleLog', gift: 'giftLog', xp: 'xpLog',
+};
 const text = (value) => (value === undefined || value === null ? '—' : String(value));
 
 export function element(tag, attributes = {}, children = []) {
@@ -1335,9 +1338,11 @@ export class Dashboard {
 
   async settingsPage(section) {
     const needsRoles = ['access', 'nickname', 'games', 'raffle'].includes(section);
-    const [response, roles] = await Promise.all([
+    const [response, roles, channels, deliveries] = await Promise.all([
       this.client.request('/api/settings'),
       needsRoles ? this.getRoles() : [],
+      section === 'logs' ? this.client.request('/api/channels') : null,
+      section === 'logs' ? this.client.request('/api/logs') : null,
     ]);
     const record = response.sections?.[section];
     if (!record) return card([p('forbidden')]);
@@ -1346,13 +1351,67 @@ export class Dashboard {
       const builders = {
         access: (value) => this.accessFields(value, roles),
         games: (value) => Dashboard.gameFields(value, roles),
+        logs: (value) => Dashboard.logFields(value, channels.items),
       };
       view.append(this.settingEditor(section, record, builders[section] || ((value) => (
         this.simpleFields(section, value, roles)
       ))));
     }
     if (section === 'nickname') view.append(this.nicknameSyncPanel());
+    if (section === 'logs') {
+      view.append(card([
+        p('logDeliveryHelp'),
+        ...deliveries.items.map((item) => pairs([
+          ['kind', t(logLabels[item.kind])],
+          ['pendingLogs', number(item.pending)],
+          ['failedLogs', number(item.failed)],
+        ])),
+      ]));
+    }
     return view;
+  }
+
+  static logFields(value, channels) {
+    if (!Array.isArray(channels)) throw new Error(t('invalidLogChannel'));
+    const channelLabel = (channel) => (
+      channel ? `${channel.categoryName ? `${channel.categoryName} · ` : ''}#${channel.name}`
+        : t('logChannelUnavailable')
+    );
+    const controls = Object.entries(logLabels).map(([key, label]) => {
+      const items = [
+        { id: '', label: t('noLogChannel') },
+        ...channels.map((channel) => ({
+          id: channel.id,
+          label: `${channelLabel(channel)}${channel.sendable ? '' : ` (${t('logChannelDenied')})`}`,
+          disabled: !channel.sendable,
+        })),
+      ];
+      if (value[key] && !items.some((item) => item.id === value[key])) {
+        items.push({ id: value[key], label: t('logChannelUnavailable'), disabled: true });
+      }
+      return [key, field(key, value[key] ?? '', { type: 'select', label: t(label), items })];
+    });
+    return {
+      nodes: [
+        p('logSettingsHelp'), p('logEventsHelp'), p('logPermissionHelp'),
+        ...controls.map(([, control]) => control.node),
+      ],
+      read: () => Object.fromEntries(
+        controls.map(([key, control]) => [key, control.read() || null]),
+      ),
+      validate: (next) => {
+        if (Object.values(next).some((id) => id !== null
+          && !channels.some((channel) => channel.id === id && channel.sendable))) {
+          throw new Error('invalidLogChannel');
+        }
+      },
+      preview: (next) => [
+        pairs(Object.entries(logLabels).map(([key, label]) => [
+          label, next[key] ? channelLabel(channels.find((channel) => channel.id === next[key])) : t('noLogChannel'),
+        ])),
+        p('logDeliveryHelp'),
+      ],
+    };
   }
 
   async rolePolicyPage() {
@@ -1461,7 +1520,7 @@ export class Dashboard {
       } catch (error) {
         valid = false;
         let key = section === 'games' ? 'invalidGame' : 'invalid';
-        if (['invalid', 'invalidProduct', 'invalidGame', 'gamePrecision', 'missingRoleHelp', 'categoryInvalid']
+        if (['invalid', 'invalidProduct', 'invalidGame', 'gamePrecision', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel']
           .includes(error.message)) key = error.message;
         validation.textContent = `${error.gameKind ? `${t(error.gameKind)}: ` : ''}${t(key)}`;
         validation.classList.add('or-error');
@@ -1557,7 +1616,8 @@ export class Dashboard {
               const latestValue = product ? latest : latest.value;
               latestArea.replaceChildren(
                 heading('latest', 3),
-                details(latestValue),
+                ...(section === 'logs'
+                  ? build(clone(latestValue)).preview(latestValue) : [details(latestValue)]),
                 p('rebaseHelp'),
                 element('div', { class: 'or-actions' }, [
                   button('useLatest', async () => {
@@ -2255,6 +2315,7 @@ function permissionLabel(id) {
     'orders.manage': 'orders',
     'admin.view': 'summary',
     'audit.view': 'audit',
+    'logs.manage': 'logs',
   };
   return labels[id] || id;
 }

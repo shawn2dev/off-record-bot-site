@@ -10,6 +10,7 @@ export const ROUTES = [
   ['admin/nickname', 'nickname', 'nickname.manage'], ['admin/games', 'games', 'games.manage'],
   ['admin/nickname/logs', 'nicknameLogs', 'nickname.manage'],
   ['admin/raffle', 'raffle', 'raffle.manage'],
+  ['admin/logs', 'logs', 'logs.manage'],
   ['admin/products', 'products', 'shop.manage'], ['admin/orders', 'orders', 'orders.manage'],
   ['admin/audit', 'audit', 'audit.view'], ['admin/xp', 'xp', 'xp.adjust'],
   ['admin/access', 'access', 'access.manage'],
