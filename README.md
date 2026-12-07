@@ -44,6 +44,11 @@ Remove `/dashboard` entries from the login return allowlist. Existing tabs on
 the removed path must open `/` instead; no compatibility alias is provided.
 Worker static assets require their own deployment; an AEM `main` push alone
 does not update them.
+Worker packaging adds a shared content-derived version query to all app imports
+and the stylesheet, preventing old browser-cached path settings from mixing
+with a new deployment. Sources remain unversioned for AEM and local tests.
+When upgrading from a previously cached AEM-proxy HTML page, perform one hard
+reload; subsequent packaged deployments use fresh module URLs automatically.
 
 ## 공개 전 필수 설정
 
