@@ -18,18 +18,21 @@ error-page home links also open `#/me`. Explicit routes survive login as before;
 the shop menu and the bot's web-shop button still open `#/shop`.
 The official public Worker entry point is
 `https://dashboard.off-record-bot.workers.dev/`.
-The bot's dashboard and web-shop buttons point here. The original Worker and
-the explicitly allowed AEM/localhost roots remain supported login origins.
+The bot's dashboard and web-shop buttons point here. The explicitly allowed
+AEM/localhost roots remain supported login origins. The original Worker's
+HTTP/HTTPS hostname is disabled and removed from login/CORS allowlists;
+its Worker resource is retained without public or preview URLs.
 `/dashboard` is no longer an app entry point or login return URL; the Worker
 returns 404 instead of redirecting it. Unpublish any old AEM `dashboard` content
 separately, since a code deployment does not remove authored pages.
 The sibling bot repository packages `dashboard.html`, the seven
 `scripts/off-record-*.js` app modules and the widget stylesheet using
 `npm run dashboard:build`, then deploys `deploy/dashboard-public/wrangler.toml`
-with the separate `off-record-dashboard` auth profile. The existing Worker
-still uses `deploy/dashboard/wrangler.toml` in the original Cloudflare account.
-Both configurations share the same app and assets; the public Worker serves
-them directly instead of proxying authored AEM pages or their cache headers.
+with the separate `off-record-dashboard` auth profile. The retired Worker's
+`deploy/dashboard/wrangler.toml` in the original account must keep
+`workers_dev=false` and `preview_urls=false`. Routine frontend updates deploy
+only the official Worker, which serves app assets directly instead of proxying
+authored AEM pages or their cache headers.
 Only explicitly listed app assets are uploaded; AEM bootstrap, source metadata,
 tests, repository files and authoring headers are not proxied to visitors.
 The same AEM widget powers the published root page and authoring/preview. Its hostnames
@@ -83,7 +86,8 @@ export const ALLOW_LOCALHOST_API = false;
 2. Discord 애플리케이션의 OAuth 콜백을 실제 API 콜백 주소로 등록합니다.
 3. Allow the official API client origin
    `https://dashboard.off-record-bot.workers.dev` explicitly. Preserve existing
-   AEM/Worker/localhost origins when their logins must remain available.
+   AEM/localhost origins when their logins must remain available; do not allow
+   the retired Worker hostname.
 4. 로그인 `return_to` 허용 주소를
    `https://dashboard.off-record-bot.workers.dev/`로 등록합니다.
    쿼리·해시는 붙지 않습니다. 임의 브랜치 미리보기 주소는 운영에 허용하지 않습니다.
