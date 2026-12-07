@@ -200,23 +200,30 @@ export class OffRecordClient {
     return { redirecting: await this.startLogin(true) };
   }
 
-  async request(path, { method = 'GET', body, anonymous = false } = {}) {
+  async request(path, {
+    method = 'GET', body, anonymous = false, raw = false, download = false,
+  } = {}) {
     if (!this.origin) throw new ApiError('setupHelp');
     if (!path.startsWith('/') || path.startsWith('//')) throw new ApiError('configInvalid');
-    if (body && requestSize(body) > 32768) throw new ApiError('tooLarge', '', 413);
+    if (raw && (anonymous || method !== 'PUT'
+      || !/^\/api\/owner\/hosting\/uploads\/[a-f0-9-]{36}\/\d{1,10}$/.test(path)
+      || !(body instanceof Blob) || body.size > 8 * 1024 * 1024)) throw new ApiError('configInvalid');
+    if (download && (anonymous || method !== 'GET' || body !== undefined
+      || !/^\/api\/owner\/hosting\/backups\/[a-f0-9]{32}\/download$/.test(path))) throw new ApiError('configInvalid');
+    if (!raw && body && requestSize(body) > 32768) throw new ApiError('tooLarge', '', 413);
     if (!anonymous && (!this.token || Date.now() >= this.expiresAt)) {
       this.token = '';
       this.inFlightReads.clear();
       throw new ApiError('sessionExpired', '', 401);
     }
     const { token } = this;
-    const share = method === 'GET' && body === undefined && !anonymous;
+    const share = method === 'GET' && body === undefined && !anonymous && !download;
     const existing = this.inFlightReads.get(path);
     if (share && existing?.token === token) {
       return JSON.parse(JSON.stringify(await existing.promise));
     }
     const promise = this.performRequest(path, {
-      method, body, anonymous, token,
+      method, body, anonymous, token, raw, download,
     });
     if (!share) return promise;
     const entry = { token, promise };
@@ -229,29 +236,37 @@ export class OffRecordClient {
   }
 
   async performRequest(path, {
-    method, body, anonymous, token,
+    method, body, anonymous, token, raw, download,
   }) {
-    const headers = { Accept: 'application/json' };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const headers = { Accept: download ? 'application/vnd.sqlite3' : 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = raw ? 'application/octet-stream' : 'application/json';
     if (!anonymous) headers.Authorization = `Bearer ${token}`;
     let response;
     let data;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    let timeoutMs = 15000;
+    if (raw) timeoutMs = 60000;
+    if (download) timeoutMs = 180000;
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       response = await this.fetcher(`${this.origin}${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined || raw ? body : JSON.stringify(body),
         credentials: 'omit',
         cache: 'no-store',
         redirect: 'error',
         signal: controller.signal,
       });
-      data = response.status === 204 ? {} : await response.json().catch(() => {
-        if (response.ok) throw new ApiError('error');
-        return {};
-      });
+      if (download && response.ok) {
+        if (!response.headers.get('Content-Type')?.startsWith('application/vnd.sqlite3')) throw new ApiError('error');
+        data = await response.blob();
+      } else {
+        data = response.status === 204 ? {} : await response.json().catch(() => {
+          if (response.ok) throw new ApiError('error');
+          return {};
+        });
+      }
     } catch {
       throw new ApiError('error');
     } finally { clearTimeout(timeout); }
@@ -266,6 +281,42 @@ export class OffRecordClient {
     if (!anonymous && method !== 'GET') this.inFlightReads.clear();
     return data;
   }
+
+  /* eslint-disable no-await-in-loop -- Upload offsets and rate-limit waits must be sequential. */
+  async hostingRequest(path, options) {
+    for (let attempt = 0; ; attempt += 1) {
+      try { return await this.request(path, options); } catch (error) {
+        if (error.status !== 429 || attempt >= 3) throw error;
+        const seconds = Number(error.retryAfter);
+        if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 120) throw error;
+        await new Promise((resolve) => { setTimeout(resolve, seconds * 1000); });
+      }
+    }
+  }
+
+  async uploadDatabase(file, {
+    chunkBytes, maxDatabaseBytes, onProgress = () => {}, shouldContinue = () => true,
+  }) {
+    if (!(file instanceof Blob) || file.size < 100 || file.size > maxDatabaseBytes
+      || !Number.isInteger(chunkBytes) || chunkBytes < 1 || chunkBytes > 8 * 1024 * 1024) {
+      throw new ApiError('hostingFileSize');
+    }
+    const job = await this.hostingRequest('/api/owner/hosting/uploads', {
+      method: 'POST', body: { size: file.size },
+    });
+    onProgress(job);
+    for (let offset = 0; offset < file.size; offset += chunkBytes) {
+      if (!shouldContinue()) throw new ApiError('hostingUploadInterrupted');
+      const current = await this.hostingRequest(`/api/owner/hosting/uploads/${job.id}/${offset}`, {
+        method: 'PUT', body: file.slice(offset, offset + chunkBytes), raw: true,
+      });
+      onProgress(current);
+    }
+    return this.hostingRequest('/api/owner/hosting/validate', {
+      method: 'POST', body: { id: job.id },
+    });
+  }
+  /* eslint-enable no-await-in-loop */
 
   prepare(id, path, body, method = 'POST', { keyed = true, summary } = {}) {
     const snapshot = JSON.parse(JSON.stringify(body));

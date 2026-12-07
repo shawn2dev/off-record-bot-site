@@ -1,7 +1,7 @@
 /* global BigInt */
 import { t } from './off-record-locale.js';
 
-export const OWNER_PERMISSIONS = ['access.manage', 'guild.manage', 'rolepolicy.manage'];
+export const OWNER_PERMISSIONS = ['access.manage', 'guild.manage', 'rolepolicy.manage', 'hosting.manage'];
 
 // routes
 export const ROUTES = [
@@ -18,6 +18,7 @@ export const ROUTES = [
   ['admin/access', 'access', 'access.manage'],
   ['owner/guild', 'guildSettings', 'guild.manage'],
   ['owner/rolepolicy', 'rolePolicy', 'rolepolicy.manage'],
+  ['owner/hosting', 'hosting', 'hosting.manage'],
 ];
 
 export function memberDisplayName(record, key = 'userId', names = {}) {

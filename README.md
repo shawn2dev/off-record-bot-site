@@ -2,6 +2,16 @@
 
 ## Worker dashboard entry point
 
+The owner navigation includes **호스팅 서버 관리** (`#/owner/hosting`):
+filesystem usage, newest-first DB-only backups, authenticated SQLite downloads,
+server-backup selection and chunked PC uploads (maximum 256 MiB). Preparation
+does not modify live data. Full restoration requires typing `복구` and confirming
+the safety-backup/service-interruption/login-revocation warning. The page reports
+the last restore outcome after login. Already applied Discord side effects are
+not reversed. Private environment files and deployment archives are never listed,
+downloaded or restored. This route cannot be delegated through administrator roles.
+Deploy the matching hosting-enabled bot and API Worker before this frontend.
+
 The production dashboard URL is
 `https://off-record-bot.cbycdy2.workers.dev/dashboard`.
 The sibling bot repository packages `dashboard.html`, the seven

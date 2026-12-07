@@ -17,6 +17,12 @@ const logLabels = {
 };
 const text = (value) => (value === undefined || value === null ? '—' : String(value));
 
+export function storageSize(value) {
+  if (!Number.isFinite(value) || value < 0) throw new Error(t('invalid'));
+  const unit = Math.min(4, value ? Math.floor(Math.log(value) / Math.log(1024)) : 0);
+  return `${number(Math.round((value / (1024 ** unit)) * 10) / 10)} ${['B', 'KiB', 'MiB', 'GiB', 'TiB'][unit]}`;
+}
+
 export function element(tag, attributes = {}, children = []) {
   const node = document.createElement(tag);
   Object.entries(attributes).forEach(([key, value]) => {
@@ -864,6 +870,7 @@ export class Dashboard {
       else if (id === 'admin/audit') view = await this.records('/api/audit', 'audit');
       else if (id === 'admin/xp') view = await this.xpAdjustPage();
       else if (id === 'owner/guild') view = await this.guildSettings();
+      else if (id === 'owner/hosting') view = await this.hostingPage();
       else if (id === 'owner/rolepolicy') view = await this.rolePolicyPage();
       else if (id === 'admin/nickname/logs') view = await this.nicknameLogs();
       else view = await this.settingsPage(id.split('/')[1]);
@@ -1360,6 +1367,190 @@ export class Dashboard {
     this.notice.replaceChildren();
     this.shopCategory = '';
     this.login('guildChanged');
+  }
+
+  async hostingPage() {
+    const data = await this.client.request('/api/owner/hosting');
+    const { generation } = this;
+    const active = () => generation === this.generation;
+    let working = false;
+    let { job } = data;
+    const jobView = element('div', { 'aria-live': 'polite' });
+    const buttons = [];
+    const run = async (action) => {
+      if (working || this.busy) return;
+      working = true;
+      buttons.forEach((node) => { node.disabled = true; });
+      try { await action(); } catch (error) { if (active()) this.error(error); } finally {
+        working = false;
+        buttons.forEach((node) => { node.disabled = false; });
+      }
+    };
+    const actionButton = (key, action, attrs = {}) => {
+      const node = button(key, () => run(action), 'or-secondary', attrs);
+      node.disabled = working;
+      buttons.push(node);
+      return node;
+    };
+    const showJob = () => {
+      jobView.hidden = !job;
+      if (!job) { jobView.replaceChildren(); return; }
+      const labels = {
+        uploading: 'hostingUploading',
+        validating: 'hostingValidating',
+        ready: 'hostingReady',
+        failed: 'hostingFailed',
+        restoring: 'hostingRestoring',
+      };
+      const nodes = [p(labels[job.state])];
+      if (job.state === 'uploading') {
+        nodes.push(
+          element('progress', { max: job.size, value: job.received, 'aria-label': t('hostingUploading') }),
+          element('p', { text: `${storageSize(job.received)} / ${storageSize(job.size)}` }),
+        );
+      }
+      if (job.preview) {
+        nodes.push(pairs([
+          ['hostingSchema', number(job.preview.schemaVersion)],
+          ['hostingMembers', number(job.preview.members)],
+          ['hostingTransactions', number(job.preview.transactions)],
+        ]));
+      }
+      if (job.state === 'ready') {
+        const confirmation = field('hostingConfirmation', '', { required: true, maxlength: 2 });
+        const submit = button('hostingRestore', () => {}, '', { type: 'submit' });
+        submit.disabled = working;
+        buttons.push(submit);
+        const form = element('form', { class: 'or-form' }, [p('hostingWarning'), confirmation.node, submit]);
+        form.addEventListener('submit', (event) => {
+          event.preventDefault();
+          return run(async () => {
+            if (confirmation.read() !== '복구') throw new Error(t('hostingConfirmationInvalid'));
+            if (!(await confirmAction('hostingRestore', p('hostingWarning'), 'hostingRestore'))) return;
+            await this.client.hostingRequest('/api/owner/hosting/restore', {
+              method: 'POST', body: { id: job.id, proof: job.proof, confirmation: confirmation.read() },
+            });
+            this.client.resetForGuildChange();
+            this.generation += 1;
+            this.roles = null;
+            this.memberNames = {};
+            this.notice.replaceChildren();
+            this.login('hostingRestoreAccepted');
+          });
+        });
+        nodes.push(form);
+      }
+      if (['uploading', 'ready', 'failed'].includes(job.state)) {
+        nodes.push(actionButton('hostingCancel', async () => {
+          await this.client.hostingRequest('/api/owner/hosting/job', { method: 'DELETE', body: {} });
+          job = null;
+          showJob();
+        }));
+      }
+      jobView.replaceChildren(card(nodes));
+    };
+    const waitForValidation = async (prepared) => {
+      job = prepared;
+      showJob();
+      /* eslint-disable no-await-in-loop -- Poll requests must finish sequentially. */
+      while (active() && job?.state === 'validating') {
+        await new Promise((resolve) => { setTimeout(resolve, 2000); });
+        if (!active()) return;
+        ({ job } = await this.client.request('/api/owner/hosting/job'));
+        showJob();
+      }
+      /* eslint-enable no-await-in-loop */
+    };
+    const rows = element('tbody');
+    const addBackups = (items) => items.forEach((entry) => {
+      rows.append(element('tr', {}, [
+        element('td', {}, [
+          element('time', { datetime: new Date(entry.createdAt).toISOString(), text: date(entry.createdAt) }),
+          element('p', { class: 'or-muted', text: t(entry.kind === 'safety' ? 'hostingSafety' : 'hostingScheduled') }),
+        ]),
+        element('td', { text: storageSize(entry.sizeBytes) }),
+        element('td', {}, [element('div', { class: 'or-actions' }, [
+          actionButton('hostingDownload', async () => {
+            const blob = await this.client.request(`/api/owner/hosting/backups/${entry.id}/download`, { download: true });
+            const url = URL.createObjectURL(blob);
+            try {
+              const link = element('a', { href: url, download: entry.name });
+              document.body.append(link);
+              link.click();
+              link.remove();
+            } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+          }),
+          actionButton('hostingPrepare', async () => {
+            await waitForValidation(await this.client.hostingRequest('/api/owner/hosting/prepare', {
+              method: 'POST', body: { backupId: entry.id },
+            }));
+          }),
+        ])]),
+      ]));
+    });
+    addBackups(data.items);
+    let { nextOffset } = data;
+    const more = actionButton('loadMore', async () => {
+      const page = await this.client.request(`/api/owner/hosting?offset=${nextOffset}`);
+      addBackups(page.items);
+      nextOffset = page.nextOffset;
+      more.hidden = nextOffset === null;
+    }, { hidden: nextOffset === null });
+    const file = element('input', {
+      id: 'or-hosting-file', type: 'file', accept: '.sqlite,.db', required: true,
+    });
+    const upload = actionButton('hostingUpload', async () => {
+      const selected = file.files?.[0];
+      const prepared = await this.client.uploadDatabase(selected, {
+        chunkBytes: data.chunkBytes,
+        maxDatabaseBytes: data.maxDatabaseBytes,
+        shouldContinue: active,
+        onProgress: (progress) => { job = progress; if (active()) showJob(); },
+      });
+      if (active()) await waitForValidation(prepared);
+    });
+    showJob();
+    if (job?.state === 'validating') run(() => waitForValidation(job));
+    const lastLabels = {
+      completed: 'hostingLastCompleted',
+      failed: 'hostingLastFailed',
+      starting: 'hostingLastStarting',
+      queued: 'hostingRestoring',
+    };
+    return element('div', { class: 'or-grid or-hosting-page' }, [
+      card([
+        heading('hostingStorage'),
+        element('strong', { class: 'or-stat', text: `${number(data.storage.usedPercent)}%` }),
+        element('progress', { max: 100, value: data.storage.usedPercent, 'aria-label': t('hostingStorage') }),
+        pairs([
+          ['hostingUsed', storageSize(data.storage.usedBytes)],
+          ['hostingFree', storageSize(data.storage.freeBytes)],
+          ['hostingTotal', storageSize(data.storage.totalBytes)],
+          ['hostingDatabase', storageSize(data.databaseBytes)],
+        ]),
+        p('hostingDiskHelp', 'or-muted'),
+      ]),
+      ...(data.lastRestore ? [card([
+        p(lastLabels[data.lastRestore.state]), element('p', { text: date(data.lastRestore.at) }),
+      ])] : []),
+      jobView,
+      card([
+        heading('hostingUpload'), p('hostingUploadHelp'), p('hostingWarning'),
+        element('label', { for: file.id, text: t('hostingFile') }), file, upload,
+      ]),
+      card([
+        heading('hostingBackups'), p('hostingBackupHelp'), p('hostingPrivateHelp'),
+        ...(data.items.length ? [element('div', { class: 'or-table-scroll' }, [
+          element('table', {}, [
+            element('thead', {}, [element('tr', {}, [
+              element('th', { scope: 'col', text: t('hostingBackupTime') }),
+              element('th', { scope: 'col', text: t('hostingBackupSize') }),
+              element('th', { scope: 'col', text: t('management') }),
+            ])]), rows,
+          ]),
+        ]), more] : [p('empty')]),
+      ]),
+    ]);
   }
 
   async guildSettings() {

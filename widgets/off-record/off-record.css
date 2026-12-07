@@ -336,6 +336,10 @@ body.off-record-page main > .section > div {
   margin-bottom: 0;
 }
 
+.off-record .or-hosting-page {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .off-record .or-product-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 18px;
