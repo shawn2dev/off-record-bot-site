@@ -346,6 +346,7 @@ test('initialization reveals login, expiry, configuration and error screens inst
           token: '',
         },
         shell: () => {},
+        watchBotStatus() {},
         setup: () => calls.push(['setup']),
         login: (error) => calls.push(['login', error]),
         error: (error) => calls.push(['error', error.message]),
@@ -373,6 +374,7 @@ test('restored member data and the initial view stay hidden until ready, then re
       root,
       client: { initialize: async () => ({}), token: 'fixture-token' },
       shell: () => {},
+      watchBotStatus() {},
       loadMember: async () => {
         assert.equal(root.hidden, true);
         app.me = { user: { id: '123456789012345678' } };
@@ -652,6 +654,7 @@ test('temporary identity failures preserve the authenticated state and retry ver
     me: member, root: { hidden: false },
     client: { initialize: async () => ({}), token: 'fixture-token' },
     shell() {},
+    watchBotStatus() {},
     loadSession: () => Dashboard.prototype.loadSession.call(app),
     loadMember: async () => {
       if (failing) throw Object.assign(new Error('temporary outage'), { status: 503 });

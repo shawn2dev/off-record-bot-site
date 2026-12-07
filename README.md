@@ -2,6 +2,24 @@
 
 ## Root dashboard entry point
 
+The owner-only **봇 설정** page (`#/owner/guild`, formerly target-server settings)
+includes separate pause/resume buttons, each using an explicit confirmation.
+It preserves the target-server form. A high-contrast amber top-bar warning is
+visible to every signed-in member while paused, including on mobile. Status
+refreshes every 30 seconds while visible and when the window regains focus.
+Pending pause/resume requests retain their expected version for explicit retry;
+they never silently overwrite newer changes.
+
+The matching bot runtime enforces pause for all non-owner XP earning/spending,
+including delegated administrator adjustments. Owner activity and owner-initiated
+actions targeting other members are exempt. Existing operations drain and pending
+orders/PVP/raffles are completed or cancelled/refunded before pause commits;
+cancelled work and paused-time activity are not replayed. Read-only records,
+rankings/catalogues and authorized settings remain available. Automatic
+leave/rejoin XP resets are skipped during pause. Pause persists across restarts.
+Deploy the matching runtime/API before the frontend; do not activate pause merely
+to validate a production deployment.
+
 The owner navigation includes **호스팅 서버 관리** (`#/owner/hosting`):
 filesystem usage, newest-first DB-only backups, authenticated SQLite downloads,
 server-backup selection and chunked PC uploads (maximum 256 MiB). Preparation

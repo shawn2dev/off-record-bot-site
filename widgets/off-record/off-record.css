@@ -233,7 +233,7 @@ body.off-record-page main > .section > div {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  height: 82px;
+  min-height: 82px;
   padding: 18px 38px;
   border-bottom: 1px solid var(--or-border);
   background: rgb(255 255 255 / 90%);
@@ -243,6 +243,22 @@ body.off-record-page main > .section > div {
   margin: 0;
   color: var(--or-muted);
   font-size: 13px;
+}
+
+.off-record .or-bot-warning {
+  flex: 1;
+  padding: 14px 18px;
+  border: 2px solid #a34a00;
+  border-radius: 10px;
+  background: #fff0cc;
+  color: #713500;
+  font-size: 17px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.off-record .or-bot-warning[hidden] {
+  display: none;
 }
 
 .off-record .or-account {
@@ -1015,8 +1031,15 @@ body.off-record-page main > .section > div {
 
   .off-record .or-topbar {
     height: auto;
+    flex-wrap: wrap;
     justify-content: flex-end;
     padding: 12px 18px;
+  }
+
+  .off-record .or-bot-warning {
+    order: 1;
+    flex-basis: 100%;
+    font-size: 16px;
   }
 
   .off-record .or-topbar > p {

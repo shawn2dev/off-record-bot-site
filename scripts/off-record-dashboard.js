@@ -258,6 +258,7 @@ function memberRequestLabel(path) {
   if (path === '/api/gifts') return 'gift';
   if (path === '/api/xp/adjust/role') return 'roleAdjustment';
   if (path === '/api/owner/guild') return 'guildSettings';
+  if (path === '/api/owner/bot') return 'botControls';
   if (/^\/api\/games\/(slots|wheel|oddEven|dice)$/.test(path)) return 'play';
   return null;
 }
@@ -274,6 +275,8 @@ function requestDetails(request, names) {
   } else if (request.path === '/api/owner/guild') {
     values.push(['targetGuild', request.summary?.guildName ?? request.body.guildId]);
     values.push(['guildId', request.body.guildId]);
+  } else if (request.path === '/api/owner/bot') {
+    values.push(['status', t(request.body.paused ? 'botPaused' : 'botRunning')]);
   } else if (request.path === '/api/xp/adjust/role') {
     values.push(
       ['adjustmentRole', request.summary?.roleName ?? request.body.roleId],
@@ -501,6 +504,24 @@ export class Dashboard {
         event.returnValue = '';
       }
     });
+    this.watchBotStatus();
+  }
+
+  watchBotStatus() {
+    const refreshBot = () => {
+      if (!document.hidden && this.me) this.refreshBotStatus();
+    };
+    const start = () => {
+      if (!this.botStatusTimer) this.botStatusTimer = window.setInterval(refreshBot, 30000);
+    };
+    window.addEventListener('focus', refreshBot);
+    window.addEventListener('pageshow', () => { start(); refreshBot(); });
+    document.addEventListener('visibilitychange', refreshBot);
+    start();
+    window.addEventListener('pagehide', () => {
+      window.clearInterval(this.botStatusTimer);
+      this.botStatusTimer = null;
+    });
   }
 
   shell() {
@@ -513,6 +534,9 @@ export class Dashboard {
       this.root.classList.toggle('or-menu-open', !expanded);
     }, 'or-menu-button or-secondary', { 'aria-controls': navId, 'aria-expanded': 'false' });
     this.account = element('div', { class: 'or-account' });
+    this.botWarning = element('div', {
+      class: 'or-bot-warning', role: 'status', 'aria-live': 'polite', hidden: true,
+    }, [element('strong', { text: t('botPauseBanner') })]);
     this.notice = element('div', { class: 'or-notice', role: 'status', 'aria-live': 'polite' });
     this.pendingArea = element('div', { class: 'or-pending' });
     this.content = element('div', { id: 'or-content', class: 'or-content', tabindex: '-1' });
@@ -532,7 +556,7 @@ export class Dashboard {
         element('div', { class: 'or-sidebar-note', text: t('dashboard') }),
       ]),
       element('div', { class: 'or-workspace' }, [
-        element('header', { class: 'or-topbar' }, [p('dashboard'), this.account]),
+        element('header', { class: 'or-topbar' }, [p('dashboard'), this.botWarning, this.account]),
         this.notice, this.pendingArea, this.content,
       ]),
     );
@@ -565,6 +589,7 @@ export class Dashboard {
       });
     });
     this.account.replaceChildren();
+    if (this.botWarning) this.botWarning.hidden = !this.me?.bot?.paused;
     if (this.me) {
       this.account.append(
         element('span', { text: this.me.user.displayName }),
@@ -664,6 +689,29 @@ export class Dashboard {
       .map((request) => request.body.userId).filter(Boolean);
     if (ids.length) await this.loadMemberNames(ids);
     this.navigation();
+  }
+
+  applyBotStatus(status) {
+    if (!status || typeof status.paused !== 'boolean'
+      || !Number.isSafeInteger(status.version) || status.version < 0) {
+      throw new Error(t('invalid'));
+    }
+    if (!this.me || status.version < (this.me.bot?.version ?? 0)) return;
+    this.me.bot = status;
+    this.botWarning.hidden = !status.paused;
+    this.botControlView?.(status);
+  }
+
+  async refreshBotStatus() {
+    if (!this.me || this.botStatusLoading || this.authNavigating) return;
+    this.botStatusLoading = true;
+    const member = this.me;
+    try {
+      const status = await this.client.request('/api/bot');
+      if (this.me === member) this.applyBotStatus(status);
+    } catch (error) {
+      if (this.me === member) this.error(error, '/api/bot');
+    } finally { this.botStatusLoading = false; }
   }
 
   async loadMemberNames(ids) {
@@ -869,8 +917,9 @@ export class Dashboard {
       else if (id === 'admin/orders') view = await this.orderPage();
       else if (id === 'admin/audit') view = await this.records('/api/audit', 'audit');
       else if (id === 'admin/xp') view = await this.xpAdjustPage();
-      else if (id === 'owner/guild') view = await this.guildSettings();
-      else if (id === 'owner/hosting') view = await this.hostingPage();
+      else if (id === 'owner/guild') {
+        view = element('div', {}, await Promise.all([this.botSettings(), this.guildSettings()]));
+      } else if (id === 'owner/hosting') view = await this.hostingPage();
       else if (id === 'owner/rolepolicy') view = await this.rolePolicyPage();
       else if (id === 'admin/nickname/logs') view = await this.nicknameLogs();
       else view = await this.settingsPage(id.split('/')[1]);
@@ -943,7 +992,8 @@ export class Dashboard {
       const grid = grids.get(product.categoryId);
       if (!grid) throw new Error(t('error'));
       if (!grid.querySelector('.or-product')) grid.replaceChildren();
-      const state = productState(product, balance, data.enabled);
+      let state = productState(product, balance, data.enabled);
+      if (state === 'buy' && this.me.bot?.paused && !this.me.owner) state = 'botPaused';
       const buyButton = button(state, async () => {
         const remaining = balance - product.priceXp;
         const preview = [
@@ -1553,6 +1603,43 @@ export class Dashboard {
     ]);
   }
 
+  async botSettings() {
+    const status = await this.client.request('/api/owner/bot');
+    this.applyBotStatus(status);
+    const state = element('strong', { class: 'or-stat' });
+    const change = async (paused) => {
+      try {
+        const result = await this.mutate('bot:state', '/api/owner/bot', {
+          paused, version: this.me.bot.version,
+        }, {
+          keyed: false,
+          title: paused ? 'botPause' : 'botResume',
+          actionLabel: paused ? 'botPause' : 'botResume',
+          preview: [
+            p(paused ? 'botPauseConfirm' : 'botResumeConfirm'),
+            p('botOwnerException'), p('botPausePersistence'),
+          ],
+        });
+        if (result) this.applyBotStatus(result);
+      } catch (error) { this.error(error, '/api/owner/bot'); }
+    };
+    const pause = button('botPause', () => change(true), 'or-danger');
+    const resume = button('botResume', () => change(false), 'or-secondary');
+    this.botControlView = (value) => {
+      let label = value.paused ? 'botPaused' : 'botRunning';
+      if (value.changing) label = 'botChanging';
+      state.textContent = t(label);
+      pause.disabled = value.paused || value.changing;
+      resume.disabled = !value.paused || value.changing;
+    };
+    this.botControlView(status);
+    return card([
+      heading('botControls'), state, p('botPauseHelp'), p('botOwnerException'),
+      p('botPausePersistence'),
+      element('div', { class: 'or-actions' }, [pause, resume]),
+    ]);
+  }
+
   async guildSettings() {
     const current = await this.client.request('/api/owner/guild');
     const target = field('targetGuildId', '', { required: true, maxlength: 20 });
@@ -1602,6 +1689,7 @@ export class Dashboard {
       }
     });
     return card([
+      heading('changeGuild'),
       pairs([['currentGuild', current.guildName], ['guildId', current.guildId]]),
       p('guildSwitchHelp'), p('guildSwitchWarning'), form,
     ]);

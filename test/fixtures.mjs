@@ -36,6 +36,7 @@ export const member = {
   guildId: '858648961811873824',
   user: { id: '123456789012345678', displayName: '기록하는 사람' },
   owner: true, permissions, permissionCatalog: permissions, profile,
+  bot: { paused: false, version: 0, changedAt: 0, changing: false },
   attendance: { total: 24, streak: 8, totalRank: 7, streakRank: 3 },
 };
 export const roles = [
@@ -108,6 +109,18 @@ export const sections = Object.fromEntries(Object.entries({
 
 export function fixtureResponse(path, { method, body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
+  if (url.pathname === '/api/bot' || url.pathname === '/api/owner/bot') {
+    if (method === 'POST' && url.pathname === '/api/owner/bot') {
+      const input = JSON.parse(body);
+      if (input.version !== member.bot.version || typeof input.paused !== 'boolean') {
+        throw new Error('Invalid or stale fixture bot status');
+      }
+      member.bot = {
+        paused: input.paused, version: input.version + 1, changedAt: Date.now(), changing: false,
+      };
+    }
+    return member.bot;
+  }
   if (url.pathname === '/api/settings/activity' && method === 'PUT') {
     const { version, patch } = JSON.parse(body);
     if (version !== sections.activity.version || !validActivitySettings(patch)) {
