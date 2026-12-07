@@ -13,14 +13,20 @@ downloaded or restored. This route cannot be delegated through administrator rol
 Deploy the matching hosting-enabled bot and API Worker before this frontend.
 
 The dashboard mounts at `/`, including the published AEM `index` page.
-The standalone Worker entry point is
-`https://off-record-bot.cbycdy2.workers.dev/`.
+The official public Worker entry point is
+`https://dashboard.off-record-bot.workers.dev/`.
+The bot's dashboard and web-shop buttons point here. The original Worker and
+the explicitly allowed AEM/localhost roots remain supported login origins.
 `/dashboard` is no longer an app entry point or login return URL; the Worker
 returns 404 instead of redirecting it. Unpublish any old AEM `dashboard` content
 separately, since a code deployment does not remove authored pages.
 The sibling bot repository packages `dashboard.html`, the seven
 `scripts/off-record-*.js` app modules and the widget stylesheet using
-`npm run dashboard:build`, then deploys `deploy/dashboard/wrangler.toml`.
+`npm run dashboard:build`, then deploys `deploy/dashboard-public/wrangler.toml`
+with the separate `off-record-dashboard` auth profile. The existing Worker
+still uses `deploy/dashboard/wrangler.toml` in the original Cloudflare account.
+Both configurations share the same app and assets; the public Worker serves
+them directly instead of proxying authored AEM pages or their cache headers.
 Only explicitly listed app assets are uploaded; AEM bootstrap, source metadata,
 tests, repository files and authoring headers are not proxied to visitors.
 The same AEM widget powers the published root page and authoring/preview. Its hostnames
@@ -67,10 +73,11 @@ export const ALLOW_LOCALHOST_API = false;
    Oracle 루프백 API를 연결합니다. Workers VPC는 현재 베타 기간 무료이며,
    Workers 무료 플랜의 계정 전체 일일 10만 요청 한도가 적용됩니다.
 2. Discord 애플리케이션의 OAuth 콜백을 실제 API 콜백 주소로 등록합니다.
-3. API의 공식 사이트 Origin을
-   `https://off-record-bot.cbycdy2.workers.dev`로 정확히 제한합니다.
+3. Allow the official API client origin
+   `https://dashboard.off-record-bot.workers.dev` explicitly. Preserve existing
+   AEM/Worker/localhost origins when their logins must remain available.
 4. 로그인 `return_to` 허용 주소를
-   `https://off-record-bot.cbycdy2.workers.dev/`로 등록합니다.
+   `https://dashboard.off-record-bot.workers.dev/`로 등록합니다.
    쿼리·해시는 붙지 않습니다. 임의 브랜치 미리보기 주소는 운영에 허용하지 않습니다.
 5. API CORS에서 `Authorization`, `Content-Type`, GET/POST/PUT/OPTIONS를 허용하고
    `Retry-After`를 노출합니다. 인증 응답은 `Cache-Control: no-store`여야 합니다.
@@ -98,8 +105,8 @@ memory-only; the existing cookie/PKCE flow and 30-second restore guard are uncha
 다음 값을 명시적으로 설정합니다. 운영 로그인 주소는 그대로 유지합니다.
 
 ```dotenv
-XP_DASHBOARD_ALLOWED_URLS=https://off-record-bot.cbycdy2.workers.dev/,http://localhost:3000/
-XP_API_ALLOWED_SITE_ORIGINS=https://off-record-bot.cbycdy2.workers.dev,http://localhost:3000
+XP_DASHBOARD_ALLOWED_URLS=https://dashboard.off-record-bot.workers.dev/,http://localhost:3000/
+XP_API_ALLOWED_SITE_ORIGINS=https://dashboard.off-record-bot.workers.dev,http://localhost:3000
 XP_API_ALLOW_HTTP_LOCAL=true
 ```
 
