@@ -2,6 +2,19 @@
 
 ## Root dashboard entry point
 
+**서버 운영 → 활동 경험치** includes a searchable multi-role
+**경험치 지급 불가 역할** selector. Holding any selected role blocks message
+and voice XP as well as attendance records/rewards, including for the owner.
+It does not restrict gifts, administrator grants, shops, games or raffle payouts.
+Message/voice statistics are retained; excluded voice time is never paid later.
+An eligibility change starts a fresh incomplete voice interval after settling
+previously earned mature intervals. Confirmation lists selected role names.
+Selected missing roles remain removable. Owners and administrators delegated
+`activity.manage` can edit it. Legacy drafts preserve the latest saved exclusions
+and cannot restore outdated positional form values over the new role controls.
+Deploy the matching runtime/API first; an older API shows an update-required
+error instead of an editable fallback.
+
 The owner-only **봇 설정** page (`#/owner/guild`, formerly target-server settings)
 includes separate pause/resume buttons, each using an explicit confirmation.
 It preserves the target-server form. A high-contrast amber top-bar warning is

@@ -1697,7 +1697,7 @@ export class Dashboard {
 
   async settingsPage(section) {
     const needsRoles = ['access', 'nickname', 'games', 'raffle'].includes(section);
-    const [response, roles, channels, deliveries] = await Promise.all([
+    const [response, sectionRoles, channels, deliveries] = await Promise.all([
       this.client.request('/api/settings'),
       needsRoles ? this.getRoles() : [],
       section === 'logs' ? this.client.request('/api/channels') : null,
@@ -1715,10 +1715,14 @@ export class Dashboard {
       || record.value.slots.outcomes.some((item) => !Object.hasOwn(item, 'pairMultiplierMilli')))) {
       throw new Error(t('slotUpdateRequired'));
     }
+    if (section === 'activity' && !Object.hasOwn(record.value, 'excludedRoleIds')) {
+      throw new Error(t('activityRoleUpdateRequired'));
+    }
+    const roles = section === 'activity' ? await this.getRoles() : sectionRoles;
     const view = element('div');
     if (record && (section !== 'raffle' || can(this.me, 'raffle.manage'))) {
       const builders = {
-        activity: (value, baseline) => Dashboard.activityFields(value, baseline),
+        activity: (value, baseline) => Dashboard.activityFields(value, baseline, roles),
         access: (value) => this.accessFields(value, roles),
         games: (value) => Dashboard.gameFields(value, roles),
         logs: (value) => Dashboard.logFields(value, channels.items),
@@ -1870,6 +1874,9 @@ export class Dashboard {
     let baselineVersion = record.version;
     let initial = clone(record.value);
     let current = clone(saved?.value || initial);
+    if (section === 'activity' && !Object.hasOwn(current, 'excludedRoleIds')) {
+      current.excludedRoleIds = clone(initial.excludedRoleIds);
+    }
     const legacySlotDraft = section === 'games' && saved?.value?.slots
       && (current.slots.mode !== 'reels'
         || current.slots.outcomes.some((item) => !Object.hasOwn(item, 'pairMultiplierMilli')));
@@ -2108,7 +2115,7 @@ export class Dashboard {
     };
   }
 
-  static activityFields(value, baseline) {
+  static activityFields(value, baseline, roles = []) {
     if (!validActivitySettings(baseline)) throw new Error('invalidActivity');
     const message = numeric('messageXp', value.messageXp, 0, 1000000);
     const voice = numeric('voiceXp', value.voiceXp, 0, 1000000);
@@ -2120,11 +2127,13 @@ export class Dashboard {
       numeric('divisor', value.levelFormula.divisor, 1, 1000000),
     ];
     const fields = [message, voice, cooldown, ...coefficients];
+    const excludedRoles = roleField('activityExcludedRoleIds', value.excludedRoleIds, roles, { multiple: true });
     const read = () => ({
       messageXp: message.read(),
       voiceXp: voice.read(),
       messageCooldownMs: Math.round(cooldown.read() * 1000),
       levelFormula: Object.fromEntries(coefficients.map((item) => [item.input.name, item.read()])),
+      excludedRoleIds: excludedRoles.read(),
     });
     const valid = (next) => validActivitySettings(next)
       && fields.every(({ input }) => input.checkValidity())
@@ -2174,11 +2183,13 @@ export class Dashboard {
       nodes: [
         heading('activityRewards', 2), p('activityHelp'),
         voice.node, message.node, cooldown.node,
+        excludedRoles.node, p('activityExcludedRolesHelp'),
         heading('levelFormula', 3), p('levelFormulaHelp'),
         ...coefficients.map((item) => item.node), preview,
       ],
       read,
       update,
+      draftLayout: 'activity-role-exclusions-v1',
       validate: (next) => { if (!valid(next)) throw new Error('invalidActivity'); },
       preview: (next) => [
         p('activityChangeWarning'),
@@ -2186,6 +2197,9 @@ export class Dashboard {
           ['voiceXp', `${number(next.voiceXp)} ${t('xpUnit')}`],
           ['messageXp', `${number(next.messageXp)} ${t('xpUnit')}`],
           ['messageCooldownSeconds', number(next.messageCooldownMs / 1000)],
+          ['activityExcludedRoleIds', next.excludedRoleIds.map((id) => (
+            roles.find((role) => role.id === id)?.name || `${t('roleUnavailable')} (${id})`
+          )).join(', ') || t('noRoleSelection')],
           ['editedFormula', formulaText(next.levelFormula)],
         ]),
       ],

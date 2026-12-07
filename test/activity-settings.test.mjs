@@ -7,8 +7,16 @@ import {
 import { t } from '../scripts/off-record-locale.js';
 
 const defaults = {
-  messageXp: 4, voiceXp: 20, messageCooldownMs: 1000, levelFormula: { ...DEFAULT_LEVEL_FORMULA },
+  messageXp: 4,
+  voiceXp: 20,
+  messageCooldownMs: 1000,
+  levelFormula: { ...DEFAULT_LEVEL_FORMULA },
+  excludedRoleIds: [],
 };
+const roles = [
+  { id: '123456789012345001', name: '활동 제한' },
+  { id: '123456789012345002', name: '휴식 회원' },
+];
 
 class TestNode {
   constructor(tag) {
@@ -16,9 +24,17 @@ class TestNode {
     this.children = [];
     this.listeners = {};
     this.value = '';
+    this.classList = {
+      add: (...names) => { this.className = [...new Set([...(this.className || '').split(' '), ...names])].join(' '); },
+      remove: (...names) => { this.className = (this.className || '').split(' ').filter((name) => !names.includes(name)).join(' '); },
+    };
   }
 
-  setAttribute(key, value) { this[key] = String(value); }
+  setAttribute(key, value) { this[key] = key === 'selected' ? true : String(value); }
+
+  get options() { return this.children.filter((child) => child.tagName === 'OPTION'); }
+
+  get selectedOptions() { return this.options.filter((child) => child.selected); }
 
   set textContent(value) { this.text = String(value); }
 
@@ -28,9 +44,23 @@ class TestNode {
 
   replaceChildren(...children) { this.children = children; }
 
-  addEventListener(type, callback) { this.listeners[type] = callback; }
+  addEventListener(type, callback) { (this.listeners[type] ||= []).push(callback); }
+
+  dispatchEvent(event) { this.listeners[event.type]?.forEach((listener) => listener(event)); }
+
+  querySelectorAll(selector) {
+    const nodes = this.children.flatMap(descendants);
+    if (selector === 'form') return nodes.filter((node) => node.tagName === 'FORM');
+    return nodes.filter((node) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(node.tagName) && node.name);
+  }
+
+  querySelector(selector) { return this.querySelectorAll(selector)[0]; }
+
+  scrollIntoView() {}
 
   checkValidity() {
+    if (this.tagName === 'FORM') return this.querySelectorAll('input').every((node) => node.checkValidity());
+    if (this.tagName !== 'INPUT' || this.type !== 'number') return true;
     if (this.required !== undefined && this.value === '') return false;
     const value = Number(this.value);
     const base = Number(this.min ?? 0);
@@ -71,9 +101,15 @@ test('quadratic preview matches default thresholds and exact custom boundaries i
   }
   for (const formula of [
     DEFAULT_LEVEL_FORMULA,
-    { quadratic: 1, linear: 0, constant: 0, divisor: 1 },
-    { quadratic: 7, linear: 20, constant: -5, divisor: 3 },
-    { quadratic: 1, linear: 1000000, constant: 0, divisor: 1000000 },
+    {
+      quadratic: 1, linear: 0, constant: 0, divisor: 1,
+    },
+    {
+      quadratic: 7, linear: 20, constant: -5, divisor: 3,
+    },
+    {
+      quadratic: 1, linear: 1000000, constant: 0, divisor: 1000000,
+    },
   ]) {
     assert.equal(levelForXp(0, formula), 0);
     for (let level = 1; level <= 100; level += 1) {
@@ -88,17 +124,19 @@ test('quadratic preview matches default thresholds and exact custom boundaries i
   }
 });
 
-test('activity page reads only authenticated settings and needs no Discord role lookup', async () => {
+test('activity page reads authenticated settings before loading available Discord roles', async () => {
   await withDom(async () => {
     const calls = [];
     let section;
     const app = {
       me: { owner: true, permissionCatalog: ['activity.manage'] },
-      client: { request: async (path) => {
-        calls.push(path);
-        return { sections: { activity: { version: 1, value: defaults } } };
-      } },
-      getRoles: () => { throw new Error('Unexpected role lookup'); },
+      client: {
+        request: async (path) => {
+          calls.push(path);
+          return { sections: { activity: { version: 1, value: defaults } } };
+        },
+      },
+      getRoles: async () => { calls.push('/api/roles'); return roles; },
       settingEditor: (name, record, build) => {
         section = name;
         const form = new TestNode('form');
@@ -108,8 +146,28 @@ test('activity page reads only authenticated settings and needs no Discord role 
     };
     await Dashboard.prototype.settingsPage.call(app, 'activity');
     assert.equal(section, 'activity');
-    assert.deepEqual(calls, ['/api/settings']);
+    assert.deepEqual(calls, ['/api/settings', '/api/roles']);
   });
+});
+
+test('older activity responses fail explicitly before requesting roles or allowing changes', async () => {
+  const legacy = structuredClone(defaults);
+  delete legacy.excludedRoleIds;
+  const app = {
+    client: { request: async () => ({ sections: { activity: { version: 1, value: legacy } } }) },
+    getRoles: () => { throw new Error('Unsupported settings must not request roles'); },
+    settingEditor: () => { throw new Error('Unsupported settings must not be editable'); },
+  };
+  await assert.rejects(Dashboard.prototype.settingsPage.call(app, 'activity'), new RegExp(t('activityRoleUpdateRequired')));
+});
+
+test('role lookup failures are visible and do not silently replace selections with an empty list', async () => {
+  const app = {
+    client: { request: async () => ({ sections: { activity: { version: 1, value: defaults } } }) },
+    getRoles: async () => { throw new Error('Discord role lookup failed'); },
+    settingEditor: () => { throw new Error('Failed lookups must not build the editor'); },
+  };
+  await assert.rejects(Dashboard.prototype.settingsPage.call(app, 'activity'), /Discord role lookup failed/);
 });
 
 test('an owner using the new activity page against an older API gets an update error, not a permission error or an editable fallback', async () => {
@@ -117,10 +175,12 @@ test('an owner using the new activity page against an older API gets an update e
     const calls = [];
     const app = {
       me: { owner: true, permissionCatalog: ['access.manage', 'attendance.manage'] },
-      client: { request: async (path) => {
-        calls.push(path);
-        return { sections: { attendance: { version: 1, value: {} } } };
-      } },
+      client: {
+        request: async (path) => {
+          calls.push(path);
+          return { sections: { attendance: { version: 1, value: {} } } };
+        },
+      },
       settingEditor: () => { throw new Error('Unsupported settings must not be editable'); },
     };
     assert.equal(can(app.me, 'activity.manage'), true);
@@ -147,9 +207,17 @@ test('a supported API that omits activity settings still shows permission denial
 test('the unified slot editor requires pair support from the actual API instead of inventing editable defaults', async () => {
   await withDom(async () => {
     const app = {
-      client: { request: async () => ({ sections: { games: { value: {
-        slots: { mode: 'reels', outcomes: [{ id: 'cherry', weight: 6000, multiplierMilli: 4000 }] },
-      } } } }) },
+      client: {
+        request: async () => ({
+          sections: {
+            games: {
+              value: {
+                slots: { mode: 'reels', outcomes: [{ id: 'cherry', weight: 6000, multiplierMilli: 4000 }] },
+              },
+            },
+          },
+        }),
+      },
       getRoles: async () => [],
       settingEditor: () => { throw new Error('An older slot API must not be editable'); },
     };
@@ -196,6 +264,69 @@ test('restored drafts preserve edited values while the preview retains the lates
   });
 });
 
+test('activity roles support multiple selections, search without edits, missing-role removal and named confirmation', async () => {
+  await withDom(() => {
+    const missing = '999999999999999999';
+    const value = { ...defaults, excludedRoleIds: [missing] };
+    const editor = Dashboard.activityFields(value, defaults, roles);
+    let nodes = editor.nodes.flatMap(descendants);
+    const search = nodes.find((node) => node.type === 'search');
+    search.value = '휴식';
+    let stopped = false;
+    search.dispatchEvent({ type: 'input', stopPropagation: () => { stopped = true; } });
+    assert.equal(stopped, true);
+    assert.deepEqual(editor.read().excludedRoleIds, [missing]);
+    assert.deepEqual(nodes.filter((node) => node.className === 'or-role-option').map((node) => node.hidden), [true, false, true]);
+    for (const role of roles) {
+      const checkbox = nodes.find((node) => node.type === 'checkbox' && node.value === role.id);
+      checkbox.checked = true;
+      checkbox.dispatchEvent({ type: 'input', stopPropagation() {} });
+    }
+    assert.deepEqual(new Set(editor.read().excludedRoleIds), new Set([...roles.map((role) => role.id), missing]));
+    assert.doesNotThrow(() => editor.validate(editor.read()));
+    const preview = editor.preview(editor.read()).map((node) => node.textContent).join('');
+    for (const role of roles) assert.ok(preview.includes(role.name));
+    assert.ok(preview.includes(t('roleUnavailable')));
+    assert.ok(nodes.some((node) => node.textContent.includes('/출석')));
+    const reloaded = Dashboard.activityFields(editor.read(), defaults, roles);
+    assert.deepEqual(reloaded.read(), editor.read());
+    nodes = reloaded.nodes.flatMap(descendants);
+    const missingCheckbox = nodes.find((node) => node.type === 'checkbox' && node.value === missing);
+    missingCheckbox.checked = false;
+    missingCheckbox.dispatchEvent({ type: 'input', stopPropagation() {} });
+    assert.deepEqual(reloaded.read().excludedRoleIds, roles.map((role) => role.id));
+    nodes.find((node) => node.tagName === 'BUTTON' && node.textContent === t('clearSelection'))
+      .dispatchEvent(new Event('click'));
+    assert.deepEqual(reloaded.read().excludedRoleIds, []);
+  });
+});
+
+test('legacy drafts preserve saved exclusions and ignore obsolete positional form restoration', async () => {
+  await withDom(() => {
+    const initial = { ...defaults, excludedRoleIds: [roles[0].id] };
+    const legacy = { ...defaults, voiceXp: 80 };
+    delete legacy.excludedRoleIds;
+    let saved = { version: 2, value: legacy, rawValues: [{ index: 0, value: '999999' }] };
+    const app = {
+      client: { draft: (key, value) => { if (value) saved = value; return saved; } },
+      markDirty() {},
+      success() {},
+      error: (error) => { throw error; },
+    };
+    const panel = Dashboard.prototype.settingEditor.call(
+      app,
+      'activity',
+      { version: 2, value: initial },
+      (value, baseline) => Dashboard.activityFields(value, baseline, roles),
+    );
+    panel.querySelector('form').dispatchEvent(new Event('input'));
+    assert.deepEqual(saved.value.excludedRoleIds, initial.excludedRoleIds);
+    assert.equal(saved.value.messageXp, 4);
+    assert.equal(saved.value.voiceXp, 80);
+    assert.equal(saved.layout, 'activity-role-exclusions-v1');
+  });
+});
+
 test('invalid, nonmonotonic and fractional input shows an explicit error and never produces a valid save payload', async () => {
   await withDom(async () => {
     const editor = Dashboard.activityFields(structuredClone(defaults), defaults);
@@ -211,7 +342,16 @@ test('invalid, nonmonotonic and fractional input shows an explicit error and nev
       assert.match(editor.nodes.at(-1).textContent, new RegExp(t('invalidActivity')));
       fields.get(name).value = previous;
     }
-    assert.equal(validActivitySettings({ ...defaults, levelFormula: { quadratic: 1, linear: 0, constant: 0, divisor: 10 } }), false);
+    assert.equal(validActivitySettings({
+      ...defaults,
+      levelFormula: {
+        quadratic: 1, linear: 0, constant: 0, divisor: 10,
+      },
+    }), false);
     assert.equal(validActivitySettings({ ...defaults, unexpected: 1 }), false);
+    for (const excludedRoleIds of [null, roles[0].id, [roles[0].id, roles[0].id], ['bad-id'], [Number(roles[0].id)]]) {
+      assert.equal(validActivitySettings({ ...defaults, excludedRoleIds }), false);
+    }
+    assert.equal(validActivitySettings({ ...defaults, excludedRoleIds: Array.from({ length: 101 }, (_, index) => String(123456789012345000n + BigInt(index))) }), false);
   });
 });

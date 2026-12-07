@@ -65,6 +65,7 @@ export const products = [
 export const sections = Object.fromEntries(Object.entries({
   activity: {
     messageXp: 4, voiceXp: 20, messageCooldownMs: 1000, levelFormula: { ...DEFAULT_LEVEL_FORMULA },
+    excludedRoleIds: [],
   },
   attendance: { rewardXp: 500 },
   lifecycle: { resetOnLeave: true },
