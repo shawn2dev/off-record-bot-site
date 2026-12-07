@@ -43,6 +43,7 @@ test('member and administrator labels use experience terminology and lowercase x
   assert.equal(t('refundOrder'), '사용 경험치 반환');
   assert.equal(t('balanceAfter'), '처리 후 보유 경험치');
   assert.equal(t('netXp'), '확정 경험치 변동');
+  assert.equal(t('migrationBalances'), '이전 경험치 설정');
   assert.equal(`${number(1234)} ${t('xpUnit')}`, '1,234 xp');
   assert.equal(`${number(-0.001)} ${t('xpUnit')}`, '-0.001 xp');
 });

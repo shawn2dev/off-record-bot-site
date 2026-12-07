@@ -90,13 +90,19 @@ export class OffRecordClient {
     this.persist();
   }
 
-  bindActor(userId, guildId) {
+  bindActor(userId, guildId, dataEpoch = null) {
+    if (dataEpoch !== null && (typeof dataEpoch !== 'string' || !/^[a-f0-9]{64}$/.test(dataEpoch))) throw new ApiError('invalid');
     const changedGuild = guildId && this.state.guildId !== guildId;
-    if (changedGuild) {
+    const changedEpoch = (this.state.dataEpoch ?? null) !== dataEpoch;
+    if (changedGuild || changedEpoch) {
       this.state.drafts = {};
       this.state.requests = {};
       this.state.accounts = {};
       delete this.state.actorId;
+    }
+    if (changedEpoch || dataEpoch !== null) {
+      this.state.dataEpoch = dataEpoch;
+      this.persist();
     }
     if (guildId && this.state.guildId !== guildId) {
       this.state.guildId = guildId;
@@ -330,7 +336,10 @@ export class OffRecordClient {
     const record = {
       path,
       method,
-      body: keyed ? { ...snapshot, key: randomKey() } : snapshot,
+      body: keyed ? {
+        ...snapshot,
+        key: `${this.state.dataEpoch ? `m:${this.state.dataEpoch}:` : ''}${randomKey()}`,
+      } : snapshot,
       at: Date.now(),
       ...(summary === undefined ? {} : { summary: JSON.parse(JSON.stringify(summary)) }),
     };

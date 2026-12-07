@@ -59,6 +59,33 @@ test('unscoped legacy requests cannot be replayed after binding a guild', () => 
   assert.deepEqual(client.state.requests, {});
 });
 
+test('migration epochs discard all old account drafts and requests and namespace fresh keys', () => {
+  const { client, storage } = harness();
+  const guild = '111111111111111111';
+  const epoch = 'a'.repeat(64);
+  client.bindActor('owner', guild);
+  client.prepare('old', '/api/xp/adjust', { amount: 1 });
+  client.bindActor('member', guild);
+  client.draft('old-draft', { value: 'old' });
+  client.prepare('other-old', '/api/purchases', { productId: '1' });
+  assert.equal(client.bindActor('member', guild, epoch), true);
+  assert.deepEqual(client.state.accounts, {});
+  assert.deepEqual(client.state.drafts, {});
+  assert.deepEqual(client.state.requests, {});
+  const request = client.prepare('fresh', '/api/purchases', { productId: '1' });
+  assert.match(request.body.key, new RegExp(`^m:${epoch}:[A-Za-z0-9_-]{43}$`));
+  assert.ok(request.body.key.length <= 120);
+  const restored = harness({ storage }).client;
+  assert.equal(restored.bindActor('member', guild, epoch), false);
+  assert.deepEqual(restored.state.requests.fresh, request);
+  restored.bindActor('owner', guild, epoch);
+  assert.deepEqual(restored.state.requests, {});
+  restored.bindActor('member', guild, 'b'.repeat(64));
+  assert.deepEqual(restored.state.requests, {});
+  assert.deepEqual(restored.state.accounts, {});
+  assert.throws(() => restored.bindActor('member', guild, 'invalid'), { code: 'invalid' });
+});
+
 test('successful server switching clears bearer credentials, in-flight reads and account drafts', () => {
   const { client } = harness();
   client.token = 'old-token';

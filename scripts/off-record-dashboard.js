@@ -678,7 +678,7 @@ export class Dashboard {
 
   async loadMember() {
     this.me = await this.client.request('/api/me');
-    if (this.client.bindActor(this.me.user.id, this.me.guildId)) {
+    if (this.client.bindActor(this.me.user.id, this.me.guildId, this.me.dataEpoch)) {
       this.memberNames = {};
       this.roles = null;
     }
@@ -1138,6 +1138,13 @@ export class Dashboard {
     const append = (items) => {
       items.forEach((item) => {
         const state = item.status || item.state;
+        const kind = item.kind || item.type || item.action;
+        const migrationLabel = {
+          migration: 'migrationCredit',
+          'migration.reset': 'migrationReset',
+          'migration.balances': 'migrationBalances',
+          'migration.resume': 'migrationResume',
+        }[kind];
         const values = (personalPurchase ? [
           ['orderId', item.id],
           ['product', item.product?.title || item.productTitle || item.title || t('roleProduct')],
@@ -1148,7 +1155,7 @@ export class Dashboard {
           ['createdAt', item.createdAt ? date(item.createdAt) : undefined],
         ] : [
           ['id', item.id], ['name', item.title || item.product?.title || item.productTitle || item.displayName],
-          ['kind', item.kind || item.type || item.action],
+          ['kind', typeof migrationLabel === 'string' ? t(migrationLabel) : kind],
           ['status', translatedStatus(item.status || item.state)],
           ['amountXp', item.amountXp ?? item.amount
             ?? ((item.amountMilli ?? item.deltaMilli) === undefined
