@@ -13,7 +13,7 @@ function clientWith(fetcher) {
     origin: 'https://api.example.test',
     storage: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) },
     fetcher,
-    location: { href: 'https://example.test/dashboard' },
+    location: { href: 'https://example.test/' },
   });
   client.token = 'test-owner-bearer';
   client.expiresAt = Date.now() + 300000;

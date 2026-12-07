@@ -1,6 +1,6 @@
 # off-record-bot-site
 
-## Worker dashboard entry point
+## Root dashboard entry point
 
 The owner navigation includes **호스팅 서버 관리** (`#/owner/hosting`):
 filesystem usage, newest-first DB-only backups, authenticated SQLite downloads,
@@ -12,24 +12,30 @@ not reversed. Private environment files and deployment archives are never listed
 downloaded or restored. This route cannot be delegated through administrator roles.
 Deploy the matching hosting-enabled bot and API Worker before this frontend.
 
-The production dashboard URL is
-`https://off-record-bot.cbycdy2.workers.dev/dashboard`.
+The dashboard mounts at `/`, including the published AEM `index` page.
+The standalone Worker entry point is
+`https://off-record-bot.cbycdy2.workers.dev/`.
+`/dashboard` is no longer an app entry point or login return URL; the Worker
+returns 404 instead of redirecting it. Unpublish any old AEM `dashboard` content
+separately, since a code deployment does not remove authored pages.
 The sibling bot repository packages `dashboard.html`, the seven
 `scripts/off-record-*.js` app modules and the widget stylesheet using
 `npm run dashboard:build`, then deploys `deploy/dashboard/wrangler.toml`.
 Only explicitly listed app assets are uploaded; AEM bootstrap, source metadata,
 tests, repository files and authoring headers are not proxied to visitors.
-The existing AEM widget remains available for authoring/preview. Its hostnames
+The same AEM widget powers the published root page and authoring/preview. Its hostnames
 are not secret and remain discoverable if the original site or source is public.
 
 The Worker uses an external module entry point (no inline scripts), captures
 and clears OAuth callback parameters, and mounts the same dashboard/UI.
 The API origin and Discord OAuth callback remain unchanged. Set the API's
-`XP_DASHBOARD_URL` and `XP_DASHBOARD_ALLOWED_URLS` to the new exact dashboard URL,
+`XP_DASHBOARD_URL` to the canonical root URL and `XP_DASHBOARD_ALLOWED_URLS`
+to the exact root URLs, including their trailing `/`,
 and `XP_API_ALLOWED_SITE_ORIGINS` to its origin, in both private server
 configuration and the API Worker's error-CORS configuration.
-Publish and verify the static Worker before switching these login allowlists.
-Existing tabs on the former origin will no longer be able to restore sessions.
+Publish and verify the frontend before switching these login allowlists.
+Remove `/dashboard` entries from the login return allowlist. Existing tabs on
+the removed path must open `/` instead; no compatibility alias is provided.
 Worker static assets require their own deployment; an AEM `main` push alone
 does not update them.
 
@@ -39,7 +45,7 @@ does not update them.
 
 ```js
 export const API_ORIGIN = 'https://off-record-xp-api.cbycdy2.workers.dev';
-export const APP_PATH = '/dashboard';
+export const APP_PATH = '/';
 export const ALLOW_LOCALHOST_API = false;
 ```
 
@@ -47,9 +53,9 @@ export const ALLOW_LOCALHOST_API = false;
   경로, 쿼리, 해시, 사용자명, 비밀번호는 허용하지 않습니다.
   현재 주소는 전용 `workers.dev` Worker이며, Workers VPC와 비공개 Tunnel을
   통해 Oracle API로 연결합니다. 별도 도메인 구매나 Oracle API 포트 공개는 필요 없습니다.
-- `APP_PATH`는 로그인 복귀가 허용된 정확한 경로입니다. 기본 진입점은
-  `/dashboard`입니다. 다른 경로를 쓰려면 API 복귀 주소 허용 목록도 함께 바꿉니다.
-  빈 문자열은 현재 페이지의 실제 경로를 사용합니다.
+- `APP_PATH` is the exact login return path, `/`. Both initial login and session
+  restoration reject `/dashboard` and other paths. The API must independently
+  allow each exact root URL; changing this frontend constant alone is insufficient.
 - HTTP는 `ALLOW_LOCALHOST_API=true`일 때 `localhost`, `127.0.0.1`, `::1` 개발 서버만
   허용합니다. 운영 설정에서는 켜지 않습니다.
 - 봇 토큰, Discord OAuth 비밀키, Tunnel 자격 증명, 세션 비밀값은 절대 넣지 않습니다.
@@ -64,7 +70,7 @@ export const ALLOW_LOCALHOST_API = false;
 3. API의 공식 사이트 Origin을
    `https://off-record-bot.cbycdy2.workers.dev`로 정확히 제한합니다.
 4. 로그인 `return_to` 허용 주소를
-   `https://off-record-bot.cbycdy2.workers.dev/dashboard`로 등록합니다.
+   `https://off-record-bot.cbycdy2.workers.dev/`로 등록합니다.
    쿼리·해시는 붙지 않습니다. 임의 브랜치 미리보기 주소는 운영에 허용하지 않습니다.
 5. API CORS에서 `Authorization`, `Content-Type`, GET/POST/PUT/OPTIONS를 허용하고
    `Retry-After`를 노출합니다. 인증 응답은 `Cache-Control: no-store`여야 합니다.
@@ -88,11 +94,11 @@ memory-only; the existing cookie/PKCE flow and 30-second restore guard are uncha
 
 ## 로컬에서 실제 API 사용
 
-`http://localhost:3000/dashboard`에서 운영 HTTPS API를 사용하려면 API 서버에
+`http://localhost:3000/`에서 운영 HTTPS API를 사용하려면 API 서버에
 다음 값을 명시적으로 설정합니다. 운영 로그인 주소는 그대로 유지합니다.
 
 ```dotenv
-XP_DASHBOARD_ALLOWED_URLS=https://off-record-bot.cbycdy2.workers.dev/dashboard,http://localhost:3000/dashboard
+XP_DASHBOARD_ALLOWED_URLS=https://off-record-bot.cbycdy2.workers.dev/,http://localhost:3000/
 XP_API_ALLOWED_SITE_ORIGINS=https://off-record-bot.cbycdy2.workers.dev,http://localhost:3000
 XP_API_ALLOW_HTTP_LOCAL=true
 ```
@@ -107,14 +113,14 @@ Worker의 `XP_API_ALLOWED_SITE_ORIGINS`에도 같은 Origin을 등록해야 연�
 로컬 화면에서 확인할 수 있습니다. 테스트가 끝나면 API와 Worker 설정에서 로컬
 URL과 Origin을 제거하고 HTTP 허용을 끕니다.
 
-## Optional AEM authoring and preview
+## AEM root authoring and preview
 
-These authoring steps retain the original AEM widget for preview; they do not
-deploy the canonical Worker dashboard. Substitute your private authoring
+These steps publish the same dashboard at the AEM root; they do not deploy
+the separate Worker dashboard. Substitute your private authoring
 account and repository labels below.
 
 1. `da.live`에서 해당 조직과 사이트 저장소를 엽니다.
-2. 루트에 **`dashboard` 페이지**를 만듭니다. AEM 경로는 `/dashboard`입니다.
+2. Create or edit the root **`index` page**, which is served at `/`.
 3. 본문에 다음 URL로 연결되는 **일반 링크 하나만, 단독 문단으로** 넣습니다.
    별도 블록 표나 하위 설정 문서는 만들지 않습니다.
 
@@ -127,10 +133,10 @@ account and repository labels below.
    을 사용합니다. 경로는 같아야 합니다.
 4. 저장한 뒤 AEM Sidekick에서 **Preview**를 실행합니다.
 5. 코드가 해당 브랜치에 동기화된 뒤 다음 미리보기에서 확인합니다.
-   `https://<branch>--<repository>--<account>.aem.page/dashboard`
+   `https://<branch>--<repository>--<account>.aem.page/`
 6. 필요할 때 본문을 **Publish**합니다. AEM 미리보기 주소 형식은 다음과 같습니다.
 
-   `https://main--<repository>--<account>.aem.live/dashboard`
+   `https://main--<repository>--<account>.aem.live/`
 
 코드 배포와 콘텐츠 발행은 별개입니다. 코드의 `main` 반영은 코드 배포이며
 da.live 콘텐츠를 자동 발행하지 않습니다.
@@ -146,7 +152,7 @@ da.live 콘텐츠를 자동 발행하지 않습니다.
 발행 후에는 다음 명령으로 실제 작성 마크업을 확인합니다.
 
 ```sh
-curl 'https://main--<repository>--<account>.aem.live/dashboard.plain.html'
+curl 'https://main--<repository>--<account>.aem.live/index.plain.html'
 ```
 
 ## Activity XP settings
@@ -379,13 +385,13 @@ Node 22.22.2+ 또는 24.15+를 권장합니다. Node 22.14에서도 현재 lint/
 검증했으나 의존성의 엔진 경고는 환경 업그레이드로 해결합니다.
 
 실제 AEM 콘텐츠 개발은 기존 AEM CLI가 있는 환경에서 `aem up`을 사용합니다.
-이미 발행된 `/dashboard` 콘텐츠와 로컬 코드를 조합해 확인합니다.
+Use the published `index` content with local code at `/`.
 
 의존성 없는 UI 검증용 서버:
 
 ```sh
 node test/browser-server.mjs
-# http://127.0.0.1:4173/dashboard     실제 AEM 자동 블록 + 빈 API 설정
+# http://127.0.0.1:4173/            AEM auto blocks and the configured API
 # http://127.0.0.1:4173/test/fixture#/shop
 # 두 번째 주소만 명시적인 테스트 fixture입니다.
 ```

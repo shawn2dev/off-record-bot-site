@@ -1,6 +1,6 @@
 // Public deployment configuration only. Never put credentials in this file.
 export const API_ORIGIN = 'https://off-record-xp-api.cbycdy2.workers.dev';
-export const APP_PATH = '/dashboard';
+export const APP_PATH = '/';
 export const ALLOW_LOCALHOST_API = false;
 
 export function apiOrigin(value = API_ORIGIN, allowLocal = ALLOW_LOCALHOST_API) {

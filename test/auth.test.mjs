@@ -25,7 +25,7 @@ function harness(overrides = {}) {
       return Response.json({ ok: true });
     },
     navigate: (url) => navigations.push(url),
-    location: { href: 'https://site.example.test/dashboard?unrelated=1#/admin/attendance', hash: '#/admin/attendance' },
+    location: { href: 'https://site.example.test/?unrelated=1#/admin/attendance', hash: '#/admin/attendance' },
     ...overrides,
   });
   return { client, memory, storage, requests, navigations };
@@ -217,11 +217,34 @@ test('top-level restore has an exact queryless/hashless return URL and is bounde
   const url = new URL(navigations[0]);
   assert.equal(url.origin, 'https://api.example.test');
   assert.equal(url.pathname, '/auth/start');
-  assert.equal(url.searchParams.get('return_to'), 'https://site.example.test/dashboard');
+  assert.equal(url.searchParams.get('return_to'), 'https://site.example.test/');
   assert.equal(url.searchParams.get('restore'), '1');
   assert.equal(url.searchParams.get('attempt'), client.state.auth.attempt);
   assert.equal(await client.startLogin(true), false);
   assert.equal(navigations.length, 1);
+});
+
+test('login and restoration reject the removed dashboard path before navigation or saving a proof', async () => {
+  for (const path of ['/dashboard', '/dashboard/', '/other']) {
+    for (const restore of [false, true]) {
+      const { client, navigations, memory } = harness({
+        location: { href: `https://site.example.test${path}`, hash: '' },
+      });
+      await assert.rejects(client.startLogin(restore), { code: 'configInvalid' });
+      assert.equal(navigations.length, 0);
+      assert.equal(client.state.auth, undefined);
+      assert.equal(memory.size, 0);
+    }
+  }
+});
+
+test('explicit login returns to the root while preserving the hash route locally', async () => {
+  const { client, navigations } = harness();
+  await client.startLogin(false);
+  const url = new URL(navigations[0]);
+  assert.equal(url.searchParams.get('return_to'), 'https://site.example.test/');
+  assert.equal(url.searchParams.has('restore'), false);
+  assert.equal(client.state.returnHash, '#/admin/attendance');
 });
 
 test('completed session restoration permits an immediate page reload without a login click', async () => {
@@ -231,7 +254,7 @@ test('completed session restoration permits an immediate page reload without a l
       : { user: { id: '123456789012345678' } }),
   });
   await h.client.startLogin(true);
-  captureAuthCallback({ href: 'https://site.example.test/dashboard?offrecord_code=restore-code' }, {
+  captureAuthCallback({ href: 'https://site.example.test/?offrecord_code=restore-code' }, {
     state: null, replaceState: () => {},
   });
   await h.client.initialize();
@@ -250,7 +273,7 @@ test('exchanging a code without a successful protected identity check does not r
       : Response.json({ error: { code: 'AUTH_EXPIRED' } }, { status: 401 }),
   });
   await h.client.startLogin(true);
-  captureAuthCallback({ href: 'https://site.example.test/dashboard?offrecord_code=unconfirmed-code' }, {
+  captureAuthCallback({ href: 'https://site.example.test/?offrecord_code=unconfirmed-code' }, {
     state: null, replaceState: () => {},
   });
   await h.client.initialize();
@@ -388,7 +411,7 @@ test('callback code is removed before exchange and access token stays in memory 
   await h.client.startLogin();
   const savedProof = { ...h.client.state.auth };
   const calls = [];
-  captureAuthCallback({ href: 'https://site.example.test/dashboard?offrecord_code=one-use&keep=1#/shop' }, {
+  captureAuthCallback({ href: 'https://site.example.test/?offrecord_code=one-use&keep=1#/shop' }, {
     state: null,
     replaceState: (state, title, url) => calls.push(['replace', url]),
   });
@@ -403,7 +426,7 @@ test('callback code is removed before exchange and access token stays in memory 
   };
   await h.client.initialize();
   assert.equal(calls[0][0], 'replace');
-  assert.equal(calls[0][1], '/dashboard?keep=1#/shop');
+  assert.equal(calls[0][1], '/?keep=1#/shop');
   assert.equal(h.client.token, 'memory-only-token');
   assert.equal(h.client.state.auth, undefined);
   assert.equal([...h.memory.values()].join('').includes('memory-only-token'), false);
@@ -495,11 +518,11 @@ test('head sanitizes login landing synchronously before AEM/RUM and sets no-refe
   assert.ok(head.indexOf(inline[0]) < head.indexOf('src="/scripts/aem.js"'));
   assert.ok(head.indexOf('name="referrer" content="no-referrer"') < head.indexOf('<script'));
   const fakeWindow = {
-    location: { href: 'https://site.test/dashboard?offrecord_code=secret&offrecord_error=denied&keep=1#/me' },
+    location: { href: 'https://site.test/?offrecord_code=secret&offrecord_error=denied&keep=1#/me' },
     history: { state: null, replaceState: (state, title, url) => { fakeWindow.location.href = `https://site.test${url}`; } },
   };
   runInNewContext(inline[1], { window: fakeWindow, URL });
-  assert.equal(fakeWindow.location.href, 'https://site.test/dashboard?keep=1#/me');
+  assert.equal(fakeWindow.location.href, 'https://site.test/?keep=1#/me');
   assert.equal(fakeWindow.offRecordAuthLanding.code, 'secret');
   const h = harness();
   globalThis.window = fakeWindow;

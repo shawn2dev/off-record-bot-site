@@ -7,7 +7,7 @@ const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'te
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   try {
-    if (url.pathname === '/dashboard') {
+    if (url.pathname === '/') {
       const head = await readFile(resolve(root, 'head.html'), 'utf8');
       response.setHeader('Content-Type', 'text/html; charset=utf-8');
       response.end(`<!doctype html><html lang="ko"><head>${head}</head><body><header></header><main><div><p><a href="/widgets/off-record/off-record.html">/widgets/off-record/off-record.html</a></p></div></main><footer></footer></body></html>`);
@@ -45,5 +45,5 @@ const server = createServer(async (request, response) => {
   }
 });
 server.listen(Number(process.env.PORT) || 4173, '127.0.0.1', () => {
-  console.log(`Dashboard test server: http://127.0.0.1:${server.address().port}/dashboard`);
+  console.log(`Dashboard test server: http://127.0.0.1:${server.address().port}/`);
 });
