@@ -1,0 +1,243 @@
+import {
+  basicOutcomes, DEFAULT_LEVEL_FORMULA, levelForXp, SLOT_SYMBOLS, validActivitySettings, validateGame,
+} from '../scripts/off-record-core.js';
+import { t } from '../scripts/off-record-locale.js';
+
+export const categories = [
+  { id: 'default', name: '열람권' },
+  { id: 'special', name: '특별한 기록' },
+];
+export const rolePolicyCatalog = [
+  { id: 'Administrator', label: '관리자', defaultBlocked: true },
+  { id: 'ManageRoles', label: '역할 관리', defaultBlocked: true },
+  { id: 'MentionEveryone', label: '전체 멘션', defaultBlocked: true },
+  { id: 'ViewChannel', label: '채널 보기', defaultBlocked: false },
+];
+
+export const permissions = [
+  'activity.manage',
+  'attendance.manage', 'lifecycle.manage', 'access.manage', 'gift.manage', 'nickname.manage',
+  'games.manage', 'raffle.manage', 'raffle.execute', 'xp.adjust', 'shop.manage',
+  'orders.manage', 'admin.view', 'audit.view',
+  'rolepolicy.manage',
+  'logs.manage',
+];
+export const profile = { xp: 1000, level: 5, rank: 11 };
+export const gameRecords = {
+  total: { roundCount: 15, wageredXp: 10000, payoutXp: 9400, netXp: -600, profitRate: -6 },
+  games: [
+    { game: 'slots', roundCount: 8, wageredXp: 5000, payoutXp: 4500, netXp: -500, profitRate: -10 },
+    { game: 'wheel', roundCount: 4, wageredXp: 3000, payoutXp: 3400, netXp: 400, profitRate: 400 / 3000 * 100 },
+    { game: 'oddEven', roundCount: 2, wageredXp: 1000, payoutXp: 500, netXp: -500, profitRate: -50 },
+    { game: 'dice', roundCount: 1, wageredXp: 1000, payoutXp: 1000, netXp: 0, profitRate: 0 },
+  ],
+};
+export const member = {
+  guildId: '858648961811873824',
+  user: { id: '123456789012345678', displayName: '기록하는 사람' },
+  owner: true, permissions, permissionCatalog: permissions, profile,
+  attendance: { total: 24, streak: 8, totalRank: 7, streakRank: 3 },
+};
+export const roles = [
+  { id: '123456789012345001', name: '보라빛 기록', position: 2, manageable: true },
+  { id: '123456789012345002', name: '서버 관리자', position: 5, manageable: true, dangerous: true },
+  { id: '123456789012345003', name: '통합 역할', position: 3, manageable: false, managed: true },
+  { id: '123456789012345004', name: '새 상품 역할', position: 1, manageable: true },
+  { id: '123456789012345005', name: '상위 상품 역할', position: 4, manageable: true },
+];
+export const channels = [
+  { id: '123456789012346001', name: '▸역할구매로그', categoryName: '서버 기록', sendable: true },
+  { id: '123456789012346002', name: '▸경험치로그', categoryName: '서버 기록', sendable: true },
+  { id: '123456789012346003', name: '권한 없는 채널', categoryName: null, sendable: false },
+];
+const product = {
+  id: '1', version: 2, title: '보라빛 기록', description: '우리만의 특별한 역할이에요.',
+  roleId: roles[0].id, roleName: roles[0].name, priceXp: 100, sortOrder: 0, enabled: true,
+  categoryId: 'default',
+};
+export const products = [
+  product, { ...product, id: '2', title: '완료한 기록', sortOrder: 1, purchased: true, owned: true },
+  { ...product, id: '3', title: '이미 보유한 역할', categoryId: 'special', owned: true },
+  { ...product, id: '4', title: '지급 중인 역할', sortOrder: 2, pending: true },
+  { ...product, id: '5', title: '<img src=x onerror=alert(1)>', sortOrder: 3, description: '<script>danger()</script>', priceXp: 1500 },
+];
+export const sections = Object.fromEntries(Object.entries({
+  activity: {
+    messageXp: 4, voiceXp: 20, messageCooldownMs: 1000, levelFormula: { ...DEFAULT_LEVEL_FORMULA },
+  },
+  attendance: { rewardXp: 500 },
+  lifecycle: { resetOnLeave: true },
+  logs: { purchase: null, raffle: null, gift: null, xp: null },
+  access: { adminRoles: { [roles[0].id]: ['attendance.manage'] } },
+  gift: { enabled: true, feePercent: 15 },
+  shop: { enabled: true, intro: t('shopHelp'), categories },
+  rolepolicy: { blockedPermissions: rolePolicyCatalog.filter((item) => item.defaultBlocked).map((item) => item.id) },
+  nickname: { enabled: false, template: '[lv.{레벨}]', excludedRoleIds: [] },
+  raffle: { maxAmountXp: 10000, maxDurationMinutes: 1440, adminRoleIds: [], feeEnabled: true, feePercent: 15 },
+  games: Object.fromEntries(['slots', 'wheel', 'oddEven', 'dice'].map((kind) => [kind, ['oddEven', 'dice'].includes(kind) ? {
+    enabled: true,
+    mode: 'pvp',
+    minBetXp: 1,
+    maxBetXp: 1000,
+    allowedRoleIds: [],
+    allowedChannelIds: [],
+    feePercent: kind === 'oddEven' ? 15 : 5,
+    waitSeconds: 300,
+    ...(kind === 'dice' ? { drawFeePercent: 5, decisionSeconds: 300 } : {}),
+  } : {
+    enabled: true,
+    mode: ({ slots: 'reels', wheel: 'items' }[kind] || 'basic'),
+    targetRtp: 94,
+    minBetXp: kind === 'slots' ? 10 : 1,
+    maxBetXp: 1000,
+    maxPayoutXp: kind === 'slots' ? 50000 : 10000,
+    allowedRoleIds: [],
+    allowedChannelIds: [],
+    outcomes: kind === 'slots' ? SLOT_SYMBOLS.map(({ id, weight, pairMultiplierMilli, multiplierMilli }) => ({
+      id, weight, pairMultiplierMilli, multiplierMilli,
+    })) : basicOutcomes({}, 94, kind).map((item) => (kind === 'wheel' ? {
+      ...item,
+      weight: item.weight * 100,
+      name: t(item.id),
+      emoji: {
+        blank: '💀', one: '⭐', two: '🔥', eight: '💎',
+      }[item.id],
+    } : item)),
+  }])),
+}).map(([id, value]) => [id, { version: 1, value }]));
+
+export function fixtureResponse(path, { method, body } = {}) {
+  const url = new URL(path, 'https://api.offrecord.test');
+  if (url.pathname === '/api/settings/activity' && method === 'PUT') {
+    const { version, patch } = JSON.parse(body);
+    if (version !== sections.activity.version || !validActivitySettings(patch)) {
+      throw new Error('Invalid or stale fixture activity settings');
+    }
+    sections.activity.value = patch;
+    sections.activity.version += 1;
+    return sections.activity;
+  }
+  if (url.pathname === '/api/settings/games' && method === 'PUT') {
+    const { version, patch } = JSON.parse(body);
+    if (version !== sections.games.version) throw new Error('Stale fixture games');
+    Object.entries(patch).forEach(([kind, game]) => {
+      const preview = validateGame(game, kind);
+      if (!['basic', 'pvp'].includes(game.mode)) game.targetRtp = preview.theoretical;
+    });
+    Object.assign(sections.games.value, patch);
+    sections.games.version += 1;
+    return sections.games;
+  }
+  if (url.pathname === '/api/channels') return { items: channels };
+  if (url.pathname === '/api/logs') {
+    return {
+    items: ['purchase', 'raffle', 'gift', 'xp'].map((kind) => ({ kind, pending: 0, failed: 0 })),
+  };
+  }
+  if (url.pathname === '/api/settings/logs' && method === 'PUT') {
+    const { version, patch } = JSON.parse(body);
+    if (version !== sections.logs.version) throw new Error('Stale fixture logs');
+    Object.assign(sections.logs.value, patch);
+    sections.logs.version += 1;
+    return sections.logs;
+  }
+  if (url.pathname === '/api/owner/role-policy') {
+    return { ...sections.rolepolicy, catalog: rolePolicyCatalog };
+  }
+  if (url.pathname === '/api/settings/rolepolicy' && method === 'PUT') {
+    const { version, patch } = JSON.parse(body);
+    if (version !== sections.rolepolicy.version) throw new Error('Stale fixture policy');
+    Object.assign(sections.rolepolicy.value, patch);
+    sections.rolepolicy.version += 1;
+    return sections.rolepolicy;
+  }
+  if (url.pathname === '/api/products/reorder' && method === 'POST') {
+    const categoryOrders = new Map();
+    const ordered = JSON.parse(body).items.map(({ id, version, categoryId }) => {
+      const item = products.find((candidate) => candidate.id === id);
+      if (!item || item.version !== version) throw new Error('Stale fixture product');
+      const category = categoryId ?? item.categoryId;
+      const sortOrder = categoryOrders.get(category) ?? 0;
+      categoryOrders.set(category, sortOrder + 1);
+      return {
+        ...item, sortOrder, categoryId: category,
+        version: version + Number(item.sortOrder !== sortOrder || item.categoryId !== category),
+      };
+    });
+    products.splice(0, products.length, ...ordered);
+    return { items: ordered.map(({ id, version, sortOrder, categoryId }) => ({ id, version, sortOrder, categoryId })) };
+  }
+  if (url.pathname === '/api/settings/shop' && method === 'PUT') {
+    const { version, patch } = JSON.parse(body);
+    if (version !== sections.shop.version) throw new Error('Stale fixture settings');
+    Object.assign(sections.shop.value, patch);
+    sections.shop.version += 1;
+    return sections.shop;
+  }
+  if (url.pathname.startsWith('/api/products') && ['POST', 'PUT'].includes(method)) {
+    const { product: next, version } = JSON.parse(body);
+    const id = url.pathname.split('/')[3];
+    const previous = id ? products.find((item) => item.id === id) : null;
+    if ((previous?.version ?? 0) !== version) throw new Error('Stale fixture product');
+    const saved = {
+      ...next, id: id || String(Math.max(...products.map((item) => Number(item.id))) + 1),
+      version: version + 1, roleName: roles.find((role) => role.id === next.roleId)?.name,
+    };
+    if (previous) Object.assign(previous, saved);
+    else products.push(saved);
+    return { product: saved };
+  }
+  if (url.pathname === '/api/me') {
+    return { ...member, profile: { ...profile, level: levelForXp(profile.xp, sections.activity.value.levelFormula) } };
+  }
+  if (url.pathname === '/api/games/records') return gameRecords;
+  if (url.pathname === '/api/owner/guild') {
+    return {
+    guildId: member.guildId, guildName: '테스트 서버', version: 0, pendingRaffles: 0,
+  };
+  }
+  if (url.pathname === '/api/members') {
+    return { items: (url.searchParams.get('ids') || '').split(',').map((userId) => ({
+    userId, displayName: userId === member.user.id ? member.user.displayName : null,
+  })) };
+  }
+  if (url.pathname === '/api/shop') {
+    const settings = sections.shop.value;
+    const selected = url.searchParams.get('categoryId');
+    return {
+      ...settings, profile, levelFormula: sections.activity.value.levelFormula,
+      items: products.filter((item) => !selected || item.categoryId === selected)
+        .map((item) => ({
+          ...item, categoryName: settings.categories.find((category) => category.id === item.categoryId).name,
+        }))
+        .sort((a, b) => a.sortOrder - b.sortOrder || Number(a.id) - Number(b.id)),
+    };
+  }
+  if (url.pathname === '/api/roles') {
+    return {
+    items: roles.map((role) => ({
+      ...role, productRegistered: products.some((item) => item.roleId === role.id),
+    })),
+  };
+  }
+  if (url.pathname === '/api/settings') return { sections };
+  if (url.pathname === '/api/rankings') {
+    return { items: [{ userId: member.user.id, displayName: '기록하는 사람', rank: 1, xp: 1000, total: 24, streak: 8 }], own: { rank: 11, xp: 1000, total: 24, streak: 8 } };
+  }
+  if (url.pathname === '/api/admin/summary') {
+    return {
+      members: 120, balanceMilli: 123000000, averageBalanceXp: 1025, medianBalanceXp: 750,
+      orders: { pending: 2 }, nickname: { queued: 8 }, gameRecords,
+    };
+  }
+  if (url.pathname === '/api/jobs') {
+    return { items: [{ id: 1, userId: member.user.id, displayName: member.user.displayName, state: 'queued', attempts: 0 }], sweep: { active: true }, counts: { queued: 8 } };
+  }
+  if (url.pathname === '/api/raffles/preview') {
+    return { previewId: 'snapshot-1', candidateCount: 120, winners: 1, amountXp: 100, totalXp: 100, expiresAt: new Date(Date.now() + 300000).toISOString() };
+  }
+  if (url.pathname === '/api/orders') {
+    return { items: [{ id: 1, userId: member.user.id, displayName: member.user.displayName, product, amountXp: 100, status: 'pending', createdAt: new Date().toISOString() }] };
+  }
+  return { items: [] };
+}

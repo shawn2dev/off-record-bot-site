@@ -1,0 +1,203 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Dashboard, gameRecordsView } from '../scripts/off-record-dashboard.js';
+import { can, routeFor } from '../scripts/off-record-core.js';
+import { gameRecords, member } from './fixtures.mjs';
+import { t } from '../scripts/off-record-locale.js';
+
+class TestNode {
+  constructor(tag) { this.tagName = tag?.toUpperCase(); this.children = []; this.listeners = {}; }
+
+  setAttribute(key, value) { this[key] = String(value); }
+
+  set textContent(value) { this.text = String(value); }
+
+  get textContent() { return this.text ?? this.children.map((child) => child.textContent).join(''); }
+
+  append(...children) { this.children.push(...children); }
+
+  addEventListener(key, value) { this.listeners[key] = value; }
+}
+
+async function withDom(action) {
+  const previous = [globalThis.document, globalThis.Node];
+  globalThis.Node = TestNode;
+  globalThis.document = {
+    createElement: (tag) => new TestNode(tag),
+    createTextNode: (value) => Object.assign(new TestNode(), { textContent: value }),
+  };
+  try { await action(); } finally {
+    [globalThis.document, globalThis.Node] = previous;
+  }
+}
+const descendants = (node) => [node, ...node.children.flatMap(descendants)];
+const app = () => Object.assign(Object.create(Dashboard.prototype), { me: member });
+
+test('personal game records show aggregate metrics first and all four games with signed profit/rate rather than payout ratio', async () => {
+  await withDom(async () => {
+    const view = gameRecordsView(gameRecords);
+    const text = view.textContent;
+    assert.ok(text.indexOf(t('gameRecordsTotal')) < text.indexOf(t('slots')));
+    assert.match(text, /10,000 xp/);
+    assert.match(text, /총 플레이 횟수15회/);
+    assert.match(text, /-600 xp/);
+    assert.match(text, /-6%/);
+    assert.match(text, /\+400 xp/);
+    assert.match(text, /\+13\.33%/);
+    assert.ok(text.indexOf('PVE') < text.indexOf(t('slots')));
+    assert.ok(text.indexOf(t('wheel')) < text.indexOf('PVP'));
+    const tables = descendants(view).filter((node) => node.tagName === 'TABLE');
+    assert.deepEqual(tables.map((table) => table['aria-label']), ['PVE 도박전적', 'PVP 도박전적']);
+    assert.ok(tables.every((table) => table.className === 'or-game-records-table'));
+    const categories = descendants(view).filter((node) => node.className === 'or-game-records-category');
+    assert.deepEqual(categories.map((section) => section.children[0].textContent), ['PVE', 'PVP']);
+    assert.ok(descendants(view).some((node) => node.className === 'or-grid or-game-records-totals'));
+    tables.forEach((table, index) => {
+      const rows = descendants(table).filter((node) => node.tagName === 'TR');
+      assert.equal(rows.length, 3);
+      assert.deepEqual(rows[0].children.map((node) => node.textContent), ['게임', '총 플레이 횟수', '사용한 총 자금', '순이익', '이익률']);
+      assert.deepEqual(rows.slice(1).map((row) => row.children[0].textContent),
+        index === 0 ? ['슬롯', '돌림판'] : ['홀짝', '주사위']);
+      assert.ok(rows.slice(1).every((row) => row.children[0].scope === 'row'));
+    });
+  });
+});
+
+test('server summary retains current metrics and adds all-player game totals without per-game clutter', async () => {
+  await withDom(async () => {
+    const view = app().summaryView({ memberCount: 120, gameRecords }, ['memberCount']);
+    assert.match(view.textContent, /120/);
+    assert.match(view.textContent, /서버 전체 게임 전적/);
+    assert.match(view.textContent, /10,000 xp/);
+    assert.match(view.textContent, /총 플레이 횟수15회/);
+    assert.match(view.textContent, /-600 xp/);
+    assert.match(view.textContent, /-6%/);
+    assert.match(view.textContent, /서버 운영자의 수익이 아니에요/);
+    assert.equal(descendants(view).filter((node) => node.tagName === 'TABLE').length, 0);
+    assert.doesNotMatch(view.textContent, /PVE|PVP/);
+  });
+});
+
+test('category membership and per-game values remain correct regardless of API game ordering', async () => {
+  await withDom(async () => {
+    const view = gameRecordsView({ ...gameRecords, games: [...gameRecords.games].reverse() });
+    const tables = descendants(view).filter((node) => node.tagName === 'TABLE');
+    assert.match(tables[0].textContent, /슬롯8회5,000 xp-500 xp-10%/);
+    assert.match(tables[0].textContent, /돌림판4회3,000 xp\+400 xp\+13\.33%/);
+    assert.doesNotMatch(tables[0].textContent, /홀짝|주사위/);
+    assert.match(tables[1].textContent, /홀짝2회1,000 xp-500 xp-50%/);
+    assert.match(tables[1].textContent, /주사위1회1,000 xp0 xp0%/);
+    assert.doesNotMatch(tables[1].textContent, /슬롯|돌림판/);
+  });
+});
+
+test('summary displays mean and median XP from the authenticated API alongside existing metrics, including zero', async () => {
+  await withDom(async () => {
+    const instance = app();
+    const requests = [];
+    instance.client = { request: async (path) => {
+      requests.push(path);
+      return {
+        members: 4, balanceMilli: 106000, averageBalanceXp: 26.5, medianBalanceXp: 2.5,
+        orders: { pending: 2 }, nickname: { queued: 3 }, gameRecords,
+      };
+    } };
+    const view = await instance.summary();
+    assert.deepEqual(requests, ['/api/admin/summary']);
+    assert.match(view.textContent, /평균 경험치26\.5/);
+    assert.match(view.textContent, /중앙값 경험치2\.5/);
+    assert.match(view.textContent, /전체 보유 경험치106/);
+    assert.match(view.textContent, /대기 주문2/);
+    assert.match(view.textContent, /서버 전체 게임 전적/);
+    assert.doesNotMatch(view.textContent, new RegExp(t('balanceStatsUpdateRequired')));
+    const empty = instance.summaryView({ averageBalanceXp: 0, medianBalanceXp: 0, gameRecords },
+      ['averageBalanceXp', 'medianBalanceXp']);
+    assert.match(empty.textContent, /평균 경험치0/);
+    assert.match(empty.textContent, /중앙값 경험치0/);
+  });
+});
+
+test('missing balance statistics show an update notice rather than zero estimates, and invalid values surface errors', async () => {
+  await withDom(async () => {
+    const instance = app();
+    const view = instance.summaryView({ memberCount: 2, gameRecords }, ['memberCount', 'averageBalanceXp', 'medianBalanceXp']);
+    assert.match(view.textContent, new RegExp(t('balanceStatsUpdateRequired')));
+    assert.doesNotMatch(view.textContent, /평균 경험치0|중앙값 경험치0/);
+    for (const value of [null, '100', Number.NaN, Infinity, -1]) {
+      for (const key of ['averageBalanceXp', 'medianBalanceXp']) {
+        assert.throws(() => instance.summaryView({ [key]: value, gameRecords }, [key]),
+          new RegExp(t('balanceStatsInvalid')));
+      }
+    }
+  });
+});
+
+test('personal records retain four metrics without duplicate rank pairs and load actor records before purchase history', async () => {
+  await withDom(async () => {
+    const instance = app();
+    const calls = [];
+    instance.client = { request: async (path) => { calls.push(path); return gameRecords; } };
+    instance.records = async (path) => { calls.push(path); return Object.assign(new TestNode('div'), { textContent: '구매기록' }); };
+    const view = await instance.profile();
+    assert.deepEqual(calls, ['/api/orders', '/api/games/records']);
+    assert.equal(view.children.length, 3);
+    assert.equal(view.children[0].className, 'or-metrics');
+    assert.deepEqual(view.children[0].children.map((card) => card.children[0].textContent),
+      ['보유 경험치', '레벨', '누적 출석', '연속 출석']);
+    assert.deepEqual(view.children[0].children.map((card) => card.children[1].textContent),
+      ['1,000 xp', '5', '24 일', '8 일']);
+    assert.ok(view.children.every((node) => node.className !== 'or-pairs'));
+    assert.ok(view.textContent.indexOf(t('gameRecords')) < view.textContent.indexOf('구매기록'));
+  });
+});
+
+test('no-play records show zero without NaN, and invalid successful API responses surface errors instead of fabricated stats', async () => {
+  await withDom(async () => {
+    const record = { roundCount: 0, wageredXp: 0, payoutXp: 0, netXp: 0, profitRate: 0 };
+    const empty = { total: record, games: ['slots', 'wheel', 'oddEven', 'dice'].map((game) => ({ game, ...record })) };
+    const view = gameRecordsView(empty);
+    assert.match(view.textContent, /0 xp/);
+    assert.match(view.textContent, /총 플레이 횟수0회/);
+    assert.doesNotMatch(view.textContent, /NaN|Infinity/);
+    assert.match(view.textContent, /PVE/);
+    assert.match(view.textContent, /PVP/);
+    for (const invalid of [null, {}, { ...empty, total: { ...record, profitRate: Infinity } }, { ...empty, games: empty.games.slice(1) }]) {
+      assert.throws(() => gameRecordsView(invalid), new RegExp(t('gameRecordsInvalid')));
+    }
+  });
+});
+
+test('large play counts remain exact and the dashboard tagline describes escapism rather than accumulated records', async () => {
+  await withDom(async () => {
+    const data = { ...gameRecords, total: { ...gameRecords.total, roundCount: 1234 } };
+    assert.match(gameRecordsView(data).textContent, /총 플레이 횟수1,234회/);
+    assert.equal(t('subtitle'), '일탈과 도파민, 삶의 비공식적인 순간들');
+    assert.doesNotMatch(t('subtitle'), /기록|쌓/);
+    for (const roundCount of [undefined, null, -1, 1.5, Infinity, Number.NaN]) {
+      assert.throws(() => gameRecordsView({ ...data, total: { ...data.total, roundCount } }),
+        new RegExp(t('gameRecordsInvalid')));
+    }
+  });
+});
+
+test('older backend explicitly shows update-required notices without breaking other records, while read failures remain errors', async () => {
+  await withDom(async () => {
+    const instance = app();
+    instance.client = { request: async () => { throw Object.assign(new Error('not found'), { status: 404 }); } };
+    const view = await instance.personalGameRecords();
+    assert.match(view.textContent, new RegExp(t('gameRecordsUpdateRequired')));
+    const summary = instance.summaryView({ memberCount: 120 }, ['memberCount']);
+    assert.match(summary.textContent, new RegExp(t('gameRecordsUpdateRequired')));
+    for (const status of [401, 403, 500]) {
+      instance.client.request = async () => { throw Object.assign(new Error('read failed'), { status }); };
+      await assert.rejects(instance.personalGameRecords(), /read failed/);
+    }
+  });
+});
+
+test('server totals reuse existing admin.view access and personal records remain available to ordinary members', () => {
+  assert.deepEqual(routeFor('#/me'), ['me', 'me']);
+  assert.equal(can({ owner: false, permissions: [] }, routeFor('#/me')[2]), true);
+  assert.equal(can({ owner: false, permissions: [] }, routeFor('#/admin')[2]), false);
+  assert.equal(can({ owner: false, permissions: ['admin.view'] }, routeFor('#/admin')[2]), true);
+});

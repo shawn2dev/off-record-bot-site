@@ -1,0 +1,2778 @@
+/* eslint no-use-before-define: ["error", { "functions": false }] */
+import { API_ORIGIN } from './off-record-config.js';
+import { OffRecordClient } from './off-record-auth.js';
+import {
+  ROUTES, OWNER_PERMISSIONS, can, routeFor, integer, safeRole, validateProduct, productState,
+  shortDescription, nextProductSortOrder, canonical, gamePreview, basicOutcomes, validateGame,
+  adminRolesFromPermissions, memberDisplayName, memberPresentation, SLOT_SYMBOLS,
+  validActivitySettings, xpForLevel, levelForXp,
+} from './off-record-core.js';
+import { t, number, date } from './off-record-locale.js';
+
+export { levelForXp } from './off-record-core.js';
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+const logLabels = {
+  purchase: 'purchaseLog', raffle: 'raffleLog', gift: 'giftLog', xp: 'xpLog',
+};
+const text = (value) => (value === undefined || value === null ? '—' : String(value));
+
+export function element(tag, attributes = {}, children = []) {
+  const node = document.createElement(tag);
+  Object.entries(attributes).forEach(([key, value]) => {
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = text(value);
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (value !== false && value !== undefined) node.setAttribute(key, value === true ? '' : value);
+  });
+  [].concat(children).filter((child) => child !== undefined && child !== null).forEach((child) => {
+    node.append(child instanceof Node ? child : document.createTextNode(text(child)));
+  });
+  return node;
+}
+
+const p = (key, className = '') => element('p', { class: className, text: t(key) });
+const button = (key, action, className = '', attributes = {}) => element('button', {
+  type: 'button', class: className, text: t(key), onclick: action, ...attributes,
+});
+const card = (children, className = '') => element('section', { class: `or-card ${className}` }, children);
+const badge = (key) => element('span', { class: 'or-badge', text: t(key) });
+const heading = (key, level = 2) => element(`h${level}`, { text: t(key) });
+
+function shopCategories(data) {
+  if (!Array.isArray(data.categories) || !data.categories.length) {
+    throw new Error(t('shopUpdateRequired'));
+  }
+  return data.categories;
+}
+
+function field(key, value, options = {}) {
+  const id = `or-field-${field.sequence += 1}`;
+  let input;
+  if (options.type === 'select') {
+    const attributes = {
+      id, name: key, multiple: options.multiple, required: options.required,
+    };
+    input = element('select', attributes, options.items.map((item) => {
+      const selected = options.multiple
+        ? (value || []).includes(item.id) : String(value) === item.id;
+      return element('option', { value: item.id, disabled: item.disabled, selected }, item.label);
+    }));
+  } else if (options.type === 'textarea') {
+    input = element('textarea', {
+      id,
+      name: key,
+      rows: options.rows || 4,
+      maxlength: options.maxlength,
+      required: options.required,
+    });
+    input.value = value || '';
+  } else {
+    input = element('input', {
+      id,
+      name: key,
+      type: options.type || 'text',
+      min: options.min,
+      max: options.max,
+      step: options.step,
+      maxlength: options.maxlength,
+      required: options.required,
+    });
+    if (options.type === 'checkbox') input.checked = !!value;
+    else input.value = value ?? '';
+  }
+  input.disabled = !!options.disabled;
+  const label = element('label', { for: id, text: options.label || t(key) });
+  const node = element('div', { class: `or-field ${options.type === 'checkbox' ? 'or-toggle' : ''}` }, [label, input]);
+  return {
+    node,
+    input,
+    read: () => {
+      if (options.type === 'checkbox') return input.checked;
+      if (options.type === 'number') return Number(input.value);
+      if (options.multiple) {
+        const selected = [...input.selectedOptions].map((option) => option.value);
+        const original = value || [];
+        return [
+          ...original.filter((selectedId) => selected.includes(selectedId)),
+          ...selected.filter((selectedId) => !original.includes(selectedId)),
+        ];
+      }
+      return input.value;
+    },
+  };
+}
+field.sequence = 0;
+
+const numeric = (key, value, min = 0, max = Number.MAX_SAFE_INTEGER, step = 1) => (
+  field(key, value, {
+    type: 'number', min, max, step, required: true,
+  })
+);
+const toggle = (key, value) => field(key, value, { type: 'checkbox' });
+
+function roleField(key, value, roles, {
+  multiple = false, locked = false, all = false, restricted = false, searchable = false,
+} = {}) {
+  const items = roles.map((role) => ({
+    id: role.id,
+    label: role.name,
+    disabled: (restricted && !safeRole(role))
+      || (role.missing && !(value || []).includes(role.id)),
+  }));
+  if (multiple) {
+    (value || []).filter((id) => !items.some((item) => item.id === id)).forEach((id) => {
+      items.push({ id, label: id, disabled: false });
+    });
+  }
+  if (!multiple) items.unshift({ id: '', label: t(all ? 'allMembers' : 'chooseRole') });
+  if (value && !multiple && !items.some(({ id }) => id === value)) {
+    items.push({ id: value, label: searchable ? t('roleUnavailable') : value, disabled: true });
+  }
+  const control = field(key, value, {
+    type: 'select', multiple, items, disabled: locked,
+  });
+  if (!multiple && !searchable) return control;
+  const label = element('span', {
+    id: `${control.input.id}-label`, class: 'or-field-label', text: t(key),
+  });
+  const summary = element('summary', {
+    id: `${control.input.id}-summary`,
+    'aria-labelledby': `${label.id} ${control.input.id}-summary`,
+    'aria-disabled': locked ? 'true' : undefined,
+    onclick: (event) => { if (locked) event.preventDefault(); },
+  });
+  const search = element('input', {
+    type: 'search', placeholder: t('roleSearch'), 'aria-label': t('roleSearch'),
+  });
+  const empty = p('noRoleMatches', 'or-muted');
+  let picker;
+  const options = [...control.input.options].map((option) => {
+    const checkbox = element('input', {
+      type: multiple ? 'checkbox' : 'radio',
+      name: multiple ? undefined : `${control.input.id}-choice`,
+      value: option.value,
+      disabled: locked || option.disabled,
+      oninput: (event) => {
+        event.stopPropagation();
+        if (multiple) option.selected = checkbox.checked;
+        else {
+          [...control.input.options].forEach((item) => { item.selected = item === option; });
+          picker.open = false;
+          summary.focus();
+        }
+        control.input.dispatchEvent(new Event('input', { bubbles: true }));
+      },
+    });
+    const node = element('label', {
+      class: 'or-role-option',
+      onmousedown: (event) => {
+        // Keep label clicks inside the picker until the checkbox receives focus.
+        if (event.target !== checkbox) event.preventDefault();
+      },
+    }, [
+      checkbox, element('span', { text: option.textContent }),
+    ]);
+    return { option, checkbox, node };
+  });
+  const update = () => {
+    options.forEach(({ option, checkbox }) => { checkbox.checked = option.selected; });
+    const selected = [...control.input.selectedOptions].map((option) => option.textContent);
+    const emptySelection = multiple ? 'noRoleSelection' : 'chooseRole';
+    summary.textContent = selected.length
+      ? `${selected[0]}${selected.length > 1 ? ` · ${number(selected.length)}${t('roleCount')}` : ''}`
+      : t(all ? 'allMembers' : emptySelection);
+    summary.title = selected.join(', ');
+  };
+  const filter = (event) => {
+    event.stopPropagation();
+    const term = search.value.trim().toLocaleLowerCase('ko-KR');
+    options.forEach(({ node, option }) => {
+      node.hidden = !`${option.textContent} ${option.value}`.toLocaleLowerCase('ko-KR').includes(term);
+    });
+    empty.hidden = options.some(({ node }) => !node.hidden);
+  };
+  search.addEventListener('input', filter);
+  search.addEventListener('change', (event) => event.stopPropagation());
+  picker = element('details', { class: 'or-role-picker' }, [
+    summary,
+    element('div', { class: 'or-role-dropdown' }, [
+      search,
+      element('div', { class: 'or-role-options' }, [...options.map(({ node }) => node), empty]),
+      button('clearSelection', () => {
+        [...control.input.options].forEach((option) => { option.selected = false; });
+        if (!multiple) {
+          control.input.value = '';
+          picker.open = false;
+          summary.focus();
+        }
+        control.input.dispatchEvent(new Event('input', { bubbles: true }));
+      }, 'or-secondary', { disabled: locked }),
+    ]),
+  ]);
+  picker.addEventListener('toggle', () => {
+    if (!picker.open) return;
+    picker.getRootNode().querySelectorAll('.or-role-picker[open]').forEach((other) => {
+      if (other !== picker) other.open = false;
+    });
+  });
+  picker.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      picker.open = false;
+      summary.focus();
+    }
+  });
+  picker.addEventListener('focusout', (event) => {
+    if (!picker.contains(event.relatedTarget)) picker.open = false;
+  });
+  control.input.hidden = true;
+  control.input.addEventListener('input', update);
+  control.input.addEventListener('change', update);
+  control.node.classList.add('or-settings-row');
+  control.node.replaceChildren(label, control.input, picker);
+  filter(new Event('input'));
+  update();
+  return control;
+}
+
+function pairs(values) {
+  return element('dl', { class: 'or-pairs' }, values.flatMap(([label, value]) => [
+    element('dt', { text: t(label) }), element('dd', { text: value }),
+  ]));
+}
+
+function details(value, names) {
+  return element('pre', { class: 'or-json', text: JSON.stringify(memberPresentation(value, names), null, 2) });
+}
+
+function memberRequestLabel(path) {
+  if (path === '/api/purchases') return 'purchaseAction';
+  if (path === '/api/gifts') return 'gift';
+  if (path === '/api/xp/adjust/role') return 'roleAdjustment';
+  if (path === '/api/owner/guild') return 'guildSettings';
+  if (/^\/api\/games\/(slots|wheel|oddEven|dice)$/.test(path)) return 'play';
+  return null;
+}
+
+function requestDetails(request, names) {
+  if (!memberRequestLabel(request.path)) return details(request.body, names);
+  const values = [];
+  if (request.path === '/api/purchases') {
+    values.push(['product', request.summary?.title ?? t('roleProduct')]);
+    if (request.summary?.roleName) values.push(['role', request.summary.roleName]);
+    if (request.summary?.priceXp !== undefined) {
+      values.push(['price', `${number(request.summary.priceXp)} ${t('xpUnit')}`]);
+    }
+  } else if (request.path === '/api/owner/guild') {
+    values.push(['targetGuild', request.summary?.guildName ?? request.body.guildId]);
+    values.push(['guildId', request.body.guildId]);
+  } else if (request.path === '/api/xp/adjust/role') {
+    values.push(
+      ['adjustmentRole', request.summary?.roleName ?? request.body.roleId],
+      ['affectedMembers', number(request.summary?.memberCount)],
+      ['operation', t(request.body.operation)],
+      ['perMemberXp', `${number(request.body.amount)} ${t('xpUnit')}`],
+      ['reason', request.body.reason],
+    );
+  } else {
+    values.push(['amount', `${number(request.body.amount)} ${t('xpUnit')}`]);
+    if (request.path === '/api/gifts') {
+      values.push(['targetMember', memberDisplayName({
+        userId: request.body.userId, displayName: names?.[request.body.userId],
+      })]);
+    } else {
+      values.push(['gameKind', t(request.path.split('/').at(-1))]);
+      if (request.body.choice !== null && request.body.choice !== undefined) {
+        values.push(['choice', t(request.body.choice)]);
+      }
+    }
+  }
+  return pairs(values);
+}
+
+function resultView(result) {
+  const values = [];
+  if (result.game) values.push(['games', t(result.game)], ['result', result.display?.items.find((item) => item.id === result.outcome)?.name ?? outcomeLabel(result.outcome)]);
+  if (result.userId) values.push(['targetMember', memberDisplayName(result)]);
+  if (result.roleName) values.push(['adjustmentRole', result.roleName]);
+  if (result.memberCount !== undefined) values.push(['affectedMembers', number(result.memberCount)]);
+  if (result.operation) values.push(['operation', t(result.operation)]);
+  if (result.operation === 'remove' && result.zeroedCount !== undefined) {
+    values.push(['zeroedMembers', number(result.zeroedCount)]);
+  }
+  if (result.amountXp !== undefined) values.push(['amount', `${number(result.amountXp)} ${t('xpUnit')}`]);
+  if (result.feeXp !== undefined) values.push(['fee', `${number(result.feeXp)} ${t('xpUnit')}`]);
+  if (result.receivedXp !== undefined) values.push(['recipientGets', `${number(result.receivedXp)} ${t('xpUnit')}`]);
+  if (result.payoutXp !== undefined) values.push(['payout', `${number(result.payoutXp)} ${t('xpUnit')}`]);
+  if (result.netXp !== undefined) values.push(['netXp', `${number(result.netXp)} ${t('xpUnit')}`]);
+  if (result.reason) values.push(['reason', result.reason]);
+  if (result.profile) {
+    values.push(['balance', `${number(result.profile.xp)} ${t('xpUnit')}`], ['level', number(result.profile.level)]);
+  }
+  if (result.totalXp !== undefined) values.push(['totalXp', `${number(result.totalXp)} ${t('xpUnit')}`]);
+  const node = element('div', { class: 'or-result' }, [pairs(values)]);
+  if (Array.isArray(result.winners)) {
+    node.append(element('ol', {}, result.winners.map((winner) => element('li', {
+      text: `${memberDisplayName(winner)} · ${number(winner.amountXp)} ${t('xpUnit')}`,
+    }))));
+  }
+  node.append(element('details', {}, [
+    element('summary', { text: t('recordDetails') }), details(result),
+  ]));
+  return node;
+}
+
+function formValues(container) {
+  return [...container.querySelectorAll('input[name], textarea[name], select[name]')]
+    .filter((input) => input.type !== 'radio').map((input) => {
+      if (input.type === 'checkbox') return input.checked;
+      if (input.multiple) return [...input.selectedOptions].map(({ value }) => value);
+      return input.value;
+    });
+}
+
+function restoreValues(container, values = []) {
+  [...container.querySelectorAll('input[name], textarea[name], select[name]')]
+    .filter((input) => input.type !== 'radio').forEach((input, index) => {
+      const value = values[index];
+      if (value === undefined) return;
+      if (input.type === 'checkbox') input.checked = value;
+      else if (input.multiple) {
+        [...input.options].forEach((option) => { option.selected = value.includes(option.value); });
+        input.dispatchEvent(new Event('input'));
+      } else input.value = value;
+    });
+}
+
+async function confirmAction(title, content, actionLabel = 'confirm') {
+  return new Promise((resolve) => {
+    const previousFocus = document.activeElement;
+    const dialog = element('dialog', { class: 'off-record-dialog', 'aria-labelledby': 'or-dialog-title' });
+    const finish = (accepted) => {
+      dialog.close();
+      dialog.remove();
+      if (previousFocus?.isConnected) previousFocus.focus();
+      resolve(accepted);
+    };
+    dialog.append(
+      element('h2', { id: 'or-dialog-title', text: t(title) }),
+      element('div', { class: 'or-dialog-content' }, [].concat(content)),
+      element('div', { class: 'or-actions' }, [
+        button('cancel', () => finish(false), 'or-secondary'),
+        button(actionLabel, () => finish(true)),
+      ]),
+    );
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      finish(false);
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector('button').focus();
+  });
+}
+
+export function gameRecordsView(data, server = false) {
+  const valid = (record) => record && Number.isSafeInteger(record.roundCount)
+    && record.roundCount >= 0
+    && [record.wageredXp, record.payoutXp, record.netXp, record.profitRate]
+      .every((value) => typeof value === 'number' && Number.isFinite(value))
+    && record.wageredXp >= 0 && record.payoutXp >= 0;
+  if (!valid(data?.total) || !Array.isArray(data.games) || data.games.length !== 4
+    || !['slots', 'wheel', 'oddEven', 'dice'].every((game) => (
+      data.games.filter((record) => record.game === game && valid(record)).length === 1
+    ))) throw new Error(t('gameRecordsInvalid'));
+  const xp = (value, signed = false) => `${number(Math.round(value), {
+    maximumFractionDigits: 0, signDisplay: signed ? 'exceptZero' : 'auto',
+  })} ${t('xpUnit')}`;
+  const rate = (value) => `${number(value, {
+    maximumFractionDigits: 2, signDisplay: 'exceptZero',
+  })}%`;
+  const values = (record) => [
+    `${number(record.roundCount, { maximumFractionDigits: 0 })}${t('gamePlayCountUnit')}`,
+    xp(record.wageredXp), xp(record.netXp, true), rate(record.profitRate),
+  ];
+  const labels = ['gamePlayCount', 'gameWagered', 'gameNetProfit', 'gameProfitRate'];
+  const view = card([
+    heading(server ? 'serverGameRecords' : 'gameRecords'),
+    p(server ? 'serverGameRecordsHelp' : 'gameRecordsHelp'),
+    heading('gameRecordsTotal', 3),
+    element('div', { class: 'or-grid or-game-records-totals' }, values(data.total).map((value, index) => (
+      card([p(labels[index]), element('strong', { class: 'or-stat', text: value })])
+    ))),
+  ]);
+  if (!server) {
+    [
+      { label: 'gameRecordsPve', games: ['slots', 'wheel'] },
+      { label: 'gameRecordsPvp', games: ['oddEven', 'dice'] },
+    ].forEach(({ label, games }) => {
+      view.append(element('section', { class: 'or-game-records-category' }, [
+        heading(label, 3),
+        element('div', { class: 'or-table-scroll' }, [
+          element('table', {
+            class: 'or-game-records-table', 'aria-label': `${t(label)} ${t('gameRecords')}`,
+          }, [
+            element('thead', {}, [element('tr', {}, ['gameRecordGame', ...labels].map((key) => (
+              element('th', { scope: 'col', text: t(key) })
+            )))]),
+            element('tbody', {}, games.map((game) => {
+              const record = data.games.find((item) => item.game === game);
+              return element('tr', {}, [
+                element('th', { scope: 'row', text: t(game) }),
+                ...values(record).map((value) => element('td', { text: value })),
+              ]);
+            })),
+          ]),
+        ]),
+      ]));
+    });
+  }
+  return view;
+}
+
+export class Dashboard {
+  constructor(root, client) {
+    this.root = root;
+    this.client = client;
+    this.me = null;
+    this.currentRoute = '';
+    this.generation = 0;
+    this.dirtyForms = new Set();
+    this.message = '';
+    this.readError = false;
+    this.busy = false;
+    this.memberNames = {};
+    this.pendingView = null;
+    this.shopCategory = '';
+  }
+
+  get dirty() {
+    return this.dirtyForms.size > 0;
+  }
+
+  markDirty(id, changed) {
+    if (changed) this.dirtyForms.add(id);
+    else this.dirtyForms.delete(id);
+  }
+
+  async initialize() {
+    this.root.hidden = true;
+    this.shell();
+    try {
+      const result = await this.client.initialize();
+      if (result.redirecting) {
+        this.authNavigating = true;
+        return;
+      }
+      if (result.hash && routeFor(result.hash)) {
+        window.history.replaceState(null, '', `${window.location.pathname}#/${routeFor(result.hash)[0]}`);
+      }
+      if (result.setup) this.setup();
+      else if (this.client.token) {
+        await this.loadSession();
+      } else this.login(result.error);
+    } catch (error) {
+      if (error.status === 401) await this.signIn(true);
+      else this.sessionError(error, () => this.signIn(true));
+    }
+    if (this.authNavigating) return;
+    this.root.hidden = false;
+    if (this.me) this.content.focus({ preventScroll: true });
+    window.addEventListener('hashchange', async () => {
+      const next = window.location.hash;
+      if (this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) {
+        window.history.replaceState(null, '', `${window.location.pathname}#/${this.currentRoute}`);
+        return;
+      }
+      if (next !== window.location.hash) return;
+      this.render();
+    });
+    window.addEventListener('beforeunload', (event) => {
+      if (this.dirty && !this.authNavigating) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
+  }
+
+  shell() {
+    document.documentElement.lang = 'ko';
+    const navId = 'or-navigation';
+    this.nav = element('nav', { id: navId, 'aria-label': t('menu') });
+    const menuButton = button('menu', () => {
+      const expanded = menuButton.getAttribute('aria-expanded') === 'true';
+      menuButton.setAttribute('aria-expanded', String(!expanded));
+      this.root.classList.toggle('or-menu-open', !expanded);
+    }, 'or-menu-button or-secondary', { 'aria-controls': navId, 'aria-expanded': 'false' });
+    this.account = element('div', { class: 'or-account' });
+    this.notice = element('div', { class: 'or-notice', role: 'status', 'aria-live': 'polite' });
+    this.pendingArea = element('div', { class: 'or-pending' });
+    this.content = element('div', { id: 'or-content', class: 'or-content', tabindex: '-1' });
+    this.root.replaceChildren(
+      element('a', {
+        class: 'or-skip',
+        href: '#or-content',
+        text: t('skip'),
+        onclick: (event) => { event.preventDefault(); this.content.focus(); },
+      }),
+      element('aside', { class: 'or-sidebar' }, [
+        element('a', { class: 'or-brand', href: '#/shop' }, [
+          element('span', { class: 'or-logo', 'aria-hidden': 'true', text: 'OR' }),
+          element('span', {}, [element('strong', { text: t('brand') }), element('small', { text: t('subtitle') })]),
+        ]),
+        menuButton, this.nav,
+        element('div', { class: 'or-sidebar-note', text: t('dashboard') }),
+      ]),
+      element('div', { class: 'or-workspace' }, [
+        element('header', { class: 'or-topbar' }, [p('dashboard'), this.account]),
+        this.notice, this.pendingArea, this.content,
+      ]),
+    );
+    this.navigation();
+  }
+
+  navigation() {
+    this.nav.replaceChildren();
+    const groups = [
+      ['ownerGroup', ROUTES.filter(([, , permission]) => OWNER_PERMISSIONS.includes(permission))],
+      ['management', ROUTES.filter(([, , permission]) => permission && !OWNER_PERMISSIONS.includes(permission))],
+      ['member', ROUTES.filter(([, , permission]) => !permission)],
+    ];
+    groups.forEach(([label, routes]) => {
+      const visible = routes.filter(([id, , permission]) => (
+        id !== 'admin/nickname/logs' && can(this.me, permission)
+      ));
+      if (!visible.length) return;
+      this.nav.append(p(label, 'or-nav-heading'));
+      visible.forEach(([id, title]) => {
+        this.nav.append(element('a', {
+          href: `#/${id}`,
+          text: t(title),
+          'aria-current': this.currentRoute === id ? 'page' : undefined,
+          onclick: () => {
+            this.root.classList.remove('or-menu-open');
+            this.root.querySelector('.or-menu-button').setAttribute('aria-expanded', 'false');
+          },
+        }));
+      });
+    });
+    this.account.replaceChildren();
+    if (this.me) {
+      this.account.append(
+        element('span', { text: this.me.user.displayName }),
+        button('logout', () => this.logout(), 'or-secondary'),
+      );
+    }
+    this.renderPending();
+  }
+
+  setup(invalid = false) {
+    this.content.replaceChildren(card([heading('setupTitle', 1), p(invalid ? 'configInvalid' : 'setupHelp')], 'or-state'));
+  }
+
+  login(errorKey) {
+    this.generation += 1;
+    this.authNavigating = false;
+    this.me = null;
+    this.pendingView = null;
+    this.dirtyForms.clear();
+    this.navigation();
+    this.content.inert = false;
+    this.content.setAttribute('aria-busy', 'false');
+    this.content.replaceChildren(card([
+      heading('loginTitle', 1), p(errorKey || 'loginHelp'),
+      button('login', () => this.signIn(false)),
+    ], 'or-state'));
+  }
+
+  restoring() {
+    this.generation += 1;
+    if (this.pendingView) {
+      this.content.replaceChildren(...this.pendingView);
+      this.pendingView = null;
+    }
+    this.content.inert = true;
+    this.content.setAttribute('aria-busy', 'true');
+  }
+
+  sessionError(error, retry) {
+    const retryButton = button('retry', async () => {
+      retryButton.disabled = true;
+      try { await retry(); } finally { retryButton.disabled = false; }
+    });
+    this.pendingView = null;
+    this.content.inert = false;
+    this.content.setAttribute('aria-busy', 'false');
+    this.content.replaceChildren(card([
+      heading(error.status === 403 ? 'forbidden' : 'error'), retryButton,
+    ], 'or-state'));
+    this.error(error);
+    this.readError = true;
+  }
+
+  async loadSession() {
+    try {
+      await this.loadMember();
+      await this.render();
+    } catch (error) {
+      if (error.status === 401) await this.signIn(true);
+      else this.sessionError(error, () => this.loadSession());
+    }
+  }
+
+  async signIn(restore) {
+    if (this.authNavigating) return;
+    this.authNavigating = true;
+    if (restore) this.restoring();
+    try {
+      const started = await this.client.startLogin(restore);
+      if (!started) {
+        this.authNavigating = false;
+        this.login('sessionExpired');
+      }
+    } catch (error) {
+      this.authNavigating = false;
+      if (error.status === 401) this.login('sessionExpired');
+      else this.sessionError(error, () => this.signIn(restore));
+    }
+  }
+
+  async logout() {
+    if (this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) return;
+    try { await this.client.logout(); } catch (error) { this.error(error); }
+    this.login();
+  }
+
+  async loadMember() {
+    this.me = await this.client.request('/api/me');
+    if (this.client.bindActor(this.me.user.id, this.me.guildId)) {
+      this.memberNames = {};
+      this.roles = null;
+    }
+    this.memberNames ||= {};
+    this.memberNames[this.me.user.id] = this.me.user.displayName;
+    this.client.confirmSession();
+    const ids = Object.values(this.client.state.requests)
+      .map((request) => request.body.userId).filter(Boolean);
+    if (ids.length) await this.loadMemberNames(ids);
+    this.navigation();
+  }
+
+  async loadMemberNames(ids) {
+    const unique = [...new Set(ids)];
+    const response = await this.client.request(`/api/members?ids=${unique.join(',')}`);
+    response.items.forEach((member) => { this.memberNames[member.userId] = member.displayName; });
+  }
+
+  async refreshMember() {
+    try {
+      await this.loadMember();
+      return true;
+    } catch (error) {
+      this.error(error);
+      this.readError = true;
+      return false;
+    }
+  }
+
+  error(error, path) {
+    this.readError = false;
+    if (error.status === 401) {
+      this.signIn(true);
+      return;
+    }
+    const local = ['storageFailed', 'setupHelp', 'configInvalid', 'pendingConflict', 'tooLarge', 'sessionExpired'];
+    const message = local.includes(error.code) ? t(error.code) : (error.message || t('error'));
+    const staleSetting = error.status === 409 && !memberRequestLabel(path);
+    this.notice.replaceChildren(
+      element('p', { class: 'or-error', text: staleSetting ? t('stale') : message }),
+    );
+    if (staleSetting && error.message && error.message !== error.code) {
+      this.notice.append(element('p', { class: 'or-error', text: error.message }));
+    }
+    if (error.retryAfter) this.notice.append(p('retryAfter'), element('span', { text: error.retryAfter }));
+    this.renderPending();
+  }
+
+  success(key = 'requestSuccess') {
+    this.readError = false;
+    this.notice.replaceChildren(element('p', { class: 'or-success', text: t(key) }));
+  }
+
+  async getRoles() {
+    if (!this.roles) {
+      const items = [];
+      const seen = new Set();
+      let cursor;
+      for (let page = 0; page < 10; page += 1) {
+        const path = cursor ? `/api/roles?after=${encodeURIComponent(cursor)}` : '/api/roles';
+        // Each page depends on the cursor returned by the preceding page.
+        // eslint-disable-next-line no-await-in-loop
+        const response = await this.client.request(path);
+        items.push(...(response.items || []));
+        cursor = response.nextCursor;
+        if (!cursor || seen.has(cursor)) break;
+        seen.add(cursor);
+      }
+      this.roles = [...new Map(items.map((role) => [role.id, role])).values()].sort(
+        (a, b) => (b.position ?? 0) - (a.position ?? 0)
+          || a.id.length - b.id.length || a.id.localeCompare(b.id),
+      );
+    }
+    return this.roles;
+  }
+
+  renderPending() {
+    this.pendingArea.replaceChildren();
+    if (!this.me) return;
+    const records = Object.entries(this.client.state.requests);
+    if (!records.length) return;
+    const container = element('details', {}, [
+      element('summary', { text: `${t('pendingTitle')} · ${number(records.length)}` }), p('pendingHelp'),
+    ]);
+    records.forEach(([id, request]) => {
+      const memberLabel = memberRequestLabel(request.path);
+      const purchase = request.path === '/api/purchases';
+      container.append(card([
+        pairs([['action', memberLabel ? t(memberLabel) : request.path], ['createdAt', date(request.at)]]),
+        memberLabel ? requestDetails(request, this.memberNames) : element('details', {}, [
+          element('summary', { text: t('requestBody') }), requestDetails(request, this.memberNames),
+        ]),
+        element('div', { class: 'or-actions' }, [
+          button(purchase ? 'purchaseContinue' : 'retryOriginal', async () => {
+            try {
+              const { key, ...body } = request.body;
+              const result = await this.mutate(id, request.path, body, {
+                method: request.method,
+                keyed: Object.hasOwn(request.body, 'key'),
+                title: purchase ? 'purchaseRetryTitle' : 'pendingTitle',
+                actionLabel: purchase ? 'purchaseContinue' : 'retryOriginal',
+                summary: request.summary,
+                preview: () => [
+                  p(purchase ? 'purchaseRetryHelp' : 'pendingHelp'),
+                  requestDetails(request, this.memberNames),
+                ],
+              });
+              if (result) {
+                if (request.path === '/api/owner/guild') {
+                  this.guildChanged();
+                  return;
+                }
+                if (await this.refreshMember()) await this.render();
+              }
+            } catch { /* The same saved request remains available if the retry failed. */ }
+          }),
+          button('clearPending', async () => {
+            if (await confirmAction('clearPending', p('clearPendingHelp'), 'clearPending')) {
+              this.client.forget(id);
+              this.renderPending();
+            }
+          }, 'or-secondary'),
+        ]),
+      ]));
+    });
+    this.pendingArea.append(container);
+  }
+
+  async mutate(id, path, body, {
+    method = 'POST', title = 'confirm', preview, draftId = id, keyed = true,
+    actionLabel = 'confirm', summary, confirm = true,
+  } = {}) {
+    if (this.busy) return null;
+    this.busy = true;
+    try {
+      if (body.userId) {
+        await this.loadMemberNames([body.userId]);
+        this.renderPending();
+      }
+      const shownPreview = typeof preview === 'function' ? preview() : preview;
+      if (confirm && !(await confirmAction(title, shownPreview || p('danger'), actionLabel))) {
+        return null;
+      }
+      this.client.prepare(id, path, body, method, { keyed, summary });
+      this.renderPending();
+      this.readError = false;
+      this.notice.replaceChildren(p('requestSending'));
+      const result = await this.client.submit(id);
+      this.readError = false;
+      this.client.clearDraft(draftId);
+      this.markDirty(draftId, false);
+      if (path === '/api/purchases') {
+        const state = result.order?.state ?? result.order?.status;
+        const messages = {
+          completed: 'purchaseSuccess',
+          pending: 'purchaseQueued',
+          processing: 'purchaseQueued',
+          review: 'purchaseReview',
+          refunded: 'purchaseRefunded',
+          refund_forfeited: 'purchaseRefundForfeited',
+        };
+        const message = typeof state === 'string' && Object.hasOwn(messages, state)
+          ? messages[state] : 'purchaseUnknown';
+        let className = 'or-muted';
+        if (state === 'completed') className = 'or-success';
+        if (state === 'review' || message === 'purchaseUnknown') className = 'or-error';
+        this.notice.replaceChildren(p(message, className));
+      } else this.success();
+      this.renderPending();
+      return result;
+    } catch (error) {
+      this.error(error, path);
+      throw error;
+    } finally { this.busy = false; }
+  }
+
+  async render() {
+    if (!this.me || this.authNavigating) return;
+    this.generation += 1;
+    const { generation } = this;
+    const route = routeFor(window.location.hash);
+    this.dirtyForms.clear();
+    if (this.currentRoute !== (route?.[0] || '')) {
+      this.notice.replaceChildren();
+      this.readError = false;
+    }
+    this.currentRoute = route?.[0] || '';
+    this.navigation();
+    if (!route || !can(this.me, route[2])) {
+      this.pendingView = null;
+      this.content.inert = false;
+      document.title = `${t(route ? 'forbidden' : 'notFound')} · ${t('brand')}`;
+      this.content.replaceChildren(card([
+        heading(route ? 'forbidden' : 'notFound', 1),
+        element('a', { href: '#/shop', text: t('home') }),
+      ]));
+      this.content.setAttribute('aria-busy', 'false');
+      this.content.focus({ preventScroll: true });
+      return;
+    }
+    document.title = `${t(route[1])} · ${t('brand')}`;
+    if (!this.pendingView) this.pendingView = [...this.content.childNodes];
+    this.content.replaceChildren(p('loading'));
+    this.content.setAttribute('aria-busy', 'true');
+    try {
+      let view;
+      const [id, label] = route;
+      if (id === 'shop') view = await this.shop();
+      else if (id === 'ranking') view = await this.rankings();
+      else if (id === 'me') view = await this.profile();
+      else if (id === 'admin') view = await this.summary();
+      else if (id === 'admin/products') view = await this.products();
+      else if (id === 'admin/orders') view = await this.orderPage();
+      else if (id === 'admin/audit') view = await this.records('/api/audit', 'audit');
+      else if (id === 'admin/xp') view = await this.xpAdjustPage();
+      else if (id === 'owner/guild') view = await this.guildSettings();
+      else if (id === 'owner/rolepolicy') view = await this.rolePolicyPage();
+      else if (id === 'admin/nickname/logs') view = await this.nicknameLogs();
+      else view = await this.settingsPage(id.split('/')[1]);
+      if (generation !== this.generation) return;
+      this.pendingView = null;
+      this.content.replaceChildren(
+        element('div', { class: 'or-page-heading' }, [
+          heading(label, 1),
+          button('refresh', async () => {
+            if (this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) return;
+            try {
+              this.roles = null;
+              await this.loadMember();
+              await this.render();
+            } catch (error) { this.error(error); }
+          }, 'or-secondary'),
+        ]),
+        view,
+      );
+      if (this.readError) {
+        this.notice.replaceChildren();
+        this.readError = false;
+      }
+      this.content.focus({ preventScroll: true });
+    } catch (error) {
+      if (generation !== this.generation) return;
+      if (error.status !== 401) {
+        this.pendingView = null;
+        this.content.replaceChildren(card([
+          heading(error.status === 403 ? 'forbidden' : 'error'),
+          button('retry', () => this.render()),
+        ], 'or-state'));
+      }
+      this.error(error);
+      this.readError = true;
+    } finally {
+      if (generation === this.generation) {
+        this.content.inert = false;
+        this.content.setAttribute('aria-busy', 'false');
+      }
+    }
+  }
+
+  metrics(profile = this.me.profile, attendance = this.me.attendance) {
+    return element('div', { class: 'or-metrics' }, [
+      card([p('balance'), element('strong', { text: `${number(profile?.xp)} ${t('xpUnit')}` })]),
+      card([p('level'), element('strong', { text: number(profile?.level) })]),
+      card([p('total'), element('strong', { text: `${number(attendance?.total)} ${t('day')}` })]),
+      card([p('streak'), element('strong', { text: `${number(attendance?.streak)} ${t('day')}` })]),
+    ]);
+  }
+
+  async shop() {
+    const path = this.shopCategory
+      ? `/api/shop?categoryId=${encodeURIComponent(this.shopCategory)}` : '/api/shop';
+    const data = await this.client.request(path);
+    const categories = shopCategories(data);
+    const balance = data.profile?.xp ?? this.me.profile?.xp ?? 0;
+    const groups = element('div', { class: 'or-category-groups' });
+    const grids = new Map();
+    categories.filter(({ id }) => !this.shopCategory || id === this.shopCategory)
+      .forEach((category) => {
+        const grid = element('div', { class: 'or-grid or-product-grid' }, [p('empty')]);
+        grids.set(category.id, grid);
+        groups.append(element('section', { class: 'or-category-group', 'data-category-id': category.id }, [
+          element('h2', { text: category.name }), grid,
+        ]));
+      });
+    const append = (items) => items.forEach((product) => {
+      const grid = grids.get(product.categoryId);
+      if (!grid) throw new Error(t('error'));
+      if (!grid.querySelector('.or-product')) grid.replaceChildren();
+      const state = productState(product, balance, data.enabled);
+      const buyButton = button(state, async () => {
+        const remaining = balance - product.priceXp;
+        const preview = [
+          element('h3', { text: product.title }),
+          element('p', { class: 'or-description', text: product.description }),
+          pairs([
+            ['price', `${number(product.priceXp)} ${t('xpUnit')}`], ['role', product.roleName ?? t('missingRole')],
+            ['afterBalance', `${number(remaining)} ${t('xpUnit')}`],
+            ['afterLevel', product.expectedLevel ?? levelForXp(Math.max(0, remaining), data.levelFormula)],
+          ]), p('purchaseHelp'),
+        ];
+        try {
+          const result = await this.mutate(`purchase:${product.id}`, '/api/purchases', {
+            productId: product.id, version: product.version,
+          }, {
+            title: 'buyConfirm',
+            actionLabel: 'buy',
+            summary: {
+              title: product.title, roleName: product.roleName, priceXp: product.priceXp,
+            },
+            preview,
+          });
+          if (result) {
+            if (await this.refreshMember()) await this.render();
+          }
+        } catch { /* The immutable request remains available in the pending panel. */ }
+      }, '', { disabled: state !== 'buy' });
+      grid.append(card([
+        element('div', { class: 'or-card-top' }, [badge(state === 'buy' ? 'role' : state)]),
+        element('h3', { text: product.title }),
+        element('p', { class: 'or-description', text: product.description }),
+        element('span', { class: 'or-muted', text: `${t('role')} · ${product.roleName ?? t('missingRole')}` }),
+        element('strong', { class: 'or-price', text: `${number(product.priceXp)} ${t('xpUnit')}` }),
+        buyButton,
+      ], 'or-product'));
+    });
+    append(data.items || []);
+    const filter = field('categoryFilter', this.shopCategory || '', {
+      type: 'select',
+      items: [{ id: '', label: t('allCategories') }, ...categories.map(({ id, name }) => ({ id, label: name }))],
+    });
+    filter.input.addEventListener('change', async () => {
+      this.shopCategory = filter.read();
+      await this.render();
+    });
+    const view = element('div', {}, [
+      data.enabled === false ? p('shopDisabled') : element('p', { class: 'or-description', text: data.intro }),
+      this.metrics(data.profile), filter.node, groups,
+    ]);
+    this.appendMore(view, data, path, append, 'after');
+    return view;
+  }
+
+  async rankings() {
+    const view = element('div');
+    const result = element('div', { id: 'or-ranking-panel', role: 'tabpanel' });
+    const tabs = element('div', { class: 'or-tabs', role: 'tablist', 'aria-label': t('ranking') });
+    let active = 0;
+    const load = async (kind) => {
+      active += 1;
+      const generation = active;
+      result.replaceChildren(p('loading'));
+      [...tabs.children].forEach((tab) => {
+        const selected = tab.dataset.kind === kind;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+      });
+      result.setAttribute('aria-labelledby', `or-ranking-tab-${kind}`);
+      try {
+        const data = await this.client.request(`/api/rankings?kind=${kind}`);
+        if (generation !== active) return;
+        const rankValue = (item) => item[kind] ?? item.value ?? item.count;
+        const rows = (data.items || []).slice(0, 10).map((item) => element('li', { class: 'or-ranking-row' }, [
+          element('strong', { text: number(item.rank) }),
+          element('span', { text: memberDisplayName(item) }),
+          element('span', { text: `${number(rankValue(item))} ${kind === 'xp' ? t('xpUnit') : t('day')}` }),
+        ]));
+        result.replaceChildren(
+          rows.length ? element('ol', { class: 'or-ranking-list' }, rows) : p('empty'),
+          data.own ? card([heading('myRank'), pairs([
+            ['rank', number(data.own.rank)],
+            [kind === 'xp' ? 'amount' : kind, `${number(rankValue(data.own))} ${t(kind === 'xp' ? 'xpUnit' : 'day')}`],
+          ])]) : p('noRank'),
+        );
+      } catch (error) {
+        result.replaceChildren(p('error'), button('retry', () => load(kind)));
+        this.error(error);
+      }
+    };
+    ['xp', 'total', 'streak'].forEach((kind) => {
+      const tab = button(`${kind}Rank`, () => load(kind), 'or-secondary', {
+        id: `or-ranking-tab-${kind}`,
+        role: 'tab',
+        'aria-selected': kind === 'xp',
+        'aria-controls': 'or-ranking-panel',
+        tabindex: kind === 'xp' ? '0' : '-1',
+      });
+      tab.dataset.kind = kind;
+      tab.addEventListener('keydown', (event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const buttons = [...tabs.children];
+        const index = buttons.indexOf(tab);
+        let next = (index + (event.key === 'ArrowRight' ? 1 : 2)) % 3;
+        if (event.key === 'Home') next = 0;
+        if (event.key === 'End') next = 2;
+        buttons[next].focus();
+        buttons[next].click();
+      });
+      tabs.append(tab);
+    });
+    view.append(tabs, result);
+    await load('xp');
+    return view;
+  }
+
+  async profile() {
+    const [orders, gameRecords] = await Promise.all([
+      this.records('/api/orders', 'purchaseHistory'),
+      this.personalGameRecords(),
+    ]);
+    return element('div', {}, [
+      this.metrics(), gameRecords, orders,
+    ]);
+  }
+
+  async personalGameRecords() {
+    let data;
+    try {
+      data = await this.client.request('/api/games/records');
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      return card([heading('gameRecords'), p('gameRecordsUpdateRequired', 'or-error')]);
+    }
+    return gameRecordsView(data);
+  }
+
+  async records(path, title, management = false) {
+    const data = await this.client.request(path);
+    const personalPurchase = !management && path === '/api/orders';
+    const list = element('div', { class: 'or-records' });
+    const append = (items) => {
+      items.forEach((item) => {
+        const state = item.status || item.state;
+        const values = (personalPurchase ? [
+          ['orderId', item.id],
+          ['product', item.product?.title || item.productTitle || item.title || t('roleProduct')],
+          ['status', state === 'completed' ? t('purchased') : translatedStatus(state)],
+          ['price', item.amountXp === undefined ? undefined : `${number(item.amountXp)} ${t('xpUnit')}`],
+          ['refundXp', ['refunded', 'refund_forfeited'].includes(state)
+            && item.refundXp !== undefined ? `${number(item.refundXp)} ${t('xpUnit')}` : undefined],
+          ['createdAt', item.createdAt ? date(item.createdAt) : undefined],
+        ] : [
+          ['id', item.id], ['name', item.title || item.product?.title || item.productTitle || item.displayName],
+          ['kind', item.kind || item.type || item.action],
+          ['status', translatedStatus(item.status || item.state)],
+          ['amountXp', item.amountXp ?? item.amount
+            ?? ((item.amountMilli ?? item.deltaMilli) === undefined
+              ? undefined : (item.amountMilli ?? item.deltaMilli) / 1000)],
+          ['balanceAfter', item.balanceAfterXp ?? item.balanceAfter
+            ?? (item.balanceAfterMilli === undefined ? undefined : item.balanceAfterMilli / 1000)],
+          ['targetMember', item.userId ? memberDisplayName(item) : undefined],
+          ['actorId', item.actorId ? memberDisplayName(item, 'actorId') : undefined],
+          ['reason', item.reason || item.error || item.errorCode],
+          ['createdAt', item.createdAt ? date(item.createdAt) : undefined],
+        ]).filter(([, value]) => value !== undefined);
+        const itemCard = card([pairs(values)]);
+        if (item.details && !personalPurchase) {
+          itemCard.append(element('details', {}, [
+            element('summary', { text: t('recordDetails') }), details(item.details),
+          ]));
+        }
+        if (management && can(this.me, 'orders.manage')) {
+          const terminal = ['completed', 'refunded', 'refund_forfeited'].includes(item.status || item.state);
+          itemCard.append(element('div', { class: 'or-actions' }, ['retry', 'complete', 'refund'].map((action) => (
+            button(`${action}Order`, async () => {
+              try {
+                const result = await this.mutate(`order:${item.id}:${action}`, `/api/orders/${encodeURIComponent(item.id)}/action`, { action }, {
+                  title: `${action}Order`, preview: [p('orderHelp'), pairs([['orderId', item.id], ['status', translatedStatus(item.status)]])],
+                });
+                if (result) this.render();
+              } catch { /* The error and original request are shown by mutate. */ }
+            }, action === 'refund' ? 'or-danger' : 'or-secondary', { disabled: terminal })
+          ))));
+        }
+        list.append(itemCard);
+      });
+    };
+    append(data.items || []);
+    if (!list.children.length) list.append(p('empty'));
+    const view = card([heading(title), list]);
+    this.appendMore(view, data, path, (items) => append(items));
+    return view;
+  }
+
+  appendMore(view, data, path, append, cursorKey = 'before') {
+    if (!data.nextCursor) return;
+    let cursor = data.nextCursor;
+    const more = button('loadMore', async () => {
+      more.disabled = true;
+      try {
+        const url = new URL(path, 'https://offrecord.invalid');
+        url.searchParams.set(cursorKey, cursor);
+        const next = await this.client.request(`${url.pathname}${url.search}`);
+        append(next.items || [], next);
+        cursor = next.nextCursor;
+        if (!cursor) more.remove();
+      } catch (error) { this.error(error); } finally { more.disabled = false; }
+    }, 'or-secondary');
+    view.append(more);
+  }
+
+  async orderPage() {
+    return element('div', {}, [p('orderHelp'), await this.records('/api/orders?manage=true', 'orders', true)]);
+  }
+
+  async summary() {
+    const data = await this.client.request('/api/admin/summary');
+    const metrics = [
+      'memberCount', 'totalBalanceXp', 'averageBalanceXp', 'medianBalanceXp',
+      'pendingCount', 'jobCount',
+    ];
+    const normalized = {
+      ...data,
+      memberCount: data.memberCount ?? data.members,
+      totalBalanceXp: data.totalBalanceXp ?? (Number(data.balanceMilli) / 1000),
+      pendingCount: data.pendingCount ?? Object.entries(data.orders || {})
+        .filter(([state]) => !['completed', 'refunded'].includes(state))
+        .reduce((sum, [, count]) => sum + count, 0),
+      jobCount: data.jobCount
+        ?? Object.values(data.nickname || {}).reduce((sum, count) => sum + count, 0),
+    };
+    return this.summaryView(normalized, metrics);
+  }
+
+  summaryView(data, metrics) {
+    ['averageBalanceXp', 'medianBalanceXp'].forEach((key) => {
+      if (data[key] !== undefined
+        && (typeof data[key] !== 'number' || !Number.isFinite(data[key]) || data[key] < 0)) {
+        throw new Error(t('balanceStatsInvalid'));
+      }
+    });
+    const values = metrics.filter((key) => data[key] !== undefined);
+    return element('div', {}, [
+      element('div', { class: 'or-grid' }, values.map((key) => (
+        card([p(key), element('strong', { class: 'or-stat', text: number(data[key]) })])
+      ))),
+      values.length ? null : p('empty'), button('refresh', () => this.render(), 'or-secondary'),
+      data.averageBalanceXp === undefined || data.medianBalanceXp === undefined
+        ? p('balanceStatsUpdateRequired', 'or-error') : null,
+      data.gameRecords === undefined
+        ? card([heading('serverGameRecords'), p('gameRecordsUpdateRequired', 'or-error')])
+        : gameRecordsView(data.gameRecords, true),
+    ]);
+  }
+
+  giftForm() {
+    const user = field('userId', '', { required: true, maxlength: 20 });
+    const amount = numeric('amount', 1, 1);
+    const form = this.actionForm('gift:send', [user, amount], 'sendGift', () => ({
+      userId: user.read().trim(), amount: amount.read(),
+    }), '/api/gifts');
+    return card([heading('sendGift'), p('giftHelp'), p('feeUnknown'), form]);
+  }
+
+  gameForm() {
+    const game = field('games', 'slots', { type: 'select', items: ['slots', 'wheel'].map((id) => ({ id, label: t(id) })) });
+    const amount = numeric('amount', 1, 1);
+    const action = this.actionForm('game:play', [game, amount], 'playGame', () => {
+      const type = game.read();
+      if (!['slots', 'wheel'].includes(type)) throw new Error(t('pvpDiscordOnly'));
+      return { amount: amount.read(), choice: null };
+    }, () => `/api/games/${game.read()}`, 'playConfirm');
+    return card([heading('play'), p('gameHelp'), p('pvpDiscordOnly'), action]);
+  }
+
+  actionForm(id, fields, label, read, path, title = label, { prepare } = {}) {
+    const form = element('form', { class: 'or-form' }, fields.map((item) => item.node));
+    const saved = this.client.draft(id);
+    if (saved?.values) {
+      fields.forEach(({ input }, index) => { input.value = saved.values[index] ?? input.value; });
+      this.markDirty(id, true);
+    }
+    const submit = button(label, () => {}, '', { type: 'submit' });
+    const result = element('div', { role: 'status' });
+    form.append(submit, result);
+    const remember = () => {
+      this.markDirty(id, true);
+      try {
+        this.client.draft(id, { values: fields.map(({ input }) => input.value) });
+      } catch (error) { this.error(error); }
+    };
+    form.addEventListener('input', remember);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!form.reportValidity() || this.busy || submit.disabled) return;
+      submit.disabled = true;
+      try {
+        const body = read();
+        if (body.userId && !/^\d{15,20}$/.test(body.userId)) throw new Error(t('invalid'));
+        const prepared = prepare ? await prepare(body) : { body };
+        const response = await this.mutate(id, typeof path === 'function' ? path() : path, prepared.body, {
+          title,
+          summary: prepared.summary,
+          preview: prepared.preview || (() => [
+            p('danger'),
+            pairs(Object.entries(memberPresentation(body, this.memberNames)).map(([key, value]) => [
+              key === 'userId' ? 'targetMember' : key, t(String(value)),
+            ])),
+          ]),
+        });
+        if (response) {
+          result.replaceChildren(heading('result', 3), resultView(response));
+          if (await this.refreshMember()) {
+            this.content.querySelector('.or-metrics')?.replaceWith(this.metrics());
+          }
+        }
+      } catch (error) {
+        if (!error.status || prepare) this.error(error, typeof path === 'string' ? path : undefined);
+      } finally { submit.disabled = false; }
+    });
+    return form;
+  }
+
+  xpAdjust() {
+    const user = field('userId', '', { required: true, maxlength: 20 });
+    const amount = numeric('amount', 1, 1, 1000000000);
+    const operation = field('operation', 'add', {
+      type: 'select', items: ['add', 'remove', 'set'].map((id) => ({ id, label: t(id) })),
+    });
+    const reason = field('reason', '', { type: 'textarea', maxlength: 500, required: true });
+    const form = this.actionForm('xp:adjust', [user, amount, operation, reason], 'adjust', () => {
+      if (!integer(amount.input.value, operation.read() === 'set' ? 0 : 1, 1000000000)
+        || !['add', 'remove', 'set'].includes(operation.read())) throw new Error(t('invalid'));
+      return {
+        userId: user.read().trim(),
+        amount: amount.read(),
+        operation: operation.read(),
+        reason: reason.read().trim(),
+      };
+    }, '/api/xp/adjust');
+    const updateMinimum = () => {
+      amount.input.min = operation.read() === 'set' ? '0' : '1';
+    };
+    operation.input.addEventListener('change', updateMinimum);
+    updateMinimum();
+    return card([p('danger'), p('adjustHelp'), form]);
+  }
+
+  async xpAdjustPage() {
+    const roles = await this.getRoles();
+    const target = field('adjustmentTarget', 'individual', {
+      type: 'select',
+      items: [
+        { id: 'individual', label: t('individualMember') },
+        { id: 'role', label: t('roleMembers') },
+      ],
+    });
+    const individual = this.xpAdjust();
+    const role = this.xpRoleAdjust(roles);
+    const saved = this.client.draft('xp:target');
+    if (['individual', 'role'].includes(saved?.value)) target.input.value = saved.value;
+    const update = () => {
+      individual.hidden = target.read() !== 'individual';
+      role.hidden = target.read() !== 'role';
+    };
+    target.input.addEventListener('change', () => {
+      update();
+      try { this.client.draft('xp:target', { value: target.read() }); } catch (error) { this.error(error); }
+    });
+    update();
+    return element('div', {}, [target.node, individual, role]);
+  }
+
+  xpRoleAdjust(roles) {
+    const role = roleField('adjustmentRole', '', roles);
+    role.input.required = true;
+    const amount = numeric('amount', 1, 1, 1000000000);
+    const operation = field('operation', 'add', {
+      type: 'select', items: ['add', 'remove', 'set'].map((id) => ({ id, label: t(id) })),
+    });
+    const reason = field('reason', '', { type: 'textarea', maxlength: 500, required: true });
+    const form = this.actionForm('xp:adjustRole', [role, amount, operation, reason], 'adjust', () => {
+      if (!roles.some(({ id }) => id === role.read())
+        || !integer(amount.input.value, operation.read() === 'set' ? 0 : 1, 1000000000)
+        || !['add', 'remove', 'set'].includes(operation.read())) throw new Error(t('invalid'));
+      return {
+        roleId: role.read(),
+        amount: amount.read(),
+        operation: operation.read(),
+        reason: reason.read().trim(),
+      };
+    }, '/api/xp/adjust/role', 'roleAdjustment', {
+      prepare: async (body) => {
+        const summary = await this.client.request('/api/xp/adjust/role/preview', {
+          method: 'POST', body,
+        });
+        return {
+          body: { ...body, targetHash: summary.targetHash },
+          summary: { roleName: summary.roleName, memberCount: summary.memberCount },
+          preview: [
+            p('roleAdjustHelp'),
+            requestDetails({
+              path: '/api/xp/adjust/role', body, summary,
+            }),
+          ],
+        };
+      },
+    });
+    const updateMinimum = () => { amount.input.min = operation.read() === 'set' ? '0' : '1'; };
+    operation.input.addEventListener('change', updateMinimum);
+    updateMinimum();
+    return card([p('roleAdjustHelp'), form]);
+  }
+
+  guildChanged() {
+    this.client.resetForGuildChange();
+    this.generation += 1;
+    this.roles = null;
+    this.memberNames = {};
+    this.notice.replaceChildren();
+    this.shopCategory = '';
+    this.login('guildChanged');
+  }
+
+  async guildSettings() {
+    const current = await this.client.request('/api/owner/guild');
+    const target = field('targetGuildId', '', { required: true, maxlength: 20 });
+    const draftId = 'guild:change';
+    const saved = this.client.draft(draftId);
+    if (saved?.guildId) {
+      target.input.value = saved.guildId;
+      this.markDirty(draftId, true);
+    }
+    const submit = button('changeGuild', () => {}, '', { type: 'submit' });
+    const form = element('form', { class: 'or-form' }, [target.node, submit]);
+    form.addEventListener('input', () => {
+      this.markDirty(draftId, true);
+      try {
+        this.client.draft(draftId, { guildId: target.read() });
+      } catch (error) { this.error(error); }
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!form.reportValidity() || submit.disabled || this.busy) return;
+      submit.disabled = true;
+      try {
+        const guildId = target.read().trim();
+        if (!/^\d{17,20}$/.test(guildId)) throw new Error(t('invalid'));
+        const preview = await this.client.request('/api/owner/guild/preview', {
+          method: 'POST', body: { guildId },
+        });
+        const result = await this.mutate(draftId, '/api/owner/guild', {
+          guildId, version: preview.version,
+        }, {
+          keyed: false,
+          title: 'changeGuild',
+          summary: { guildName: preview.target.guildName },
+          preview: [
+            p('guildSwitchWarning'),
+            pairs([
+              ['currentGuild', `${preview.guildName} (${preview.guildId})`],
+              ['targetGuild', `${preview.target.guildName} (${guildId})`],
+              ['memberCount', number(preview.target.memberCount)],
+              ['pendingRaffles', number(preview.pendingRaffles)],
+            ]),
+          ],
+        });
+        if (result) this.guildChanged();
+      } catch (error) { this.error(error, '/api/owner/guild'); } finally {
+        submit.disabled = false;
+      }
+    });
+    return card([
+      pairs([['currentGuild', current.guildName], ['guildId', current.guildId]]),
+      p('guildSwitchHelp'), p('guildSwitchWarning'), form,
+    ]);
+  }
+
+  async settingsPage(section) {
+    const needsRoles = ['access', 'nickname', 'games', 'raffle'].includes(section);
+    const [response, roles, channels, deliveries] = await Promise.all([
+      this.client.request('/api/settings'),
+      needsRoles ? this.getRoles() : [],
+      section === 'logs' ? this.client.request('/api/channels') : null,
+      section === 'logs' ? this.client.request('/api/logs') : null,
+    ]);
+    const record = response.sections?.[section];
+    if (!record) {
+      if (section === 'activity' && Array.isArray(this.me?.permissionCatalog)
+        && !this.me.permissionCatalog.includes('activity.manage')) {
+        throw new Error(t('activityUpdateRequired'));
+      }
+      return card([p('forbidden')]);
+    }
+    if (section === 'games' && (record.value.slots.mode !== 'reels'
+      || record.value.slots.outcomes.some((item) => !Object.hasOwn(item, 'pairMultiplierMilli')))) {
+      throw new Error(t('slotUpdateRequired'));
+    }
+    const view = element('div');
+    if (record && (section !== 'raffle' || can(this.me, 'raffle.manage'))) {
+      const builders = {
+        activity: (value, baseline) => Dashboard.activityFields(value, baseline),
+        access: (value) => this.accessFields(value, roles),
+        games: (value) => Dashboard.gameFields(value, roles),
+        logs: (value) => Dashboard.logFields(value, channels.items),
+      };
+      view.append(this.settingEditor(section, record, builders[section] || ((value) => (
+        this.simpleFields(section, value, roles)
+      ))));
+    }
+    if (section === 'nickname') view.append(this.nicknameSyncPanel());
+    if (section === 'logs') {
+      view.append(card([
+        p('logDeliveryHelp'),
+        ...deliveries.items.map((item) => pairs([
+          ['kind', t(logLabels[item.kind])],
+          ['pendingLogs', number(item.pending)],
+          ['failedLogs', number(item.failed)],
+        ])),
+      ]));
+    }
+    return view;
+  }
+
+  static logFields(value, channels) {
+    if (!Array.isArray(channels)) throw new Error(t('invalidLogChannel'));
+    const channelLabel = (channel) => (
+      channel ? `${channel.categoryName ? `${channel.categoryName} · ` : ''}#${channel.name}`
+        : t('logChannelUnavailable')
+    );
+    const controls = Object.entries(logLabels).map(([key, label]) => {
+      const items = [
+        { id: '', label: t('noLogChannel') },
+        ...channels.map((channel) => ({
+          id: channel.id,
+          label: `${channelLabel(channel)}${channel.sendable ? '' : ` (${t('logChannelDenied')})`}`,
+          disabled: !channel.sendable,
+        })),
+      ];
+      if (value[key] && !items.some((item) => item.id === value[key])) {
+        items.push({ id: value[key], label: t('logChannelUnavailable'), disabled: true });
+      }
+      return [key, field(key, value[key] ?? '', { type: 'select', label: t(label), items })];
+    });
+    return {
+      nodes: [
+        p('logSettingsHelp'), p('logEventsHelp'), p('logPermissionHelp'),
+        ...controls.map(([, control]) => control.node),
+      ],
+      read: () => Object.fromEntries(
+        controls.map(([key, control]) => [key, control.read() || null]),
+      ),
+      validate: (next) => {
+        if (Object.values(next).some((id) => id !== null
+          && !channels.some((channel) => channel.id === id && channel.sendable))) {
+          throw new Error('invalidLogChannel');
+        }
+      },
+      preview: (next) => [
+        pairs(Object.entries(logLabels).map(([key, label]) => [
+          label, next[key] ? channelLabel(channels.find((channel) => channel.id === next[key])) : t('noLogChannel'),
+        ])),
+        p('logDeliveryHelp'),
+      ],
+    };
+  }
+
+  async rolePolicyPage() {
+    const record = await this.client.request('/api/owner/role-policy');
+    return this.settingEditor('rolepolicy', record, (value) => (
+      Dashboard.rolePolicyFields(value, record.catalog)
+    ));
+  }
+
+  static rolePolicyFields(value, catalog) {
+    if (!Array.isArray(catalog) || !Array.isArray(value.blockedPermissions)
+      || value.blockedPermissions.some((id) => !catalog.some((item) => item.id === id))) {
+      throw new Error(t('invalidRolePolicy'));
+    }
+    const list = element('div', { class: 'or-permission-list' });
+    const count = element('p', { class: 'or-muted', role: 'status' });
+    const empty = p('noPermissionMatches', 'or-muted');
+    empty.hidden = true;
+    const controls = catalog.map((permission) => {
+      const control = field(permission.id, value.blockedPermissions.includes(permission.id), {
+        type: 'checkbox', label: permission.label,
+      });
+      control.node.classList.add('or-permission-row');
+      if (permission.defaultBlocked) control.node.append(badge('defaultBlocked'));
+      list.append(control.node);
+      return { permission, control };
+    });
+    const read = () => {
+      const selected = controls.filter(({ control }) => control.read())
+        .map(({ permission }) => permission.id);
+      return {
+        blockedPermissions: [
+          ...value.blockedPermissions.filter((id) => selected.includes(id)),
+          ...selected.filter((id) => !value.blockedPermissions.includes(id)),
+        ],
+      };
+    };
+    const update = () => {
+      count.textContent = `${t('blockedPermissionCount')} · ${number(read().blockedPermissions.length)}/${number(catalog.length)}`;
+    };
+    controls.forEach(({ control }) => control.input.addEventListener('input', update));
+    const search = element('input', {
+      type: 'search',
+      placeholder: t('permissionSearch'),
+      'aria-label': t('permissionSearch'),
+      oninput: (event) => {
+        event.stopPropagation();
+        const query = search.value.trim().toLocaleLowerCase();
+        controls.forEach(({ permission, control }) => {
+          control.node.hidden = !permission.label.toLocaleLowerCase().includes(query);
+        });
+        empty.hidden = controls.some(({ control }) => !control.node.hidden);
+      },
+      onchange: (event) => event.stopPropagation(),
+      onkeydown: (event) => {
+        if (event.key === 'Enter') event.preventDefault();
+      },
+    });
+    const reset = button('resetBlockedPermissions', () => {
+      controls.forEach(({ permission, control }) => {
+        control.input.checked = permission.defaultBlocked;
+      });
+      update();
+      list.dispatchEvent(new Event('input', { bubbles: true }));
+    }, 'or-secondary');
+    update();
+    return {
+      draftLayout: `role-permissions:${catalog.map(({ id }) => id).join(',')}`,
+      nodes: [p('rolePolicyHelp'), p('rolePolicyWarning', 'or-muted'), count, search, list, empty, reset],
+      read,
+      preview: (next) => [
+        p('rolePolicyWarning'),
+        next.blockedPermissions.length
+          ? element('ul', {}, next.blockedPermissions.map((id) => (
+            element('li', { text: catalog.find((permission) => permission.id === id).label })
+          ))) : p('noBlockedPermissions'),
+      ],
+    };
+  }
+
+  settingEditor(section, record, build, {
+    id = `setting:${section}`, path = `/api/settings/${section}`, method = 'PUT', product = false,
+  } = {}) {
+    const saved = this.client.draft(id);
+    let version = saved?.version ?? record.version;
+    let baselineVersion = record.version;
+    let initial = clone(record.value);
+    let current = clone(saved?.value || initial);
+    const legacySlotDraft = section === 'games' && saved?.value?.slots
+      && (current.slots.mode !== 'reels'
+        || current.slots.outcomes.some((item) => !Object.hasOwn(item, 'pairMultiplierMilli')));
+    if (legacySlotDraft) {
+      current.slots = clone(initial.slots);
+    }
+    const legacyPvpDrafts = section === 'games' ? ['oddEven', 'dice'].filter((kind) => (
+      saved?.value?.[kind] && initial[kind]?.mode === 'pvp'
+      && ['basic', 'advanced'].includes(current[kind].mode)
+    )) : [];
+    legacyPvpDrafts.forEach((kind) => { current[kind] = clone(initial[kind]); });
+    const body = element('div');
+    const state = element('p', { class: 'or-muted', role: 'status' });
+    const validation = element('p', { class: 'or-validation', role: 'status' });
+    const latestArea = element('div');
+    const form = element('form', { class: 'or-form' });
+    const save = button('save', () => {}, '', { type: 'submit', disabled: true });
+    let editor;
+    let valid = false;
+    let restored = false;
+    let hasEdits = !!saved;
+    const refresh = (persist = true) => {
+      try {
+        current = editor.read();
+        editor.validate?.(current);
+        valid = form.checkValidity();
+        validation.textContent = t(valid ? 'valid' : 'invalid');
+        validation.classList.remove('or-error');
+      } catch (error) {
+        valid = false;
+        let key = section === 'games' ? 'invalidGame' : 'invalid';
+        if (['invalid', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel']
+          .includes(error.message)) key = error.message;
+        validation.textContent = `${error.gameKind ? `${t(error.gameKind)}: ` : ''}${t(key)}`;
+        validation.classList.add('or-error');
+      }
+      const changed = canonical(current) !== canonical(initial) || (!valid && hasEdits);
+      this.markDirty(id, changed);
+      state.textContent = t(changed ? 'dirty' : 'unchanged');
+      save.disabled = !changed || !valid || this.busy;
+      if (persist) {
+        try {
+          this.client.draft(id, {
+            version, value: current, rawValues: formValues(body), layout: editor.draftLayout,
+          });
+        } catch (error) {
+          save.disabled = true;
+          this.error(error);
+        }
+      }
+    };
+    const rebuild = () => {
+      editor = build(clone(current), clone(initial));
+      body.replaceChildren(...editor.nodes);
+      if (!restored && saved?.rawValues) {
+        if (!editor.draftLayout || saved.layout === editor.draftLayout) {
+          restoreValues(body, saved.rawValues);
+        }
+        editor.update?.();
+        restored = true;
+      }
+      refresh(false);
+    };
+    rebuild();
+    const discard = button('discard', async () => {
+      if (!(await confirmAction('discard', p('dirty')))) return;
+      this.client.clearDraft(id);
+      version = baselineVersion;
+      current = clone(initial);
+      restored = true;
+      hasEdits = false;
+      rebuild();
+    }, 'or-secondary');
+    form.append(body, validation, state, element('div', { class: 'or-actions' }, [save, discard]), latestArea);
+    form.addEventListener('input', () => { restored = true; hasEdits = true; refresh(); });
+    form.addEventListener('change', () => { restored = true; hasEdits = true; refresh(); });
+    if (product) {
+      form.addEventListener('productorderchange', ({ detail }) => {
+        if (version !== detail.previousVersion) return;
+        const sort = form.querySelector('[name="sortOrder"]');
+        if (sort.value === String(initial.sortOrder)) sort.value = String(detail.sortOrder);
+        initial.sortOrder = detail.sortOrder;
+        const category = form.querySelector('[name="categoryId"]');
+        if (category.value === initial.categoryId) category.value = detail.categoryId;
+        initial.categoryId = detail.categoryId;
+        version = detail.version;
+        baselineVersion = detail.version;
+        refresh();
+      });
+    }
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      refresh();
+      if (!valid || !form.reportValidity() || this.busy || save.disabled) return;
+      save.disabled = true;
+      try {
+        const request = product ? { product: current, version } : { version, patch: current };
+        const result = await this.mutate(id, path, request, {
+          method,
+          keyed: product,
+          title: ['access', 'lifecycle', 'rolepolicy', 'activity'].includes(section) ? 'danger' : 'save',
+          preview: editor.preview ? editor.preview(current) : [
+            p(section === 'access' ? 'accessHelp' : 'danger'), details(current),
+          ],
+        });
+        if (result) {
+          this.client.clearDraft(id);
+          if (section === 'activity') await this.loadMember();
+          this.success('saved');
+          await this.render();
+        }
+      } catch (error) {
+        if (error.status === 409) {
+          const compare = button('reloadLatest', async () => {
+            compare.disabled = true;
+            try {
+              const latestPath = product
+                ? `/api/shop?manage=true&productId=${encodeURIComponent(record.value.id)}`
+                : '/api/settings';
+              const latestResponse = await this.client.request(latestPath);
+              const items = latestResponse.items || [];
+              const latest = product
+                ? items.find(({ id: productId }) => productId === record.value.id)
+                : latestResponse.sections?.[section];
+              if (!latest) throw new Error(t('error'));
+              const latestValue = product ? latest : latest.value;
+              latestArea.replaceChildren(
+                heading('latest', 3),
+                ...(['logs', 'activity'].includes(section)
+                  ? build(clone(latestValue), clone(latestValue)).preview(latestValue)
+                  : [details(latestValue)]),
+                p('rebaseHelp'),
+                element('div', { class: 'or-actions' }, [
+                  button('useLatest', async () => {
+                    if (!(await confirmAction('useLatest', p('dirty')))) return;
+                    this.client.forget(id);
+                    version = latest.version;
+                    baselineVersion = latest.version;
+                    initial = clone(latestValue);
+                    current = clone(latestValue);
+                    hasEdits = false;
+                    this.client.clearDraft(id);
+                    rebuild();
+                    latestArea.replaceChildren();
+                    this.renderPending();
+                  }, 'or-secondary'),
+                  button('rebase', async () => {
+                    if (!(await confirmAction('rebase', [p('rebaseHelp'), details(current)]))) return;
+                    this.client.forget(id);
+                    version = latest.version;
+                    baselineVersion = latest.version;
+                    initial = clone(latestValue);
+                    refresh();
+                    latestArea.replaceChildren();
+                    this.renderPending();
+                  }),
+                ]),
+              );
+            } catch (latestError) { this.error(latestError); } finally { compare.disabled = false; }
+          }, 'or-secondary');
+          latestArea.replaceChildren(p('stale'), compare);
+        }
+      } finally {
+        if (form.isConnected) refresh(false);
+      }
+    });
+    if (saved && canonical(saved.value) !== canonical(initial)) {
+      let message = legacySlotDraft ? 'slotDraftUpdated' : 'restoreDraft';
+      if (legacyPvpDrafts.length) message = 'pvpDraftUpdated';
+      this.success(message);
+      this.markDirty(id, true);
+    }
+    return card([form]);
+  }
+
+  simpleFields(section, value, roles) {
+    let fields = [];
+    let help = `${section}Help`;
+    if (section === 'attendance') fields = [numeric('rewardXp', value.rewardXp)];
+    if (section === 'lifecycle') fields = [toggle('resetOnLeave', value.resetOnLeave)];
+    if (section === 'gift') {
+      fields = [toggle('enabled', value.enabled), numeric('feePercent', value.feePercent, 0, 100, 0.01)];
+    }
+    if (section === 'shop') {
+      fields = [
+        toggle('enabled', value.enabled),
+        field('intro', value.intro, { type: 'textarea', maxlength: 4096, rows: 3 }),
+      ];
+    }
+    if (section === 'nickname') {
+      fields = [
+        toggle('enabled', value.enabled), field('template', value.template, { maxlength: 32, required: true }),
+        roleField('excludedRoleIds', value.excludedRoleIds, roles, { multiple: true }),
+      ];
+    }
+    if (section === 'raffle') {
+      help = 'raffleHelp';
+      fields = [
+        roleField('adminRoleIds', value.adminRoleIds, roles, { multiple: true }),
+        toggle('feeEnabled', value.feeEnabled),
+        numeric('feePercent', value.feePercent, 0, 100, 0.01),
+        numeric('maxAmountXp', value.maxAmountXp, 1, 1000000),
+        numeric('maxDurationMinutes', value.maxDurationMinutes, 1, 10080),
+      ];
+    }
+    const preview = element('div', { class: 'or-preview' });
+    const updatePreview = () => {
+      if (section === 'nickname') {
+        const name = `${fields[1].read().replaceAll('{레벨}', number(this.me.profile?.level))} ${this.me.user.displayName}`;
+        preview.replaceChildren(heading('nicknamePreview', 3), element('p', { text: name }));
+      }
+      if (section === 'gift') {
+        const fee = Math.floor(Math.round(fields[1].read() * 100) / 100);
+        preview.replaceChildren(pairs([['amount', `100 ${t('xpUnit')}`], ['fee', fee], ['recipientGets', 100 - fee]]));
+      }
+    };
+    fields.forEach(({ input }) => input.addEventListener('input', updatePreview));
+    updatePreview();
+    return {
+      nodes: [...(section === 'shop' ? [] : [p(help)]), ...fields.map((item) => item.node), preview],
+      read: () => ({
+        ...value,
+        ...Object.fromEntries(fields.map((item) => [item.input.name, item.read()])),
+      }),
+      validate: (next) => {
+        fields.forEach(({ input }) => {
+          if (!input.checkValidity()) throw new Error('invalid');
+        });
+        const templateLength = [...String(next.template).replaceAll('{레벨}', '99999999')].length;
+        if (section === 'nickname'
+          && (next.template.split('{레벨}').length !== 2 || templateLength > 24
+            || /[\r\n]/.test(next.template))) {
+          throw new Error('invalid');
+        }
+      },
+    };
+  }
+
+  static activityFields(value, baseline) {
+    if (!validActivitySettings(baseline)) throw new Error('invalidActivity');
+    const message = numeric('messageXp', value.messageXp, 0, 1000000);
+    const voice = numeric('voiceXp', value.voiceXp, 0, 1000000);
+    const cooldown = numeric('messageCooldownSeconds', value.messageCooldownMs / 1000, 0, 86400, 0.001);
+    const coefficients = [
+      numeric('quadratic', value.levelFormula.quadratic, 1, 1000000),
+      numeric('linear', value.levelFormula.linear, 0, 1000000),
+      numeric('constant', value.levelFormula.constant, -1000000, 0),
+      numeric('divisor', value.levelFormula.divisor, 1, 1000000),
+    ];
+    const fields = [message, voice, cooldown, ...coefficients];
+    const read = () => ({
+      messageXp: message.read(),
+      voiceXp: voice.read(),
+      messageCooldownMs: Math.round(cooldown.read() * 1000),
+      levelFormula: Object.fromEntries(coefficients.map((item) => [item.input.name, item.read()])),
+    });
+    const valid = (next) => validActivitySettings(next)
+      && fields.every(({ input }) => input.checkValidity())
+      && Math.abs(cooldown.read() * 1000 - next.messageCooldownMs) < 1e-7;
+    const preview = element('div', { class: 'or-preview', 'aria-live': 'polite' });
+    const formulaText = (formula) => t('levelFormulaText')
+      .replace('{a}', number(formula.quadratic)).replace('{b}', number(formula.linear))
+      .replace('{c}', number(formula.constant))
+      .replace('{d}', number(formula.divisor));
+    const rows = (next) => [0, 1, 2, 3, 5, 10, 20, 50, 100].map((level) => (
+      element('tr', {}, [
+        element('th', { scope: 'row', text: number(level) }),
+        element('td', { text: number(xpForLevel(level, baseline.levelFormula)) }),
+        element('td', { text: number(xpForLevel(level, next.levelFormula)) }),
+        element('td', {
+          text: number(level === 0 ? 0
+            : xpForLevel(level, next.levelFormula) - xpForLevel(level - 1, next.levelFormula)),
+        }),
+      ])
+    ));
+    const update = () => {
+      const next = read();
+      if (!valid(next)) {
+        preview.replaceChildren(p('invalidActivity', 'or-error'));
+        return;
+      }
+      preview.replaceChildren(
+        heading('levelFormulaPreview', 3),
+        pairs([
+          ['currentFormula', formulaText(baseline.levelFormula)],
+          ['editedFormula', formulaText(next.levelFormula)],
+        ]),
+        element('div', { class: 'or-table-scroll' }, [
+          element('table', {}, [
+            element('caption', { text: t('levelThresholdTable') }),
+            element('thead', {}, [element('tr', {}, [
+              'level', 'currentLevelXp', 'editedLevelXp', 'levelStepXp',
+            ].map((key) => element('th', { scope: 'col', text: t(key) })))]),
+            element('tbody', {}, rows(next)),
+          ]),
+        ]),
+      );
+    };
+    fields.forEach(({ input }) => input.addEventListener('input', update));
+    update();
+    return {
+      nodes: [
+        heading('activityRewards', 2), p('activityHelp'),
+        voice.node, message.node, cooldown.node,
+        heading('levelFormula', 3), p('levelFormulaHelp'),
+        ...coefficients.map((item) => item.node), preview,
+      ],
+      read,
+      update,
+      validate: (next) => { if (!valid(next)) throw new Error('invalidActivity'); },
+      preview: (next) => [
+        p('activityChangeWarning'),
+        pairs([
+          ['voiceXp', `${number(next.voiceXp)} ${t('xpUnit')}`],
+          ['messageXp', `${number(next.messageXp)} ${t('xpUnit')}`],
+          ['messageCooldownSeconds', number(next.messageCooldownMs / 1000)],
+          ['editedFormula', formulaText(next.levelFormula)],
+        ]),
+      ],
+    };
+  }
+
+  accessFields(value, roles) {
+    const catalog = this.me.permissionCatalog || [];
+    const ids = catalog.map((item) => (typeof item === 'string' ? item : item.id));
+    const list = element('div', { class: 'or-settings-list' });
+    const controls = [];
+    const editableRoles = [...roles];
+    Object.keys(value.adminRoles || {}).filter((id) => !roles.some((role) => role.id === id))
+      .forEach((id) => editableRoles.push({ id, name: `${t('missingRole')} · ${id}`, missing: true }));
+    ids.forEach((id) => {
+      if (OWNER_PERMISSIONS.includes(id)) {
+        list.append(element('div', { class: 'or-settings-row' }, [
+          element('span', { class: 'or-field-label', text: t(permissionLabel(id)) }),
+          badge('ownerOnly'),
+        ]));
+        return;
+      }
+      const selected = Object.entries(value.adminRoles || {})
+        .filter(([, permissions]) => permissions.includes(id)).map(([roleId]) => roleId);
+      const control = roleField(permissionLabel(id), selected, editableRoles, { multiple: true });
+      control.node.dataset.permission = id;
+      controls.push({ permission: id, control });
+      list.append(control.node);
+    });
+    const missing = editableRoles.filter((role) => role.missing);
+    const cleanup = missing.length ? element('div', { class: 'or-missing-roles' }, [
+      p('missingRoleHelp'),
+      ...missing.map((role) => element('div', { class: 'or-settings-row' }, [
+        element('span', { class: 'or-field-label', text: role.name }),
+        button('removeRole', async () => {
+          if (!(await confirmAction('removeRole', p('missingRoleHelp')))) return;
+          controls.forEach(({ control }) => {
+            [...control.input.options].filter((option) => option.value === role.id)
+              .forEach((option) => { option.selected = false; });
+            control.input.dispatchEvent(new Event('input'));
+          });
+          controls[0]?.control.input.dispatchEvent(new Event('input', { bubbles: true }));
+        }, 'or-secondary'),
+      ])),
+    ]) : null;
+    return {
+      draftLayout: 'permission-roles-v1',
+      nodes: [
+        p('accessHelp'), p('accessTrust'),
+        cleanup,
+        list,
+      ].filter(Boolean),
+      read: () => ({
+        ...value,
+        adminRoles: adminRolesFromPermissions(
+          value.adminRoles || {},
+          Object.fromEntries(controls.map(({ permission, control }) => (
+            [permission, control.read()]
+          ))),
+        ),
+      }),
+      validate: (next) => {
+        if (Object.entries(next.adminRoles).some(([id, permissions]) => (
+          !roles.some((role) => role.id === id) && permissions.length
+        ))) throw new Error('missingRoleHelp');
+      },
+    };
+  }
+
+  static gameItemFields(kind, initial) {
+    const list = element('div', { class: 'or-game-items' });
+    const rows = [];
+    const notify = () => list.dispatchEvent(new Event('input', { bubbles: true }));
+    const add = element('button', { type: 'button', class: 'or-button', text: t('addGameItem') });
+    const limits = () => {
+      add.disabled = rows.length >= 25;
+      rows.forEach((row) => { if (row.remove) row.remove.disabled = rows.length <= 2; });
+    };
+    const append = (item) => {
+      const probability = numeric('symbolProbability', item.weight / 100, 0, 100, 0.01);
+      const multiplier = numeric(kind === 'slots' ? 'tripleMultiplier' : 'multiplier', item.multiplierMilli / 1000, 0, 1000, 0.001);
+      const pair = kind === 'slots' ? numeric('pairMultiplier', item.pairMultiplierMilli / 1000, 0, 1000, 0.001) : null;
+      probability.input.required = true;
+      multiplier.input.required = true;
+      if (pair) pair.input.required = true;
+      const name = kind === 'wheel' ? field('gameItemName', item.name, { required: true, maxlength: 32 }) : null;
+      const emoji = kind === 'wheel' ? field('gameItemEmoji', item.emoji, { required: true, maxlength: 64 }) : null;
+      const controls = [name, emoji, probability, pair, multiplier].filter(Boolean);
+      const node = element('fieldset', { class: 'or-game-item' }, [
+        element('legend', { text: kind === 'slots' ? `${SLOT_SYMBOLS.find(({ id }) => id === item.id).emoji} ${t(item.id)}` : t('gameItem') }),
+        ...controls.map((control) => control.node),
+      ]);
+      const row = {
+        id: item.id,
+        node,
+        controls,
+        read: () => {
+          const weight = probability.read() * 100;
+          const payout = multiplier.read() * 1000;
+          const pairPayout = pair ? pair.read() * 1000 : null;
+          if (!probability.input.value || Math.abs(weight - Math.round(weight)) > 1e-8) throw new Error('gameProbabilities');
+          if (!multiplier.input.value || Math.abs(payout - Math.round(payout)) > 1e-8) throw new Error('gamePrecision');
+          if (pair && (!pair.input.value || Math.abs(pairPayout - Math.round(pairPayout)) > 1e-8)) throw new Error('gamePrecision');
+          return ({
+            id: item.id,
+            weight: Math.round(weight),
+            multiplierMilli: Math.round(payout),
+            ...(pair ? { pairMultiplierMilli: Math.round(pairPayout) } : {}),
+            ...(kind === 'wheel' ? { name: name.read(), emoji: emoji.read() } : {}),
+          });
+        },
+      };
+      if (kind === 'wheel') {
+        row.remove = element('button', {
+          type: 'button',
+          class: 'or-button or-secondary',
+          text: t('removeGameItem'),
+          onclick: () => {
+            rows.splice(rows.indexOf(row), 1);
+            node.remove();
+            limits();
+            notify();
+          },
+        });
+        node.append(row.remove);
+      }
+      rows.push(row);
+      list.append(node);
+      limits();
+    };
+    add.addEventListener('click', () => {
+      if (rows.length >= 25) return;
+      append({
+        id: `item_${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`, name: t('newGameItem'), emoji: '🎁', weight: 0, multiplierMilli: 0,
+      });
+      notify();
+    });
+    const node = element('div', {}, [p(kind === 'slots' ? 'slotProbabilityHelp' : 'wheelItemHelp'), list, ...(kind === 'wheel' ? [add] : [])]);
+    const set = (items) => {
+      rows.splice(0);
+      list.replaceChildren();
+      items.forEach(append);
+    };
+    set(initial);
+    return {
+      node,
+      set,
+      read: () => rows.map((row) => row.read()),
+      activate: (active) => {
+        node.hidden = !active;
+        rows.forEach((row) => row.controls.forEach((control) => {
+          control.input.disabled = !active;
+        }));
+        limits();
+        add.disabled ||= !active;
+      },
+    };
+  }
+
+  static pvpGameFields(kind, game, roles) {
+    if (!game || game.mode !== 'pvp'
+      || ['feePercent', 'waitSeconds', ...(kind === 'dice' ? ['drawFeePercent', 'decisionSeconds'] : [])]
+        .some((key) => !Object.hasOwn(game, key))) {
+      return {
+        kind,
+        node: card([heading(kind), p('pvpUpdateRequired', 'or-error')]),
+        read: () => { throw new Error('pvpUpdateRequired'); },
+        update: () => {},
+      };
+    }
+    const enabled = toggle('enabled', game.enabled);
+    const fee = field('feePercent', game.feePercent, {
+      type: 'number', min: 0, max: 100, step: 0.01, required: true, label: t('pvpWinFeePercent'),
+    });
+    const wait = numeric('waitSeconds', game.waitSeconds, 10, 3600);
+    const minimum = numeric('minBetXp', game.minBetXp, 1, 1000000);
+    const maximum = numeric('maxBetXp', game.maxBetXp, 1, 1000000);
+    const allowedRoles = roleField('allowedRoleIds', game.allowedRoleIds, roles, { multiple: true, all: true });
+    const channels = field('allowedChannelIds', game.allowedChannelIds.join(', '));
+    const drawFee = kind === 'dice' ? numeric('drawFeePercent', game.drawFeePercent, 0, 100, 0.01) : null;
+    const decision = kind === 'dice' ? numeric('decisionSeconds', game.decisionSeconds, 10, 3600) : null;
+    const sample = numeric('betPreview', game.minBetXp, 1, 1000000);
+    const preview = element('div', { class: 'or-game-preview', 'aria-live': 'polite' });
+    const read = () => ({
+      ...game,
+      enabled: enabled.read(),
+      feePercent: fee.read(),
+      waitSeconds: wait.read(),
+      minBetXp: minimum.read(),
+      maxBetXp: maximum.read(),
+      allowedRoleIds: allowedRoles.read(),
+      allowedChannelIds: channels.read().split(',').map((id) => id.trim()).filter(Boolean),
+      ...(kind === 'dice' ? { drawFeePercent: drawFee.read(), decisionSeconds: decision.read() } : {}),
+    });
+    const update = () => {
+      try {
+        const next = read();
+        validateGame(next, kind);
+        const calculated = gamePreview(next, sample.read(), kind);
+        preview.replaceChildren(pairs([
+          ['pvpWinProfit', `${number(calculated.winProfitXp)} ${t('xpUnit')}`],
+          ['pvpLoss', `${number(calculated.lossXp)} ${t('xpUnit')}`],
+          ...(kind === 'dice' ? [
+            ['pvpDrawReturn', `${number(calculated.drawReturnXp)} ${t('xpUnit')}`],
+            ['drawFeePercent', `${number(next.drawFeePercent)}%`],
+          ] : []),
+        ]));
+      } catch (error) {
+        if (error.message !== 'invalidGame') throw error;
+        preview.replaceChildren(p('invalidPvpGame', 'or-error'));
+      }
+    };
+    const controls = [enabled, fee, minimum, maximum, wait, allowedRoles, channels,
+      ...(kind === 'dice' ? [drawFee, decision] : []), sample];
+    const group = element('fieldset', { class: 'or-game-fields' }, [
+      element('legend', { text: `${t(kind)} · ${t('gameRecordsPvp')}` }),
+      p(kind === 'dice' ? 'pvpDiceRules' : 'pvpParityRules'), p('pvpFeeHelp'),
+      ...(kind === 'dice' ? [p('pvpDoubleHelp')] : []),
+      ...controls.map((item) => item.node), preview,
+    ]);
+    group.addEventListener('input', update);
+    group.addEventListener('change', update);
+    update();
+    return {
+      kind, node: group, read, update,
+    };
+  }
+
+  static gameFields(value, roles) {
+    const editors = ['slots', 'wheel', 'oddEven', 'dice'].map((kind) => {
+      if (['oddEven', 'dice'].includes(kind)) return Dashboard.pvpGameFields(kind, value[kind], roles);
+      const game = { ...value[kind] };
+      delete game.cooldownSeconds;
+      const enabled = toggle('enabled', game.enabled);
+      const mode = field('mode', game.mode, {
+        type: 'select',
+        items: [
+          ...(kind === 'slots' ? [{ id: 'reels', label: t('slotReelMode') }]
+            : [{ id: 'basic', label: t('basic') }, { id: 'advanced', label: t('advanced') }]),
+          ...(kind === 'wheel' ? [{ id: 'items', label: t('wheelItemMode') }] : []),
+        ],
+      });
+      if (kind === 'slots') {
+        mode.node.hidden = true;
+        mode.input.disabled = true;
+      }
+      const target = numeric('targetRtp', game.targetRtp, 0, 100, 0.001);
+      const minimum = numeric('minBetXp', game.minBetXp, 1, 1000000);
+      const maximum = numeric('maxBetXp', game.maxBetXp, 1, 1000000);
+      const cap = numeric('maxPayoutXp', game.maxPayoutXp, 1, 1000000000);
+      const allowedRoles = roleField('allowedRoleIds', game.allowedRoleIds, roles, {
+        multiple: true, all: true,
+      });
+      const channels = field('allowedChannelIds', (game.allowedChannelIds || []).join(', '));
+      const outcomes = field('outcomes', JSON.stringify(game.outcomes, null, 2), { type: 'textarea', rows: 10 });
+      const wheelItems = (table) => {
+        const total = table.reduce((sum, item) => sum + item.weight, 0);
+        const scaled = table.map((item) => ({ ...item, exact: (item.weight / total) * 10000 }));
+        const remaining = 10000 - scaled.reduce((sum, item) => sum + Math.floor(item.exact), 0);
+        const largest = [...scaled].sort((a, b) => (b.exact % 1) - (a.exact % 1));
+        return scaled.map((item) => ({
+          id: item.id,
+          weight: Math.floor(item.exact) + Number(largest.indexOf(item) < remaining),
+          multiplierMilli: item.multiplierMilli,
+          name: item.name ?? outcomeLabel(item.id),
+          emoji: item.emoji ?? ({
+            blank: '💀', one: '⭐', two: '🔥', eight: '💎',
+          }[item.id] || '🎁'),
+        }));
+      };
+      const slotItems = game.outcomes;
+      const items = ['slots', 'wheel'].includes(kind)
+        ? Dashboard.gameItemFields(kind, kind === 'slots' ? slotItems : wheelItems(game.outcomes))
+        : null;
+      const sample = numeric('betPreview', game.minBetXp, 1);
+      const choice = field('choice', game.outcomes[0]?.id, {
+        type: 'select', items: game.outcomes.map(({ id }) => ({ id, label: outcomeLabel(id) })),
+      });
+      const preview = element('div', { class: 'or-game-preview', 'aria-live': 'polite' });
+      let acceptedMode = game.mode;
+      let editorGuide;
+      const read = () => {
+        let table;
+        if (mode.read() === 'basic') table = basicOutcomes(game, target.read(), kind);
+        else if (['reels', 'items'].includes(mode.read())) table = items.read();
+        else table = JSON.parse(outcomes.read());
+        return {
+          ...game,
+          enabled: enabled.read(),
+          mode: mode.read(),
+          targetRtp: mode.read() === 'basic' ? target.read() : game.targetRtp,
+          minBetXp: minimum.read(),
+          maxBetXp: maximum.read(),
+          maxPayoutXp: cap.read(),
+          allowedRoleIds: allowedRoles.read(),
+          allowedChannelIds: channels.read().split(',').map((id) => id.trim()).filter(Boolean),
+          outcomes: table,
+        };
+      };
+      const update = () => {
+        outcomes.node.hidden = mode.read() !== 'advanced';
+        items?.activate(['reels', 'items'].includes(mode.read()));
+        target.input.disabled = mode.read() !== 'basic';
+        target.node.querySelector('label').textContent = t(mode.read() === 'basic' ? 'targetRtp' : 'theoreticalRtp');
+        choice.node.hidden = !['oddEven', 'dice'].includes(kind);
+        if (editorGuide) editorGuide.hidden = ['reels', 'items'].includes(mode.read());
+        try {
+          const next = read();
+          const calculated = gamePreview(next, sample.read(), kind, choice.read());
+          if (mode.read() !== 'basic') target.input.value = calculated.theoretical;
+          preview.replaceChildren(
+            ...(editorGuide ? [editorGuide] : []),
+            pairs([
+              ['actualRtp', `${number(calculated.actual)}%`], ['maxLoss', number(calculated.maxLoss)],
+              ['maxWin', number(calculated.maxWin)],
+            ]),
+            element('div', { class: 'or-table-scroll' }, [
+              element('table', {}, [
+                element('caption', { text: t(kind) }),
+                element('thead', {}, [element('tr', {}, ['result', ...(mode.read() === 'reels' ? ['symbolProbability', 'matchProbability'] : ['probability']), 'multiplier', 'payout'].map((key) => element('th', { scope: 'col', text: t(key) })))]),
+                element('tbody', {}, calculated.rows.map((row) => element('tr', {}, [
+                  element('th', { scope: 'row', text: row.name ? `${row.emoji} ${row.name}` : `${SLOT_SYMBOLS.find(({ id }) => id === row.id)?.emoji || ''} ${outcomeLabel(row.id)}${row.matchCount ? ` · ${t(row.matchCount === 2 ? 'pairMatch' : 'tripleMatch')}` : ''}` }),
+                  ...(mode.read() === 'reels' ? [element('td', { text: `${number(row.appearanceProbability * 100)}%` })] : []),
+                  element('td', { text: `${number(row.probability * 100, { maximumFractionDigits: 10 })}%` }),
+                  element('td', { text: number(row.multiplierMilli / 1000) }),
+                  element('td', { text: `${number(row.payout)} ${t('xpUnit')}` }),
+                ]))),
+              ]),
+            ]),
+          );
+          validateGame(next, kind);
+        } catch (error) {
+          preview.replaceChildren(...(editorGuide ? [editorGuide] : []), element('p', {
+            class: 'or-error',
+            text: t(['gamePrecision', 'gameProbabilities'].includes(error.message) ? error.message : 'invalidGame'),
+          }));
+        }
+      };
+      const changeMode = async (requestedMode) => {
+        mode.input.value = acceptedMode;
+        if (!(await confirmAction('mode', p('modeConfirm')))) return false;
+        if (['advanced', 'items', 'reels'].includes(requestedMode)) {
+          try {
+            if (requestedMode === 'reels') items.set(SLOT_SYMBOLS);
+            else {
+              const table = acceptedMode === 'basic' ? basicOutcomes(game, target.read(), kind) : read().outcomes;
+              if (requestedMode === 'items') items.set(wheelItems(table));
+              else {
+                const legacy = table.map(({ id, weight, multiplierMilli }) => ({
+                  id, weight, multiplierMilli,
+                }));
+                outcomes.input.value = JSON.stringify(legacy, null, 2);
+              }
+            }
+          } catch (error) {
+            preview.replaceChildren(element('p', { class: 'or-error', text: t(error.message === 'gamePrecision' ? 'gamePrecision' : 'invalidGame') }));
+            return false;
+          }
+        }
+        acceptedMode = requestedMode;
+        mode.input.value = requestedMode;
+        update();
+        mode.input.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      };
+      mode.input.addEventListener('change', () => changeMode(mode.read()));
+      if (items && kind === 'wheel') {
+        const edit = button(kind === 'slots' ? 'editSlotProbabilities' : 'editWheelItems', async () => {
+          if (!(await changeMode(kind === 'slots' ? 'reels' : 'items'))) return;
+          items.node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          items.node.querySelector('input:not(:disabled)')?.focus({ preventScroll: true });
+        });
+        editorGuide = element('div', { class: 'or-game-editor-entry' }, [p('gamePreviewReadOnly'), edit]);
+      }
+      const controls = [
+        enabled, mode, target, ...(items ? [items] : []), minimum, maximum, cap,
+        allowedRoles, channels, outcomes, sample, choice,
+      ];
+      const group = element('fieldset', { class: 'or-game-fields' }, [
+        element('legend', { text: t(kind) }), ...controls.map((item) => item.node),
+        ...(kind === 'slots' ? [button('slotDefaults', () => {
+          items.set(SLOT_SYMBOLS);
+          update();
+          group.dispatchEvent(new Event('input', { bubbles: true }));
+        }, 'or-secondary')] : []),
+        preview,
+      ]);
+      group.addEventListener('input', update);
+      group.addEventListener('change', update);
+      update();
+      return {
+        kind, node: group, read, update,
+      };
+    });
+    const picker = field('gameKind', editors[0].kind, {
+      type: 'select', items: editors.map(({ kind }) => ({ id: kind, label: t(kind) })),
+    });
+    picker.input.removeAttribute('name');
+    picker.node.classList.add('or-settings-row');
+    const show = (kind) => {
+      picker.input.value = kind;
+      editors.forEach((editor) => { editor.node.hidden = editor.kind !== kind; });
+    };
+    picker.input.addEventListener('input', (event) => event.stopPropagation());
+    picker.input.addEventListener('change', (event) => {
+      event.stopPropagation();
+      show(picker.read());
+    });
+    show(picker.read());
+    return {
+      draftLayout: 'game-pvp-v1',
+      nodes: [p('gameHelp'), p('gameExecutionHelp'), p('gameSelectionHelp'), picker.node, ...editors.map(({ node }) => node)],
+      update: () => editors.forEach((editor) => editor.update()),
+      read: () => Object.fromEntries(editors.map(({ kind, read }) => {
+        try {
+          return [kind, read()];
+        } catch (error) {
+          error.gameKind = kind;
+          throw error;
+        }
+      })),
+      validate: (next) => Object.entries(next).forEach(([kind, game]) => {
+        try {
+          validateGame(game, kind);
+          const controls = editors.find((editor) => editor.kind === kind).node
+            .querySelectorAll('input[name], textarea[name], select[name]');
+          if (![...controls].every((input) => input.checkValidity())) throw new Error('invalidGame');
+          if (game.allowedChannelIds.length > 100 || game.allowedRoleIds.length > 100
+            || game.allowedChannelIds.some((id) => !/^\d{15,20}$/.test(id))
+            || new Set(game.allowedChannelIds).size !== game.allowedChannelIds.length) {
+            throw new Error('invalid');
+          }
+        } catch (error) {
+          if (['oddEven', 'dice'].includes(kind) && error.message === 'invalidGame') {
+            error.message = 'invalidPvpGame';
+          }
+          error.gameKind = kind;
+          throw error;
+        }
+      }),
+    };
+  }
+
+  nicknameSyncPanel() {
+    const status = element('p', { role: 'status' });
+    const sync = button('sync', async () => {
+      sync.disabled = true;
+      status.textContent = '';
+      try {
+        const result = await this.mutate('jobs:sync:first', '/api/jobs/sync', {}, {
+          title: 'sync', preview: p('syncHelp'), keyed: false,
+        });
+        if (result) status.textContent = t('syncRequested');
+      } catch { /* mutate displays the error and retains the request for retry. */ } finally {
+        sync.disabled = false;
+      }
+    });
+    return card([
+      heading('nicknameSync'), p('syncHelp'),
+      element('div', { class: 'or-actions' }, [
+        sync, element('a', { href: '#/admin/nickname/logs', text: t('viewLogs') }),
+      ]),
+      status,
+    ]);
+  }
+
+  async nicknameLogs() {
+    const data = await this.client.request('/api/jobs');
+    const json = (value) => element('pre', { class: 'or-json', text: JSON.stringify(value, null, 2) });
+    const pages = element('div', {}, [json(data)]);
+    const panel = card([
+      element('a', { href: '#/admin/nickname', text: t('backToNickname') }),
+      pages,
+    ]);
+    this.appendMore(panel, data, '/api/jobs', (items, next) => {
+      pages.append(json(next));
+    });
+    return panel;
+  }
+
+  async products() {
+    this.roles = null;
+    const [data, roles, settings] = await Promise.all([
+      this.client.request('/api/shop?manage=true'), this.getRoles(), this.client.request('/api/settings'),
+    ]);
+    const seen = new Set();
+    while (data.nextCursor) {
+      if (seen.has(data.nextCursor)) throw new Error(t('error'));
+      seen.add(data.nextCursor);
+      // Reordering needs a complete snapshot, including products on later pages.
+      // eslint-disable-next-line no-await-in-loop
+      const page = await this.client.request(`/api/shop?manage=true&after=${encodeURIComponent(data.nextCursor)}`);
+      data.items.push(...page.items);
+      data.nextCursor = page.nextCursor;
+    }
+    let products = data.items || [];
+    const categories = shopCategories(data);
+    const view = element('div', { class: 'or-product-management' });
+    const editorArea = element('div', { class: 'or-product-editor' });
+    let activeEditor;
+    const open = async (product, restoring = false) => {
+      if (!restoring && this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) return;
+      const value = product || {
+        title: '',
+        description: '',
+        roleId: '',
+        priceXp: 1,
+        enabled: false,
+        categoryId: categories[0].id,
+        sortOrder: nextProductSortOrder(products, categories[0].id),
+      };
+      const id = `product:${product?.id || 'new'}`;
+      this.client.draft('products:editor', { id: product?.id || 'new' });
+      const editor = this.settingEditor('products', { version: product?.version ?? 0, value }, (draft) => (
+        Dashboard.productFields(draft, product, roles, categories, () => products)
+      ), {
+        id,
+        path: product ? `/api/products/${encodeURIComponent(product.id)}` : '/api/products',
+        method: product ? 'PUT' : 'POST',
+        product: true,
+      });
+      editorArea.replaceChildren(heading(product ? 'editProduct' : 'addProduct'), editor);
+      activeEditor = product ? { id: product.id, form: editor.querySelector('form') } : null;
+      editorArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    const list = element('div', { class: 'or-category-groups' });
+    const cards = new Map();
+    const requestId = 'products:reorder';
+    let dragging;
+    let saving = false;
+    const available = () => !saving && !this.busy && !this.client.state.requests[requestId];
+    const updateControls = () => {
+      list.setAttribute('aria-busy', String(saving));
+      cards.forEach((node) => {
+        node.setAttribute('draggable', String(available()));
+      });
+    };
+    const clearDrag = () => {
+      dragging = null;
+      cards.forEach((node) => node.classList.remove('or-drop-target', 'or-dragging'));
+      list.querySelectorAll('.or-category-group').forEach((node) => node.classList.remove('or-drop-target'));
+    };
+    let reorder;
+    const paintOrder = () => {
+      list.replaceChildren(...categories.map((category) => {
+        const items = products.filter((product) => product.categoryId === category.id);
+        const grid = element(
+          'div',
+          { class: 'or-grid or-product-grid' },
+          items.length ? items.map(({ id }) => cards.get(id)) : [p('empty')],
+        );
+        const group = element('section', {
+          class: 'or-category-group', 'data-category-id': category.id,
+        }, [element('h2', { text: category.name }), grid]);
+        group.addEventListener('dragover', (event) => {
+          if (!dragging || !available()) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'move';
+          group.classList.add('or-drop-target');
+        });
+        group.addEventListener('dragleave', (event) => {
+          if (!group.contains(event.relatedTarget)) group.classList.remove('or-drop-target');
+        });
+        group.addEventListener('drop', (event) => {
+          event.preventDefault();
+          group.classList.remove('or-drop-target');
+          if (!dragging) return undefined;
+          const from = products.findIndex(({ id }) => id === dragging);
+          const last = products.findLastIndex((product) => product.categoryId === category.id);
+          const to = last < 0 ? products.length - 1 : last + Number(from > last);
+          const result = reorder(from, to, category.id);
+          clearDrag();
+          return result;
+        });
+        return group;
+      }));
+    };
+    reorder = async (from, to, categoryId) => {
+      if (!available() || from < 0 || to < 0 || to >= products.length
+        || (from === to && products[from].categoryId === categoryId)) return;
+      const previous = products;
+      const next = [...products];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, { ...moved, categoryId });
+      const items = next.map(({ id, version, categoryId: category }) => (
+        { id, version, categoryId: category }
+      ));
+      products = next;
+      paintOrder();
+      saving = true;
+      clearDrag();
+      updateControls();
+      try {
+        const result = await this.mutate(requestId, '/api/products/reorder', { items }, {
+          confirm: false, title: 'sortOrder',
+        });
+        if (!result) {
+          products = previous;
+          paintOrder();
+          return;
+        }
+        result.items.forEach((item) => {
+          const product = products.find(({ id }) => id === item.id);
+          const previousVersion = product.version;
+          Object.assign(product, item);
+          product.categoryName = categories.find(({ id }) => id === product.categoryId).name;
+          if (activeEditor?.id === item.id) {
+            activeEditor.form.dispatchEvent(new CustomEvent('productorderchange', {
+              detail: { ...item, previousVersion },
+            }));
+          }
+        });
+      } catch (error) {
+        products = previous;
+        paintOrder();
+        this.error(error, '/api/products/reorder');
+        if (error.status === 409) {
+          this.client.forget(requestId);
+          this.renderPending();
+          if (!this.dirty && this.currentRoute === 'admin/products') await this.render();
+        }
+        // Uncertain requests remain available for an idempotent retry.
+      } finally {
+        saving = false;
+        updateControls();
+      }
+    };
+    products.forEach((product) => {
+      const node = card([
+        element('h3', { text: product.title }),
+        element('p', { class: 'or-description', text: product.description }),
+        pairs([
+          ['price', `${number(product.priceXp)} ${t('xpUnit')}`],
+          ['role', product.roleName || roles.find(({ id }) => id === product.roleId)?.name || t('roleUnavailable')],
+        ]), product.roleLocked ? badge('roleLocked') : null,
+        button('edit', () => open(products.find(({ id }) => id === product.id)), 'or-secondary'),
+      ], 'or-product');
+      node.setAttribute('data-product-id', product.id);
+      node.addEventListener('dragstart', (event) => {
+        if (!available()) { event.preventDefault(); return; }
+        dragging = product.id;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', product.id);
+        node.classList.add('or-dragging');
+      });
+      node.addEventListener('dragover', (event) => {
+        if (!dragging || dragging === product.id || !available()) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        node.classList.add('or-drop-target');
+      });
+      node.addEventListener('dragleave', (event) => {
+        if (!node.contains(event.relatedTarget)) node.classList.remove('or-drop-target');
+      });
+      node.addEventListener('drop', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const target = products.find((item) => item.id === product.id);
+        const result = dragging
+          ? reorder(
+            products.findIndex(({ id }) => id === dragging),
+            products.indexOf(target),
+            target.categoryId,
+          )
+          : undefined;
+        clearDrag();
+        return result;
+      });
+      node.addEventListener('dragend', clearDrag);
+      cards.set(product.id, node);
+    });
+    paintOrder();
+    updateControls();
+    if (settings.sections?.shop) {
+      view.append(this.settingEditor('shop', settings.sections.shop, (value) => {
+        const simple = this.simpleFields('shop', value, roles);
+        const category = Dashboard.categoryFields(value.categories);
+        return {
+          nodes: [...simple.nodes, ...category.nodes],
+          read: () => ({ ...simple.read(), categories: category.read() }),
+          validate: (next) => { simple.validate(next); category.validate(next.categories); },
+        };
+      }));
+    }
+    view.append(
+      element('div', { class: 'or-actions or-product-toolbar' }, [
+        button('addProduct', () => open()), p('productReorderHelp', 'or-muted'),
+      ]),
+      list,
+      editorArea,
+    );
+    const savedEditor = this.client.draft('products:editor');
+    if (savedEditor) {
+      const saved = this.client.draft(`product:${savedEditor.id}`);
+      if (saved) {
+        const product = (data.items || []).find(({ id }) => id === savedEditor.id);
+        await open(savedEditor.id === 'new' ? null : product || saved.value, true);
+      }
+    }
+    return view;
+  }
+
+  static categoryFields(categories) {
+    const list = element('div', { class: 'or-category-editor' });
+    const controls = [];
+    const append = (category) => {
+      const name = field('categoryName', category.name, { required: true, maxlength: 100 });
+      controls.push({ id: category.id, name });
+      list.append(name.node);
+      return name.input;
+    };
+    categories.forEach(append);
+    const add = button('addCategory', () => {
+      const input = append({ id: crypto.randomUUID(), name: '' });
+      add.disabled = controls.length >= 100;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+    }, 'or-secondary', { disabled: categories.length >= 100 });
+    return {
+      nodes: [heading('categories'), p('categoryHelp', 'or-muted'), list, add],
+      read: () => controls.map(({ id, name }) => ({ id, name: name.read().trim() })),
+      validate: (next) => {
+        if (next.length < 1 || next.length > 100
+          || next.some(({ name }) => !name || name.length > 100)
+          || new Set(next.map(({ name }) => name)).size !== next.length) {
+          throw new Error('categoryInvalid');
+        }
+      },
+    };
+  }
+
+  static productFields(value, original, roles, categories, getProducts = () => []) {
+    const availableRoles = roles.filter((role) => (
+      !role.productRegistered || role.id === original?.roleId
+    ));
+    const title = field('title', value.title, { required: true, maxlength: 100 });
+    const description = field('description', value.description, { type: 'textarea', maxlength: 4096, rows: 6 });
+    const category = field('categoryId', value.categoryId ?? categories[0].id, {
+      type: 'select',
+      required: true,
+      items: [{ id: '', label: t('chooseCategory') }, ...categories.map(({ id, name }) => ({ id, label: name }))],
+    });
+    const role = roleField('role', value.roleId, availableRoles, {
+      locked: original?.roleLocked, restricted: true, searchable: true,
+    });
+    const price = numeric('price', value.priceXp, 1, 1000000000);
+    const sort = numeric('sortOrder', value.sortOrder, -1000000, 1000000);
+    const enabled = toggle('enabled', value.enabled);
+    const fields = [title, description, role, price, sort, category, enabled];
+    const preview = element('div', { class: 'or-preview-grid' });
+    const read = () => ({
+      title: title.read().trim(),
+      description: description.read(),
+      roleId: role.read(),
+      priceXp: price.read(),
+      sortOrder: sort.read(),
+      categoryId: category.read(),
+      enabled: enabled.read(),
+    });
+    const update = () => {
+      const product = read();
+      const roleName = roles.find(({ id }) => id === product.roleId)?.name
+        || (product.roleId ? t('roleUnavailable') : '—');
+      preview.replaceChildren(
+        card([
+          heading('discordPreview', 3), heading('selectPreview', 4),
+          element('div', { class: 'or-select-preview' }, [
+            element('strong', { text: product.title || t('title') }),
+            element('p', { text: shortDescription(product.description) }),
+          ]),
+          heading('embedPreview', 4),
+          element('div', { class: 'or-embed-preview' }, [
+            element('strong', { text: product.title || t('title') }),
+            element('p', { class: 'or-description', text: product.description }),
+            pairs([['price', `${number(product.priceXp)} ${t('xpUnit')}`], ['role', roleName]]),
+          ]),
+        ]),
+        card([
+          heading('webPreview', 3), element('h4', { text: product.title || t('title') }),
+          element('p', { class: 'or-description', text: product.description }),
+          element('strong', { class: 'or-price', text: `${number(product.priceXp)} ${t('xpUnit')}` }),
+          element('span', { text: roleName }),
+        ], 'or-product or-web-product-preview'),
+      );
+    };
+    fields.forEach(({ input }) => input.addEventListener('input', update));
+    category.input.addEventListener('change', () => {
+      if (!original) {
+        sort.input.value = String(nextProductSortOrder(getProducts(), category.read()));
+      }
+      update();
+    });
+    update();
+    return {
+      draftLayout: 'product-categories-v1',
+      nodes: [
+        p('unsafeRole'), p('productRoleHelp'), ...fields.map((item) => item.node),
+        original?.roleLocked ? p('roleLocked') : null, preview,
+      ].filter(Boolean),
+      read,
+      validate: (product) => {
+        if (!validateProduct(product, original, availableRoles, categories)) throw new Error('invalidProduct');
+      },
+    };
+  }
+}
+
+function permissionLabel(id) {
+  const labels = {
+    'activity.manage': 'activity',
+    'attendance.manage': 'attendance',
+    'lifecycle.manage': 'lifecycle',
+    'access.manage': 'access',
+    'rolepolicy.manage': 'rolePolicy',
+    'gift.manage': 'gift',
+    'nickname.manage': 'nickname',
+    'games.manage': 'games',
+    'raffle.manage': 'raffle',
+    'raffle.execute': 'executeRaffle',
+    'xp.adjust': 'xp',
+    'shop.manage': 'products',
+    'orders.manage': 'orders',
+    'admin.view': 'summary',
+    'audit.view': 'audit',
+    'logs.manage': 'logs',
+  };
+  return labels[id] || id;
+}
+
+function outcomeLabel(id) {
+  const labels = {
+    lose: 'lose', pair: 'pair', triple: 'triple', blank: 'blank', one: 'one', two: 'two', eight: 'eight',
+  };
+  return t(labels[id] || id);
+}
+
+function translatedStatus(status) {
+  const map = {
+    pending: 'pending',
+    queued: 'queued',
+    complete: 'completed',
+    completed: 'completed',
+    failed: 'failed',
+    retrying: 'retrying',
+    refunded: 'refunded',
+    refund_forfeited: 'refundForfeited',
+    review: 'needsReview',
+    needs_review: 'needsReview',
+    processing: 'pending',
+  };
+  return status ? t(Object.hasOwn(map, status) ? map[status] : 'unknown') : undefined;
+}
+
+export async function mountDashboard(widget, { client } = {}) {
+  document.title = t('brand');
+  let root = widget.querySelector('.off-record-root');
+  if (!root) {
+    root = element('div', { class: 'off-record-root' });
+    widget.replaceChildren(root);
+  }
+  let connection = client;
+  try { connection ||= new OffRecordClient({ origin: API_ORIGIN }); } catch {
+    root.replaceChildren(card([heading('setupTitle', 1), p('configInvalid')], 'or-state'));
+    return null;
+  }
+  const app = new Dashboard(root, connection);
+  await app.initialize();
+  return app;
+}
