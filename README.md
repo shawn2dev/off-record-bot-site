@@ -13,6 +13,9 @@ downloaded or restored. This route cannot be delegated through administrator rol
 Deploy the matching hosting-enabled bot and API Worker before this frontend.
 
 The dashboard mounts at `/`, including the published AEM `index` page.
+Opening the root without a hash shows **내 기록** after login. The brand and
+error-page home links also open `#/me`. Explicit routes survive login as before;
+the shop menu and the bot's web-shop button still open `#/shop`.
 The official public Worker entry point is
 `https://dashboard.off-record-bot.workers.dev/`.
 The bot's dashboard and web-shop buttons point here. The original Worker and

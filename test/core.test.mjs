@@ -237,7 +237,10 @@ test('routes and permissions are deny-by-default, with non-delegable owner acces
   assert.equal(can(null), false);
   assert.equal(can({ owner: true }, 'access.manage'), true);
   assert.equal(routeFor('#/admin/attendance')[1], 'attendance');
-  assert.equal(routeFor('')[0], 'shop');
+  for (const hash of ['', '#', '#/', '#/me', '#/me/']) {
+    assert.deepEqual(routeFor(hash), ['me', 'me']);
+  }
+  assert.deepEqual(routeFor('#/shop'), ['shop', 'shop']);
   assert.equal(routeFor('#/unknown'), undefined);
   assert.equal(routeFor('#/admin/attendance?fake=1'), undefined);
 });

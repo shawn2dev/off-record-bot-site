@@ -16,6 +16,7 @@ class TestNode {
   setAttribute(key, value) { this[key] = String(value); }
   set textContent(value) { this.text = String(value); }
   get textContent() { return this.text ?? this.children.map((child) => child.textContent).join(''); }
+  get childNodes() { return this.children; }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
@@ -27,6 +28,7 @@ async function withDom(callback) {
   const savedNode = globalThis.Node;
   globalThis.Node = TestNode;
   globalThis.document = {
+    documentElement: {},
     createElement: (tag) => new TestNode(tag),
     createTextNode: (value) => Object.assign(new TestNode(), { textContent: String(value) }),
   };
@@ -60,6 +62,40 @@ const makeApp = () => {
     error: (...args) => errors.push(args),
   };
 };
+
+test('brand and error-page home links open personal history while explicit shop routes still render the shop', async () => {
+  const previousWindow = globalThis.window;
+  try {
+    await withDom(async () => {
+      globalThis.window = { location: { hash: '' } };
+      const app = new Dashboard(new TestNode('div'), {});
+      app.navigation = () => {};
+      app.shell();
+      const brand = descendants(app.root).find((node) => node.className === 'or-brand');
+      assert.equal(brand.href, '#/me');
+      app.me = { permissions: [] };
+      const rendered = [];
+      app.profile = async () => { rendered.push('me'); return new TestNode('section'); };
+      app.shop = async () => { rendered.push('shop'); return new TestNode('section'); };
+      for (const [hash, expected] of [['', 'me'], ['#/', 'me'], ['#/shop', 'shop'], ['#/me', 'me']]) {
+        globalThis.window.location.hash = hash;
+        await app.render();
+        assert.equal(app.currentRoute, expected);
+        assert.equal(rendered.at(-1), expected);
+        assert.equal(globalThis.document.title, `${t(expected)} · ${t('brand')}`);
+      }
+      for (const hash of ['#/unknown', '#/admin']) {
+        globalThis.window.location.hash = hash;
+        await app.render();
+        assert.equal(find(app.content, 'A').href, '#/me');
+      }
+      assert.deepEqual(rendered, ['me', 'me', 'shop', 'me']);
+    });
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
 
 test('member navigation shows personal history, rankings and shop in order for all account types', async () => {
   await withDom(async () => {

@@ -62,7 +62,7 @@ export function adminRolesFromPermissions(original, assignments) {
 }
 
 export function routeFor(hash) {
-  const path = hash.replace(/^#\/?/, '').replace(/\/$/, '') || 'shop';
+  const path = hash.replace(/^#\/?/, '').replace(/\/$/, '') || 'me';
   return ROUTES.find(([id]) => id === path);
 }
 

@@ -7,6 +7,7 @@ import {
   OffRecordClient, makeProof, captureAuthCallback,
 } from '../scripts/off-record-auth.js';
 import { Dashboard } from '../scripts/off-record-dashboard.js';
+import { routeFor } from '../scripts/off-record-core.js';
 import { t } from '../scripts/off-record-locale.js';
 
 function harness(overrides = {}) {
@@ -245,6 +246,22 @@ test('explicit login returns to the root while preserving the hash route locally
   assert.equal(url.searchParams.get('return_to'), 'https://site.example.test/');
   assert.equal(url.searchParams.has('restore'), false);
   assert.equal(client.state.returnHash, '#/admin/attendance');
+});
+
+test('login without a route lands on personal history and explicit shop links keep their destination', async () => {
+  for (const [hash, expected] of [['', 'me'], ['#/shop', 'shop']]) {
+    const { client } = harness({
+      location: { href: `https://site.example.test/${hash}`, hash },
+      fetcher: async () => Response.json({ accessToken: 'test-token', expiresIn: 300 }),
+    });
+    await client.startLogin();
+    captureAuthCallback({ href: 'https://site.example.test/?offrecord_code=test-code' }, {
+      state: null, replaceState: () => {},
+    });
+    const result = await client.initialize();
+    assert.equal(result.hash, hash);
+    assert.equal(routeFor(result.hash)[0], expected);
+  }
 });
 
 test('completed session restoration permits an immediate page reload without a login click', async () => {

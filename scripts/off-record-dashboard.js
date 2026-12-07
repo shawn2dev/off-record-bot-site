@@ -524,7 +524,7 @@ export class Dashboard {
         onclick: (event) => { event.preventDefault(); this.content.focus(); },
       }),
       element('aside', { class: 'or-sidebar' }, [
-        element('a', { class: 'or-brand', href: '#/shop' }, [
+        element('a', { class: 'or-brand', href: '#/me' }, [
           element('span', { class: 'or-logo', 'aria-hidden': 'true', text: 'OR' }),
           element('span', {}, [element('strong', { text: t('brand') }), element('small', { text: t('subtitle') })]),
         ]),
@@ -848,7 +848,7 @@ export class Dashboard {
       document.title = `${t(route ? 'forbidden' : 'notFound')} · ${t('brand')}`;
       this.content.replaceChildren(card([
         heading(route ? 'forbidden' : 'notFound', 1),
-        element('a', { href: '#/shop', text: t('home') }),
+        element('a', { href: '#/me', text: t('home') }),
       ]));
       this.content.setAttribute('aria-busy', 'false');
       this.content.focus({ preventScroll: true });
