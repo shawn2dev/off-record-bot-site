@@ -89,12 +89,14 @@ export function validLevelFormula(value) {
 
 export function validActivitySettings(value) {
   return value !== null && typeof value === 'object'
-    && Object.keys(value).length === 5
+    && Object.keys(value).length === 6
     && Array.isArray(value.excludedRoleIds) && value.excludedRoleIds.length <= 100
     && new Set(value.excludedRoleIds).size === value.excludedRoleIds.length
     && value.excludedRoleIds.every((id) => typeof id === 'string' && /^\d{17,20}$/.test(id))
     && Number.isSafeInteger(value.messageXp) && value.messageXp >= 0 && value.messageXp <= 1000000
     && Number.isSafeInteger(value.voiceXp) && value.voiceXp >= 0 && value.voiceXp <= 1000000
+    && Number.isSafeInteger(value.voiceMuteReductionPercent)
+    && value.voiceMuteReductionPercent >= 0 && value.voiceMuteReductionPercent <= 100
     && Number.isSafeInteger(value.messageCooldownMs)
     && value.messageCooldownMs >= 0 && value.messageCooldownMs <= 86400000
     && validLevelFormula(value.levelFormula);

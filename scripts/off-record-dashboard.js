@@ -1725,6 +1725,9 @@ export class Dashboard {
     if (section === 'activity' && !Object.hasOwn(record.value, 'excludedRoleIds')) {
       throw new Error(t('activityRoleUpdateRequired'));
     }
+    if (section === 'activity' && !Object.hasOwn(record.value, 'voiceMuteReductionPercent')) {
+      throw new Error(t('activityMuteUpdateRequired'));
+    }
     const roles = section === 'activity' ? await this.getRoles() : sectionRoles;
     const view = element('div');
     if (record && (section !== 'raffle' || can(this.me, 'raffle.manage'))) {
@@ -1883,6 +1886,9 @@ export class Dashboard {
     let current = clone(saved?.value || initial);
     if (section === 'activity' && !Object.hasOwn(current, 'excludedRoleIds')) {
       current.excludedRoleIds = clone(initial.excludedRoleIds);
+    }
+    if (section === 'activity' && !Object.hasOwn(current, 'voiceMuteReductionPercent')) {
+      current.voiceMuteReductionPercent = initial.voiceMuteReductionPercent;
     }
     const legacySlotDraft = section === 'games' && saved?.value?.slots
       && (current.slots.mode !== 'reels'
@@ -2126,6 +2132,7 @@ export class Dashboard {
     if (!validActivitySettings(baseline)) throw new Error('invalidActivity');
     const message = numeric('messageXp', value.messageXp, 0, 1000000);
     const voice = numeric('voiceXp', value.voiceXp, 0, 1000000);
+    const muteReduction = numeric('voiceMuteReductionPercent', value.voiceMuteReductionPercent, 0, 100);
     const cooldown = numeric('messageCooldownSeconds', value.messageCooldownMs / 1000, 0, 86400, 0.001);
     const coefficients = [
       numeric('quadratic', value.levelFormula.quadratic, 1, 1000000),
@@ -2133,11 +2140,12 @@ export class Dashboard {
       numeric('constant', value.levelFormula.constant, -1000000, 0),
       numeric('divisor', value.levelFormula.divisor, 1, 1000000),
     ];
-    const fields = [message, voice, cooldown, ...coefficients];
+    const fields = [message, voice, muteReduction, cooldown, ...coefficients];
     const excludedRoles = roleField('activityExcludedRoleIds', value.excludedRoleIds, roles, { multiple: true });
     const read = () => ({
       messageXp: message.read(),
       voiceXp: voice.read(),
+      voiceMuteReductionPercent: muteReduction.read(),
       messageCooldownMs: Math.round(cooldown.read() * 1000),
       levelFormula: Object.fromEntries(coefficients.map((item) => [item.input.name, item.read()])),
       excludedRoleIds: excludedRoles.read(),
@@ -2189,19 +2197,20 @@ export class Dashboard {
     return {
       nodes: [
         heading('activityRewards', 2), p('activityHelp'),
-        voice.node, message.node, cooldown.node,
+        voice.node, muteReduction.node, p('voiceMuteReductionHelp'), message.node, cooldown.node,
         excludedRoles.node, p('activityExcludedRolesHelp'),
         heading('levelFormula', 3), p('levelFormulaHelp'),
         ...coefficients.map((item) => item.node), preview,
       ],
       read,
       update,
-      draftLayout: 'activity-role-exclusions-v1',
+      draftLayout: 'activity-voice-mute-reduction-v2',
       validate: (next) => { if (!valid(next)) throw new Error('invalidActivity'); },
       preview: (next) => [
         p('activityChangeWarning'),
         pairs([
           ['voiceXp', `${number(next.voiceXp)} ${t('xpUnit')}`],
+          ['voiceMuteReductionPercent', `${number(next.voiceMuteReductionPercent)}%`],
           ['messageXp', `${number(next.messageXp)} ${t('xpUnit')}`],
           ['messageCooldownSeconds', number(next.messageCooldownMs / 1000)],
           ['activityExcludedRoleIds', next.excludedRoleIds.map((id) => (

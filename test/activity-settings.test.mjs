@@ -9,6 +9,7 @@ import { t } from '../scripts/off-record-locale.js';
 const defaults = {
   messageXp: 4,
   voiceXp: 20,
+  voiceMuteReductionPercent: 50,
   messageCooldownMs: 1000,
   levelFormula: { ...DEFAULT_LEVEL_FORMULA },
   excludedRoleIds: [],
@@ -161,6 +162,17 @@ test('older activity responses fail explicitly before requesting roles or allowi
   await assert.rejects(Dashboard.prototype.settingsPage.call(app, 'activity'), new RegExp(t('activityRoleUpdateRequired')));
 });
 
+test('activity responses without configurable mute reduction require an API update before editing', async () => {
+  const legacy = structuredClone(defaults);
+  delete legacy.voiceMuteReductionPercent;
+  const app = {
+    client: { request: async () => ({ sections: { activity: { version: 1, value: legacy } } }) },
+    getRoles: () => { throw new Error('Unsupported settings must not request roles'); },
+    settingEditor: () => { throw new Error('Unsupported settings must not be editable'); },
+  };
+  await assert.rejects(Dashboard.prototype.settingsPage.call(app, 'activity'), new RegExp(t('activityMuteUpdateRequired')));
+});
+
 test('role lookup failures are visible and do not silently replace selections with an empty list', async () => {
   const app = {
     client: { request: async () => ({ sections: { activity: { version: 1, value: defaults } } }) },
@@ -236,16 +248,20 @@ test('editor shows current values, edits seconds without changing the millisecon
     fields.get('quadratic').value = '200';
     fields.get('messageCooldownSeconds').value = '1.001';
     fields.get('voiceXp').value = '50';
+    fields.get('voiceMuteReductionPercent').value = '75';
     editor.update();
     const next = editor.read();
     assert.equal(next.messageCooldownMs, 1001);
     assert.equal(next.voiceXp, 50);
+    assert.equal(next.voiceMuteReductionPercent, 75);
     assert.equal(next.levelFormula.quadratic, 200);
     assert.doesNotThrow(() => editor.validate(next));
     const body = editor.nodes.flatMap(descendants).find((node) => node.tagName === 'TBODY');
     assert.deepEqual(body.children[1].children.map((node) => node.textContent), ['1', '32', '66', '66']);
     assert.deepEqual(body.children[2].children.map((node) => node.textContent), ['2', '132', '266', '200']);
-    assert.match(editor.preview(next).map((node) => node.textContent).join(''), /보유 경험치는 변경하지/);
+    const confirmation = editor.preview(next).map((node) => node.textContent).join('');
+    assert.match(confirmation, /이미 지급된 경험치는 변경하지/);
+    assert.ok(confirmation.includes('75%'));
     assert.equal(Object.hasOwn(next, 'messageCooldownSeconds'), false);
   });
 });
@@ -303,9 +319,10 @@ test('activity roles support multiple selections, search without edits, missing-
 
 test('legacy drafts preserve saved exclusions and ignore obsolete positional form restoration', async () => {
   await withDom(() => {
-    const initial = { ...defaults, excludedRoleIds: [roles[0].id] };
+    const initial = { ...defaults, excludedRoleIds: [roles[0].id], voiceMuteReductionPercent: 25 };
     const legacy = { ...defaults, voiceXp: 80 };
     delete legacy.excludedRoleIds;
+    delete legacy.voiceMuteReductionPercent;
     let saved = { version: 2, value: legacy, rawValues: [{ index: 0, value: '999999' }] };
     const app = {
       client: { draft: (key, value) => { if (value) saved = value; return saved; } },
@@ -323,7 +340,8 @@ test('legacy drafts preserve saved exclusions and ignore obsolete positional for
     assert.deepEqual(saved.value.excludedRoleIds, initial.excludedRoleIds);
     assert.equal(saved.value.messageXp, 4);
     assert.equal(saved.value.voiceXp, 80);
-    assert.equal(saved.layout, 'activity-role-exclusions-v1');
+    assert.equal(saved.value.voiceMuteReductionPercent, 25);
+    assert.equal(saved.layout, 'activity-voice-mute-reduction-v2');
   });
 });
 
@@ -334,6 +352,8 @@ test('invalid, nonmonotonic and fractional input shows an explicit error and nev
     for (const [name, value] of [
       ['divisor', '0'], ['constant', '1'], ['quadratic', '0'], ['voiceXp', '1.5'],
       ['messageCooldownSeconds', '0.0001'],
+      ['voiceMuteReductionPercent', '-1'], ['voiceMuteReductionPercent', '101'],
+      ['voiceMuteReductionPercent', '0.5'],
     ]) {
       const previous = fields.get(name).value;
       fields.get(name).value = value;
@@ -349,6 +369,12 @@ test('invalid, nonmonotonic and fractional input shows an explicit error and nev
       },
     }), false);
     assert.equal(validActivitySettings({ ...defaults, unexpected: 1 }), false);
+    for (const voiceMuteReductionPercent of [0, 25, 50, 100]) {
+      assert.equal(validActivitySettings({ ...defaults, voiceMuteReductionPercent }), true);
+    }
+    for (const voiceMuteReductionPercent of [null, '50', -1, 101, 0.5, Number.NaN]) {
+      assert.equal(validActivitySettings({ ...defaults, voiceMuteReductionPercent }), false);
+    }
     for (const excludedRoleIds of [null, roles[0].id, [roles[0].id, roles[0].id], ['bad-id'], [Number(roles[0].id)]]) {
       assert.equal(validActivitySettings({ ...defaults, excludedRoleIds }), false);
     }

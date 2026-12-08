@@ -220,6 +220,15 @@ to integer `messageCooldownMs` with 0.001-second precision. Rewards can be
 minutes. Mature voice intervals are settled before a reward change and
 remaining partial intervals use the new reward at their next payout.
 
+The self-mute reduction uses `voiceMuteReductionPercent`, defaulting to 50.
+The field accepts whole percentages from 0 (no reduction) to 100 (no voice XP
+while self-muted). It preserves the existing self-microphone/self-headset scope,
+applies only once when both are muted, and ignores server mute/deafen.
+Reduction changes apply to time after saving, preserving the previous weighting
+of an unfinished interval. Old drafts inherit the latest saved reduction and
+cannot restore obsolete positional field values. An API without this setting
+shows an explicit update-required message rather than an editable fallback.
+
 Formula controls edit the integer quadratic/linear/constant/divisor values.
 The displayed formula and table compare current and edited cumulative XP
 thresholds plus each level's incremental requirement. Invalid or nonmonotonic
