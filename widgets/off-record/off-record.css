@@ -556,6 +556,10 @@ body.off-record-page main > .section > div {
   padding: 16px 0;
 }
 
+.off-record .or-level-role > .or-settings-row {
+  grid-column: 1 / -1;
+}
+
 .off-record .or-settings-list > .or-settings-row {
   margin: 0;
   border-bottom: 1px solid var(--or-border);
@@ -836,7 +840,8 @@ body.off-record-page main > .section > div {
   font-weight: 750;
 }
 
-.off-record .or-game-item {
+.off-record .or-game-item,
+.off-record .or-level-role {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
@@ -988,7 +993,8 @@ body.off-record-page main > .section > div {
 }
 
 @media (width <= 760px) {
-  .off-record .or-game-item {
+  .off-record .or-game-item,
+  .off-record .or-level-role {
     grid-template-columns: minmax(0, 1fr);
   }
 

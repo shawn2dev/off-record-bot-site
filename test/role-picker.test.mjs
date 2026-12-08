@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Dashboard } from '../scripts/off-record-dashboard.js';
 import { t } from '../scripts/off-record-locale.js';
-import { can, routeFor } from '../scripts/off-record-core.js';
+import { can, routeFor, validLevelRoleSettings } from '../scripts/off-record-core.js';
 
 class TestNode {
   constructor(tag) {
@@ -70,6 +70,75 @@ const roles = [
   { id: '123456789012345002', name: '두 번째 역할', dangerous: true },
 ];
 const categories = [{ id: 'default', name: '기본 카테고리' }, { id: 'special', name: '특별한 기록' }];
+
+test('level role rules preserve exclusive removal levels, optional limits and the independent management permission', async () => {
+  const value = { enabled: true, rules: [{ roleId: roles[0].id, fromLevel: 0, removeLevel: 10 }] };
+  assert.equal(validLevelRoleSettings(value), true);
+  for (const patch of [
+    { fromLevel: -1 }, { fromLevel: 1.5 }, { removeLevel: 0 }, { removeLevel: '10' }, { roleId: 'bad' },
+  ]) assert.equal(validLevelRoleSettings({ ...value, rules: [{ ...value.rules[0], ...patch }] }), false);
+  assert.equal(validLevelRoleSettings({ ...value, rules: [...value.rules, ...value.rules] }), false);
+  const permission = routeFor('#/admin/levelroles')[2];
+  assert.equal(permission, 'levelroles.manage');
+  assert.equal(can({ permissions: ['nickname.manage'] }, permission), false);
+  assert.equal(can({ permissions: [permission] }, permission), true);
+  await withDom(() => {
+    const editor = Dashboard.levelRoleFields(value, roles);
+    assert.deepEqual(editor.read(), value);
+    editor.validate(editor.read());
+    const fields = descendants(editor.nodes);
+    const remove = fields.find((node) => node.name === 'removeLevel');
+    remove.value = '';
+    assert.equal(editor.read().rules[0].removeLevel, null);
+    editor.validate(editor.read());
+    const from = fields.find((node) => node.name === 'fromLevel');
+    from.value = '';
+    assert.throws(() => editor.validate(editor.read()), /invalidLevelRoles/);
+    from.value = '10'; remove.value = '10';
+    assert.throws(() => editor.validate(editor.read()), /invalidLevelRoles/);
+    remove.value = '11'; editor.validate(editor.read());
+    assert.ok(editor.preview(editor.read()).some((node) => node.textContent.includes(t('levelrolesConfirm'))));
+    assert.ok(editor.preview(editor.read()).some((node) => node.textContent.includes(roles[0].name)));
+    const add = fields.find((node) => node.tagName === 'BUTTON' && node.textContent === t('addLevelRole'));
+    add.listeners.click[0]();
+    assert.equal(editor.read().rules.length, 2);
+    assert.throws(() => editor.validate(editor.read()), /invalidLevelRoles/);
+    const row = descendants(editor.nodes).filter((node) => node.tagName === 'FIELDSET').at(-1);
+    row.remove = () => { row.removed = true; };
+    const deleteRule = descendants([row]).find((node) => node.tagName === 'BUTTON' && node.textContent === t('removeLevelRole'));
+    deleteRule.listeners.click[0]();
+    assert.equal(editor.read().rules.length, 1);
+    assert.equal(row.removed, true);
+    const productEditor = Dashboard.levelRoleFields(value, [{ ...roles[0], productRegistered: true }]);
+    assert.throws(() => productEditor.validate(productEditor.read()), /invalidLevelRoles/);
+    const productOption = descendants(productEditor.nodes).find((node) => node.tagName === 'OPTION' && node.value === roles[0].id);
+    assert.equal(Object.hasOwn(productOption, 'disabled'), true);
+  });
+});
+
+test('level role settings load roles and sync status and explain backend updates explicitly', async () => {
+  await withDom(async () => {
+    const calls = [];
+    const value = { enabled: false, rules: [] };
+    const app = {
+      client: { request: async (path) => {
+        calls.push(path);
+        return { sections: { levelroles: { version: 0, value } } };
+      } },
+      me: { owner: true },
+      getRoles: async () => roles,
+      settingEditor: (section, record, builder) => {
+        assert.equal(section, 'levelroles');
+        return builder(record.value).nodes[0];
+      },
+      levelRolesPanel: async () => new TestNode('section'),
+    };
+    await Dashboard.prototype.settingsPage.call(app, 'levelroles');
+    assert.deepEqual(calls, ['/api/settings']);
+    app.client.request = async () => ({ sections: {} });
+    await assert.rejects(Dashboard.prototype.settingsPage.call(app, 'levelroles'), new RegExp(t('levelrolesUpdateRequired')));
+  });
+});
 
 test('log settings show channel/category names, allow shared channels and disable unavailable channels', async () => {
   await withDom(() => {

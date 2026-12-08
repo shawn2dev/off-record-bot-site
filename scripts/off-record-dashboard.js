@@ -5,7 +5,7 @@ import {
   ROUTES, OWNER_PERMISSIONS, can, routeFor, integer, safeRole, validateProduct, productState,
   shortDescription, nextProductSortOrder, canonical, gamePreview, basicOutcomes, validateGame,
   adminRolesFromPermissions, memberDisplayName, memberPresentation, SLOT_SYMBOLS,
-  validActivitySettings, xpForLevel, levelForXp,
+  validActivitySettings, validLevelRoleSettings, xpForLevel, levelForXp,
 } from './off-record-core.js';
 import { t, number, date } from './off-record-locale.js';
 
@@ -1703,7 +1703,7 @@ export class Dashboard {
   }
 
   async settingsPage(section) {
-    const needsRoles = ['access', 'nickname', 'games', 'raffle'].includes(section);
+    const needsRoles = ['access', 'nickname', 'levelroles', 'games', 'raffle'].includes(section);
     const [response, sectionRoles, channels, deliveries] = await Promise.all([
       this.client.request('/api/settings'),
       needsRoles ? this.getRoles() : [],
@@ -1712,6 +1712,7 @@ export class Dashboard {
     ]);
     const record = response.sections?.[section];
     if (!record) {
+      if (section === 'levelroles') throw new Error(t('levelrolesUpdateRequired'));
       if (section === 'activity' && Array.isArray(this.me?.permissionCatalog)
         && !this.me.permissionCatalog.includes('activity.manage')) {
         throw new Error(t('activityUpdateRequired'));
@@ -1733,6 +1734,7 @@ export class Dashboard {
     if (record && (section !== 'raffle' || can(this.me, 'raffle.manage'))) {
       const builders = {
         activity: (value, baseline) => Dashboard.activityFields(value, baseline, roles),
+        levelroles: (value) => Dashboard.levelRoleFields(value, roles),
         access: (value) => this.accessFields(value, roles),
         games: (value) => Dashboard.gameFields(value, roles),
         logs: (value) => Dashboard.logFields(value, channels.items),
@@ -1742,6 +1744,7 @@ export class Dashboard {
       ))));
     }
     if (section === 'nickname') view.append(this.nicknameSyncPanel());
+    if (section === 'levelroles') view.append(await this.levelRolesPanel());
     if (section === 'logs') {
       view.append(card([
         p('logDeliveryHelp'),
@@ -1921,7 +1924,7 @@ export class Dashboard {
       } catch (error) {
         valid = false;
         let key = section === 'games' ? 'invalidGame' : 'invalid';
-        if (['invalid', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel']
+        if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel']
           .includes(error.message)) key = error.message;
         validation.textContent = `${error.gameKind ? `${t(error.gameKind)}: ` : ''}${t(key)}`;
         validation.classList.add('or-error');
@@ -1990,7 +1993,7 @@ export class Dashboard {
         const result = await this.mutate(id, path, request, {
           method,
           keyed: product,
-          title: ['access', 'lifecycle', 'rolepolicy', 'activity'].includes(section) ? 'danger' : 'save',
+          title: ['access', 'lifecycle', 'rolepolicy', 'activity', 'levelroles'].includes(section) ? 'danger' : 'save',
           preview: editor.preview ? editor.preview(current) : [
             p(section === 'access' ? 'accessHelp' : 'danger'), details(current),
           ],
@@ -2063,6 +2066,95 @@ export class Dashboard {
       this.markDirty(id, true);
     }
     return card([form]);
+  }
+
+  static levelRoleFields(value, roles) {
+    const selectableRoles = roles.map((role) => ({
+      ...role, dangerous: role.dangerous || role.productRegistered,
+    }));
+    const enabled = toggle('enabled', value.enabled);
+    const list = element('div');
+    const rows = [];
+    const notify = () => list.dispatchEvent(new Event('input', { bubbles: true }));
+    const add = button('addLevelRole', () => {
+      if (rows.length >= 100) return;
+      append({ roleId: '', fromLevel: 0, removeLevel: null });
+      notify();
+    }, 'or-secondary');
+    function append(rule) {
+      const role = roleField('levelRole', rule.roleId, selectableRoles, { restricted: true, searchable: true });
+      const from = numeric('fromLevel', rule.fromLevel);
+      const remove = field('removeLevel', rule.removeLevel, {
+        type: 'number', min: 1, max: Number.MAX_SAFE_INTEGER, step: 1,
+      });
+      const node = element('fieldset', { class: 'or-level-role' }, [
+        element('legend', { text: t('levelRoleRule') }), role.node, from.node, remove.node,
+      ]);
+      const row = {
+        node, role, from, remove,
+      };
+      node.append(button('removeLevelRole', () => {
+        rows.splice(rows.indexOf(row), 1);
+        node.remove();
+        add.disabled = rows.length >= 100;
+        notify();
+      }, 'or-secondary'));
+      rows.push(row);
+      list.append(node);
+      add.disabled = rows.length >= 100;
+    }
+    value.rules.forEach(append);
+    return {
+      nodes: [p('levelrolesHelp'), enabled.node, list, add],
+      draftLayout: 'level-role-ranges-v1',
+      read: () => ({
+        enabled: enabled.read(),
+        rules: rows.map((row) => ({
+          roleId: row.role.read(),
+          fromLevel: row.from.read(),
+          removeLevel: row.remove.input.value.trim() === '' ? null : row.remove.read(),
+        })),
+      }),
+      validate: (next) => {
+        if (!validLevelRoleSettings(next) || rows.some((row) => (
+          !integer(row.from.input.value)
+          || (row.remove.input.value.trim() !== '' && !integer(row.remove.input.value, 1))
+          || !row.from.input.checkValidity() || !row.remove.input.checkValidity()
+          || (next.enabled && !safeRole(selectableRoles.find(({ id }) => id === row.role.read())))
+        ))) throw new Error('invalidLevelRoles');
+      },
+      preview: (next) => [
+        p('levelrolesConfirm'),
+        pairs([['enabled', t(next.enabled ? 'enabled' : 'disabled')]]),
+        ...next.rules.map((rule) => element('p', {
+          text: `${roles.find(({ id }) => id === rule.roleId)?.name || t('roleUnavailable')}: ${number(rule.fromLevel)}${t('levelUnit')} → ${rule.removeLevel === null ? t('levelRoleNoRemoval') : `${number(rule.removeLevel)}${t('levelUnit')} ${t('levelRoleRemoval')}`}`,
+        })),
+      ],
+    };
+  }
+
+  async levelRolesPanel() {
+    const data = await this.client.request('/api/levelroles/jobs');
+    const { counts } = data;
+    return card([
+      heading('levelRoleSync'),
+      p(data.sweep.active ? 'levelRoleSyncRunning' : 'levelRoleSyncHelp'),
+      pairs([
+        ['levelRolePending', (counts.pending || 0) + (counts.processing || 0)],
+        ['levelRoleReview', counts.review || 0],
+        ['levelRoleCompleted', counts.completed || 0],
+      ]),
+      counts.review ? p('levelRoleReviewHelp', 'or-error') : null,
+      button('levelRoleRetry', async () => {
+        try {
+          const result = await this.mutate('levelroles:sync', '/api/levelroles/sync', {}, {
+            title: 'levelRoleRetry', preview: p('levelrolesConfirm'), keyed: false,
+          });
+          if (result) await this.render();
+        } catch (error) { this.error(error); }
+      }),
+      button('refresh', () => this.render(), 'or-secondary'),
+    ]);
   }
 
   simpleFields(section, value, roles) {
@@ -3032,6 +3124,7 @@ function permissionLabel(id) {
     'rolepolicy.manage': 'rolePolicy',
     'gift.manage': 'gift',
     'nickname.manage': 'nickname',
+    'levelroles.manage': 'levelroles',
     'games.manage': 'games',
     'raffle.manage': 'raffle',
     'raffle.execute': 'executeRaffle',

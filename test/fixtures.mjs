@@ -1,5 +1,5 @@
 import {
-  basicOutcomes, DEFAULT_LEVEL_FORMULA, levelForXp, SLOT_SYMBOLS, validActivitySettings, validateGame,
+  basicOutcomes, DEFAULT_LEVEL_FORMULA, levelForXp, SLOT_SYMBOLS,   validActivitySettings, validateGame, validLevelRoleSettings,
 } from '../scripts/off-record-core.js';
 import { t } from '../scripts/off-record-locale.js';
 
@@ -17,6 +17,7 @@ export const rolePolicyCatalog = [
 export const permissions = [
   'activity.manage',
   'attendance.manage', 'lifecycle.manage', 'access.manage', 'gift.manage', 'nickname.manage',
+  'levelroles.manage',
   'games.manage', 'raffle.manage', 'raffle.execute', 'xp.adjust', 'shop.manage',
   'orders.manage', 'admin.view', 'audit.view',
   'rolepolicy.manage',
@@ -45,6 +46,8 @@ export const roles = [
   { id: '123456789012345003', name: '통합 역할', position: 3, manageable: false, managed: true },
   { id: '123456789012345004', name: '새 상품 역할', position: 1, manageable: true },
   { id: '123456789012345005', name: '상위 상품 역할', position: 4, manageable: true },
+  { id: '123456789012345006', name: '뉴페이스', position: 2, manageable: true },
+  { id: '123456789012345007', name: '레벨 동행', position: 2, manageable: true },
 ];
 export const channels = [
   { id: '123456789012346001', name: '▸역할구매로그', categoryName: '서버 기록', sendable: true },
@@ -76,6 +79,7 @@ export const sections = Object.fromEntries(Object.entries({
   shop: { enabled: true, intro: t('shopHelp'), categories },
   rolepolicy: { blockedPermissions: rolePolicyCatalog.filter((item) => item.defaultBlocked).map((item) => item.id) },
   nickname: { enabled: false, template: '[lv.{레벨}]', excludedRoleIds: [] },
+  levelroles: { enabled: false, rules: [] },
   raffle: { maxAmountXp: 10000, maxDurationMinutes: 1440, adminRoleIds: [], feeEnabled: true, feePercent: 15 },
   games: Object.fromEntries(['slots', 'wheel', 'oddEven', 'dice'].map((kind) => [kind, ['oddEven', 'dice'].includes(kind) ? {
     enabled: true,
@@ -111,6 +115,16 @@ export const sections = Object.fromEntries(Object.entries({
 
 export function fixtureResponse(path, { method, body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
+  if (url.pathname === '/api/settings/levelroles' && method === 'PUT') {
+    const { version, patch } = JSON.parse(body);
+    if (version !== sections.levelroles.version || !validLevelRoleSettings(patch))
+      throw new Error('Invalid or stale fixture level role settings');
+    sections.levelroles = { version: version + 1, value: patch };
+    return sections.levelroles;
+  }
+  if (url.pathname === '/api/levelroles/jobs')
+    return { items: [], sweep: { active: false, after: null }, counts: {} };
+  if (url.pathname === '/api/levelroles/sync') return { scheduled: true };
   if (url.pathname === '/api/bot' || url.pathname === '/api/owner/bot') {
     if (method === 'POST' && url.pathname === '/api/owner/bot') {
       const input = JSON.parse(body);

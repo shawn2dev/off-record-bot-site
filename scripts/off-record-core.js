@@ -10,6 +10,7 @@ export const ROUTES = [
   ['admin/activity', 'activity', 'activity.manage'],
   ['admin/lifecycle', 'lifecycle', 'lifecycle.manage'], ['admin/gift', 'gift', 'gift.manage'],
   ['admin/nickname', 'nickname', 'nickname.manage'], ['admin/games', 'games', 'games.manage'],
+  ['admin/levelroles', 'levelroles', 'levelroles.manage'],
   ['admin/nickname/logs', 'nicknameLogs', 'nickname.manage'],
   ['admin/raffle', 'raffle', 'raffle.manage'],
   ['admin/logs', 'logs', 'logs.manage'],
@@ -133,6 +134,20 @@ export function levelForXp(xp, formula = DEFAULT_LEVEL_FORMULA) {
 
 export function safeRole(role) {
   return Boolean(role) && !role.managed && !role.dangerous && role.manageable !== false;
+}
+
+export function validLevelRoleSettings(value) {
+  return value !== null && typeof value === 'object'
+    && Object.keys(value).sort().join(',') === 'enabled,rules'
+    && typeof value.enabled === 'boolean' && Array.isArray(value.rules)
+    && value.rules.length <= 100
+    && new Set(value.rules.map((rule) => rule?.roleId)).size === value.rules.length
+    && value.rules.every((rule) => rule && typeof rule === 'object'
+      && Object.keys(rule).sort().join(',') === 'fromLevel,removeLevel,roleId'
+      && typeof rule.roleId === 'string' && /^\d{17,20}$/.test(rule.roleId)
+      && Number.isSafeInteger(rule.fromLevel) && rule.fromLevel >= 0
+      && (rule.removeLevel === null || (Number.isSafeInteger(rule.removeLevel)
+        && rule.removeLevel > rule.fromLevel)));
 }
 
 export function validateProduct(product, original, roles, categories) {

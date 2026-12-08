@@ -518,6 +518,21 @@ in-memory bearer token; the viewer uses the existing authenticated client withou
 putting credentials in URLs or making logs public. Verify that saving settings
 and level changes still schedule automatic nickname updates.
 
+The **레벨 역할** page (`#/admin/levelroles`) has its own delegatable
+`levelroles.manage` permission. It supports multiple distinct roles, an inclusive
+starting level and an exclusive removal level. For example, start 0/removal 10
+grants levels 0–9; blank removal serializes as `null` with no upper limit.
+Decreasing levels can remove or regrant roles as members cross the same bounds.
+Saving automatically reconciles existing members. Disabling the feature or
+deleting a rule removes its managed role, including manually assigned copies;
+the confirmation explains this before saving. Shop and administrator roles
+cannot be reused here. Pending cleanup continues across saves and bot restarts.
+The sync card shows pending/review/completed counts and provides a confirmed
+full retry. Requests use `/api/settings/levelroles`,
+`GET /api/levelroles/jobs` and `POST /api/levelroles/sync` through the authenticated
+client. Deploy the schema-v12 backend first; a missing settings section displays
+an explicit update-required error. The feature is disabled by default.
+
 Experience adjustment has individual and role target modes. The role mode selects
 one role, shows the server-verified human member count in the confirmation, and
 applies add/remove/set per member. Removal floors insufficient experience at zero.
