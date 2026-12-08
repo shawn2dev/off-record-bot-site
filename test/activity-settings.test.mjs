@@ -242,6 +242,11 @@ test('editor shows current values, edits seconds without changing the millisecon
     const editor = Dashboard.activityFields(structuredClone(defaults), structuredClone(defaults));
     const fields = inputs(editor);
     assert.equal(editor.nodes[0].textContent, t('activityRewards'));
+    const help = editor.nodes.map((node) => node.textContent).join('');
+    assert.ok(help.includes('혼자 있어도 5분마다 정산'));
+    assert.ok(help.includes('인원수와 관계없이 본인 음소거 시 지급 감소율을 적용'));
+    assert.ok(help.includes('AFK·제외 채널과 경험치 지급 불가 역할'));
+    assert.ok(!help.includes('최소 2명'));
     assert.equal(Number(fields.get('messageCooldownSeconds').value), 1);
     assert.equal(fields.get('messageCooldownSeconds').step, '0.001');
     assert.deepEqual(editor.read(), defaults);

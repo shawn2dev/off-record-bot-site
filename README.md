@@ -219,6 +219,9 @@ to integer `messageCooldownMs` with 0.001-second precision. Rewards can be
 0-1,000,000, with zero disabling only the reward; voice intervals remain five
 minutes. Mature voice intervals are settled before a reward change and
 remaining partial intervals use the new reward at their next payout.
+Solo voice channels earn the same rewards as shared channels, with the
+configured self-mute reduction still applied. AFK channels, excluded channels
+and excluded roles remain ineligible for voice rewards.
 
 The self-mute reduction uses `voiceMuteReductionPercent`, defaulting to 50.
 The field accepts whole percentages from 0 (no reduction) to 100 (no voice XP
