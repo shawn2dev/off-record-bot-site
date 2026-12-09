@@ -113,8 +113,67 @@ export const sections = Object.fromEntries(Object.entries({
   }])),
 }).map(([id, value]) => [id, { version: 1, value }]));
 
+export const auditRecords = Array.from({ length: 237 }, (_, index) => {
+  const id = 237 - index;
+  const level = ['info', 'notice', 'warning', 'error'][index % 4];
+  const source = index % 4 === 0 ? 'audit' : ['interaction', 'api', 'gateway'][index % 3];
+  const actorId = source === 'gateway' ? 'system' : member.user.id;
+  return {
+    id,
+    actorId,
+    actorDisplayName: actorId === 'system' ? null : member.user.displayName,
+    action: source === 'audit' ? 'xp.adjust' : `diagnostic.${source}`,
+    source,
+    level,
+    createdAt: Date.UTC(2026, 11, 9, 19, 40) - index * 60000,
+    details: source === 'audit' ? { userId: '987654321098765432', deltaXp: 100, reason: '시험 기록 100%_' } : {
+      diagnosticVersion: 1,
+      traceId: `fixture-trace-${id}`,
+      source,
+      level,
+      command: '주사위',
+      phase: 'acknowledgement',
+      code: level === 'notice' ? 'PVP_CLOSED' : level === 'info' ? 'COMPLETED' : 'UNEXPECTED_ERROR',
+      interactionId: `12345678901234${String(id).padStart(4, '0')}`,
+      elapsedMs: 3123,
+      deferred: false,
+      replied: false,
+      ...(level === 'error' ? {
+        error: {
+          name: 'DiscordAPIError',
+          code: 10062,
+          status: 404,
+          frames: ['xp-bot.js:350:20'],
+        },
+      } : {}),
+    },
+  };
+});
+
 export function fixtureResponse(path, { method, body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
+  if (url.pathname === '/api/audit') {
+    const param = (key) => url.searchParams.get(key);
+    const filtered = auditRecords.filter((row) => {
+      if (param('q') && !JSON.stringify(row).toLowerCase().includes(param('q').toLowerCase())) return false;
+      if (param('level') === 'problems' && !['warning', 'error'].includes(row.level)) return false;
+      if (param('level') && !['all', 'problems', row.level].includes(param('level'))) return false;
+      if (['source', 'action', 'actorId'].some((key) => param(key) && param(key) !== 'all' && row[key] !== param(key))) return false;
+      if (param('from') && row.createdAt < Date.parse(param('from'))) return false;
+      if (param('to') && row.createdAt > Date.parse(param('to'))) return false;
+      return true;
+    });
+    const limit = Number(param('limit') || 50);
+    const page = filtered.filter((row) => !param('before') || row.id < Number(param('before')));
+    const items = page.slice(0, limit);
+    return {
+      items,
+      total: filtered.length,
+      limit,
+      nextCursor: page.length > limit ? items.at(-1).id : null,
+      actions: [...new Set(auditRecords.map((row) => row.action))].sort(),
+    };
+  }
   if (url.pathname === '/api/settings/levelroles' && method === 'PUT') {
     const { version, patch } = JSON.parse(body);
     if (version !== sections.levelroles.version || !validLevelRoleSettings(patch))

@@ -518,6 +518,30 @@ in-memory bearer token; the viewer uses the existing authenticated client withou
 putting credentials in URLs or making logs public. Verify that saving settings
 and level changes still schedule automatic nickname updates.
 
+The **관리 기록** page (`#/admin/audit`) requires `audit.view` and uses a compact
+one-line table with 50/100 rows per page, replacing rather than appending pages.
+Each actor shows both the cached guild nickname and original Discord ID;
+system/unknown actors are explicit. The detail dialog preserves full JSON and
+original IDs rather than substituting member names into stored fields.
+
+Server-side search covers all retained action/detail text, actor IDs and cached
+nicknames. Exact actor ID, action, source, severity and inclusive local-time
+date controls can be combined; requests convert dates to UTC. The **오류·경고만
+보기** shortcut excludes ordinary input/expired-state notices, which remain
+separately selectable. Pagination preserves the applied filters, new filters
+reset the cursor, stale responses are ignored, and failed requests clear old
+rows while preserving inputs for retry. Filters survive in-page refresh, not
+browser storage or the URL. Narrow screens scroll inside the table instead of
+overflowing the document.
+
+Deploy the matching diagnostic/search-enabled backend first (schema remains
+v12); old APIs show an explicit update-required error. Existing management
+details are preserved, but previously uncollected journal diagnostics are not
+backfilled. New diagnostics exclude raw exception messages, tokens, cookies,
+headers and request bodies. Bot response timing and financial behavior are
+unchanged. Browser fixtures contain 237 deterministic mixed-level records for
+testing 50/100-row density, pagination, combined filters and original details.
+
 The **레벨 역할** page (`#/admin/levelroles`) has its own delegatable
 `levelroles.manage` permission. It supports multiple distinct roles, an inclusive
 starting level and an exclusive removal level. For example, start 0/removal 10

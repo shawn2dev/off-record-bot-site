@@ -915,7 +915,7 @@ export class Dashboard {
       else if (id === 'admin') view = await this.summary();
       else if (id === 'admin/products') view = await this.products();
       else if (id === 'admin/orders') view = await this.orderPage();
-      else if (id === 'admin/audit') view = await this.records('/api/audit', 'audit');
+      else if (id === 'admin/audit') view = await this.auditPage();
       else if (id === 'admin/xp') view = await this.xpAdjustPage();
       else if (id === 'owner/guild') {
         view = element('div', {}, await Promise.all([this.botSettings(), this.guildSettings()]));
@@ -1129,6 +1129,223 @@ export class Dashboard {
       return card([heading('gameRecords'), p('gameRecordsUpdateRequired', 'or-error')]);
     }
     return gameRecordsView(data);
+  }
+
+  async auditPage() {
+    const app = this;
+    const saved = this.auditFilters || {};
+    const sources = ['audit', 'interaction', 'api', 'gateway', 'game', 'pvp', 'nickname',
+      'levelrole', 'order', 'raffle', 'log', 'runtime'];
+    const controls = {
+      q: field('auditSearch', saved.q || '', { maxlength: 200 }),
+      level: field('auditLevel', saved.level || 'all', {
+        type: 'select',
+        items: ['all', 'problems', 'error', 'warning', 'notice', 'info']
+          .map((id) => ({ id, label: t(`auditLevel_${id}`) })),
+      }),
+      source: field('auditSource', saved.source || 'all', {
+        type: 'select',
+        items: [{ id: 'all', label: t('auditAll') }, ...sources.map((id) => ({ id, label: t(`auditSource_${id}`) }))],
+      }),
+      action: field('action', saved.action || '', {
+        type: 'select',
+        items: [{ id: '', label: t('auditAll') }, ...(saved.action ? [{ id: saved.action, label: saved.action }] : [])],
+      }),
+      actorId: field('auditActor', saved.actorId || '', { maxlength: 20, label: t('auditActorFilter') }),
+      from: field('auditFrom', saved.from || '', { type: 'datetime-local', step: 1 }),
+      to: field('auditTo', saved.to || '', { type: 'datetime-local', step: 1 }),
+      limit: field('auditPageSize', saved.limit || '50', {
+        type: 'select',
+        items: ['50', '100'].map((id) => ({ id, label: `${id}${t('auditRows')}` })),
+      }),
+    };
+    controls.actorId.input.setAttribute('pattern', '(system|[0-9]{17,20})');
+    controls.actorId.input.setAttribute('title', t('auditActorHelp'));
+    controls.q.input.setAttribute('placeholder', t('auditSearchPlaceholder'));
+    const tbody = element('tbody');
+    const table = element('table', { class: 'or-audit-table' }, [
+      element('caption', { class: 'or-sr-only', text: t('audit') }),
+      element('thead', {}, [element('tr', {}, ['id', 'createdAt', 'auditLevel', 'action', 'auditActor', 'auditSummary', 'recordDetails']
+        .map((key) => element('th', { scope: 'col', text: t(key) })))]),
+      tbody,
+    ]);
+    const status = element('p', { class: 'or-audit-status', role: 'status', 'aria-live': 'polite' });
+    const errorBox = element('p', { class: 'or-error', role: 'alert', hidden: true });
+    const pageText = element('span', { class: 'or-audit-page-number' });
+    let applied = { ...saved, limit: saved.limit || '50' };
+    let cursors = [null];
+    let pageIndex = 0;
+    let nextCursor = null;
+    let revision = 0;
+    let lastAttempt = { cursor: null, index: 0 };
+    let form;
+    const { generation } = this;
+    const previous = button('auditPrevious', () => load(cursors[pageIndex - 1], pageIndex - 1), 'or-secondary');
+    const next = button('auditNext', () => load(nextCursor, pageIndex + 1), 'or-secondary');
+    const retry = button('retry', () => load(lastAttempt.cursor, lastAttempt.index), 'or-secondary', { hidden: true });
+    const problems = button('auditProblems', () => {
+      controls.level.input.value = controls.level.read() === 'problems' ? 'all' : 'problems';
+      return apply();
+    }, 'or-secondary', { 'aria-pressed': saved.level === 'problems' ? 'true' : 'false' });
+    const view = card([
+      p('auditHelp', 'or-muted'),
+    ], 'or-audit');
+    const row = (item) => {
+      const diagnostic = item.action.startsWith('diagnostic.');
+      const detail = item.details || {};
+      const summary = diagnostic
+        ? [detail.command || detail.event || detail.componentAction, detail.phase,
+          detail.code, detail.error?.code === null ? null : detail.error?.code,
+          detail.httpStatus ? `HTTP ${detail.httpStatus}` : null].filter((value) => value !== undefined && value !== null).join(' · ')
+        : String(detail.reason || detail.section || detail.operation || detail.userId
+          || Object.keys(detail).slice(0, 4).join(', ')).replace(/\s+/g, ' ');
+      const actorName = item.actorId === 'system' ? t('auditSystem') : item.actorDisplayName || t('auditUnknownMember');
+      const created = new Date(item.createdAt);
+      const level = ['info', 'notice', 'warning', 'error'].includes(item.level) ? item.level : 'info';
+      return element('tr', { 'data-audit-id': item.id }, [
+        element('td', { class: 'or-audit-id', text: item.id }),
+        element('td', {}, [element('time', {
+          datetime: created.toISOString(),
+          title: date(item.createdAt),
+          text: created.toLocaleString('ko-KR', {
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          }),
+        })]),
+        element('td', {}, [element('span', { class: `or-audit-level or-audit-level-${level}`, text: t(`auditLevel_${level}`) })]),
+        element('td', { class: 'or-audit-action', title: item.action, text: item.action }),
+        element('td', {}, [element('span', { class: 'or-audit-actor', title: `${actorName} · ${item.actorId}` }, [
+          element('span', { class: 'or-audit-name', text: actorName }),
+          element('code', { text: item.actorId }),
+        ])]),
+        element('td', { class: 'or-audit-summary', title: summary, text: summary || '—' }),
+        element('td', {}, [button('auditOpenDetails', () => Dashboard.auditDetails(item), 'or-secondary', {
+          'aria-label': `${t('recordDetails')} #${item.id}`,
+        })]),
+      ]);
+    };
+    async function load(cursor, index, initial = false) {
+      revision += 1;
+      const requestRevision = revision;
+      lastAttempt = { cursor, index };
+      previous.disabled = true; next.disabled = true; retry.hidden = true;
+      errorBox.hidden = true;
+      tbody.replaceChildren();
+      pageText.textContent = '';
+      status.textContent = t('loading');
+      table.setAttribute('aria-busy', 'true');
+      try {
+        const query = new URLSearchParams();
+        Object.entries(applied).forEach(([key, value]) => {
+          if (!value || value === 'all') return;
+          query.set(key, ['from', 'to'].includes(key) ? new Date(value).toISOString() : value);
+        });
+        if (cursor) query.set('before', cursor);
+        const data = await app.client.request(`/api/audit?${query}`);
+        if (requestRevision !== revision || generation !== app.generation) return;
+        if (!Array.isArray(data.items) || !Array.isArray(data.actions) || !Number.isSafeInteger(data.total)) throw new Error(t('auditUpdateRequired'));
+        pageIndex = index;
+        cursors[index] = cursor;
+        nextCursor = data.nextCursor;
+        tbody.replaceChildren(...data.items.map(row));
+        if (!data.items.length) {
+          tbody.append(element('tr', {}, [
+            element('td', { colspan: 7, class: 'or-audit-empty', text: t('empty') }),
+          ]));
+        }
+        const selectedAction = controls.action.read();
+        controls.action.input.replaceChildren(
+          element('option', { value: '', text: t('auditAll') }),
+          ...data.actions.map((action) => element('option', { value: action, text: action })),
+        );
+        controls.action.input.value = selectedAction;
+        previous.disabled = index === 0;
+        next.disabled = !nextCursor;
+        pageText.textContent = `${number(index + 1)} ${t('auditPage')}`;
+        status.textContent = `${t('auditMatched')} ${number(data.total)}${t('auditRows')} · ${t('auditShowing')} ${number(data.items.length)}${t('auditRows')}`;
+      } catch (error) {
+        if (requestRevision !== revision || generation !== app.generation) return;
+        if (initial) throw error;
+        if (error.status === 401) {
+          app.error(error, '/api/audit');
+          return;
+        }
+        status.textContent = t('auditLoadFailed');
+        errorBox.textContent = error.message || t('auditLoadFailed');
+        errorBox.hidden = false;
+        retry.hidden = false;
+      } finally {
+        if (requestRevision === revision && generation === app.generation) table.setAttribute('aria-busy', 'false');
+      }
+    }
+    async function apply() {
+      if (!form.reportValidity()) return;
+      const filters = Object.fromEntries(Object.entries(controls)
+        .map(([key, control]) => [key, String(control.read()).trim()]));
+      if (filters.from && filters.to && new Date(filters.from) > new Date(filters.to)) {
+        errorBox.textContent = t('auditInvalidDateRange');
+        errorBox.hidden = false;
+        return;
+      }
+      applied = filters;
+      app.auditFilters = { ...applied };
+      problems.setAttribute('aria-pressed', applied.level === 'problems' ? 'true' : 'false');
+      cursors = [null];
+      await load(null, 0);
+    }
+    form = element('form', {
+      class: 'or-audit-filters',
+      onsubmit: (event) => {
+        event.preventDefault();
+        return apply();
+      },
+    }, [
+      ...Object.values(controls).map((control) => control.node),
+      element('div', { class: 'or-actions or-audit-filter-actions' }, [
+        element('button', { type: 'submit', text: t('auditApply') }),
+        problems,
+        button('auditReset', () => {
+          Object.entries(controls).forEach(([key, control]) => {
+            let value = '';
+            if (key === 'limit') value = '50';
+            else if (['level', 'source'].includes(key)) value = 'all';
+            control.input.value = value;
+          });
+          return apply();
+        }, 'or-secondary'),
+      ]),
+    ]);
+    view.append(form, errorBox, element('div', { class: 'or-audit-toolbar' }, [
+      status, element('div', { class: 'or-actions' }, [previous, pageText, next, retry]),
+    ]), element('div', {
+      class: 'or-audit-scroll', tabindex: 0, role: 'region', 'aria-label': t('audit'),
+    }, [table]));
+    await load(null, 0, true);
+    return view;
+  }
+
+  static auditDetails(item) {
+    const previousFocus = document.activeElement;
+    const dialog = element('dialog', { class: 'off-record-dialog or-audit-dialog', 'aria-labelledby': 'or-audit-detail-title' }, [
+      element('h2', { id: 'or-audit-detail-title', text: `${t('recordDetails')} #${item.id}` }),
+      pairs([
+        ['actorId', item.actorDisplayName || (item.actorId === 'system' ? t('auditSystem') : t('auditUnknownMember'))],
+        ['auditActorId', item.actorId], ['action', item.action],
+        ['auditLevel', t(`auditLevel_${item.level}`)], ['createdAt', date(item.createdAt)],
+      ]),
+      element('pre', { text: JSON.stringify(item.details, null, 2), tabindex: 0, 'aria-label': t('recordDetails') }),
+      button('close', () => dialog.close(), 'or-secondary'),
+    ]);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (previousFocus?.isConnected) previousFocus.focus();
+    });
+    document.body.append(dialog);
+    dialog.showModal();
   }
 
   async records(path, title, management = false) {

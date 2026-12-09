@@ -1113,3 +1113,160 @@ body.off-record-page main > .section > div {
     scroll-behavior: auto !important;
   }
 }
+
+.off-record .or-audit-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.off-record .or-audit-filters .or-field {
+  margin: 0;
+  gap: 3px;
+}
+
+.off-record .or-audit-filters label {
+  font-size: 12px;
+}
+
+.off-record .or-audit-filters :is(input, select, button),
+.off-record .or-audit-toolbar button {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.off-record .or-audit-filter-actions {
+  grid-column: 1 / -1;
+}
+
+.off-record .or-audit-filter-actions button[aria-pressed="true"] {
+  border-color: var(--or-accent);
+  background: #eeeaff;
+  color: var(--or-accent);
+}
+
+.off-record .or-audit-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 8px;
+  font-size: 12px;
+}
+
+.off-record .or-audit-toolbar .or-actions,
+.off-record .or-audit-toolbar p {
+  margin: 0;
+}
+
+.off-record .or-audit-scroll {
+  /* Keep overlay scrollbars off the last row's actions. */
+  max-width: 100%;
+  padding-bottom: 16px;
+  overflow: auto;
+}
+
+.off-record .or-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.off-record .or-audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.off-record .or-audit-table :is(th, td) {
+  height: 25px;
+  padding: 0 5px;
+  border-bottom: 1px solid var(--or-border);
+  text-align: left;
+}
+
+.off-record .or-audit-table thead {
+  height: 30px;
+  background: #f5f6fa;
+}
+
+.off-record .or-audit-table tr:hover td {
+  background: #f5f6fa;
+}
+
+.off-record .or-audit-table button {
+  min-height: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.off-record .or-audit-action,
+.off-record .or-audit-summary {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.off-record .or-audit-actor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.off-record .or-audit-name {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.off-record .or-audit-actor code {
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.off-record .or-audit-level {
+  display: inline-block;
+  width: 72px;
+}
+
+.off-record .or-audit-level-error { color: #a31832; }
+.off-record .or-audit-level-warning { color: #875000; }
+.off-record .or-audit-level-notice { color: #5145cd; }
+.off-record .or-audit-level-info { color: #42604c; }
+
+.off-record .or-audit-table .or-audit-empty {
+  height: 60px;
+  text-align: center;
+}
+
+.off-record-dialog.or-audit-dialog {
+  width: min(1000px, calc(100vw - 32px));
+}
+
+.off-record-dialog.or-audit-dialog pre {
+  max-height: 55vh;
+  overflow: auto;
+  padding: 12px;
+  background: #f5f6fa;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (width <= 680px) {
+  .off-record .or-audit-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
