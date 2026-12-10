@@ -264,7 +264,7 @@ test('routes and permissions are deny-by-default, with non-delegable owner acces
 
 test('management groups keep independent tab permissions and existing route identities', () => {
   assert.deepEqual(MANAGEMENT_GROUPS.map(({ title, tabs }) => [title, tabs.map(([id]) => id)]), [
-    ['experienceSettings', ['admin/attendance', 'admin/activity', 'admin/gift']],
+    ['activityRewards', ['admin/attendance', 'admin/activity', 'admin/forumrewards']],
     ['levelAutomation', ['admin/nickname', 'admin/levelroles']],
     ['shopManagement', ['admin/products', 'admin/orders']],
   ]);

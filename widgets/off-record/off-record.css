@@ -864,6 +864,26 @@ body.off-record-page main > .section > div {
   gap: 16px;
 }
 
+.off-record .or-forum-tiers {
+  display: grid;
+  gap: 12px;
+}
+
+.off-record .or-forum-reward > .or-forum-tiers,
+.off-record .or-forum-reward > .or-field-label {
+  grid-column: 1 / -1;
+}
+
+.off-record .or-forum-tier {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 12px;
+  align-items: end;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f6f7fb;
+}
+
 .off-record .or-preview-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1011,7 +1031,8 @@ body.off-record-page main > .section > div {
 
 @media (width <= 760px) {
   .off-record .or-game-item,
-  .off-record .or-level-role {
+  .off-record .or-level-role,
+  .off-record .or-forum-tier {
     grid-template-columns: minmax(0, 1fr);
   }
 

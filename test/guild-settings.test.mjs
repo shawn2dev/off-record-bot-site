@@ -121,15 +121,15 @@ test('member navigation shows personal history, rankings and shop in order for a
 test('server operations navigation sorts Korean titles while preserving other groups, permissions and routes', async () => {
   const originalRoutes = ROUTES.map((route) => [...route]);
   const ownerRoutes = [
-    'admin/lifecycle', 'admin/games', 'admin/attendance', 'admin/xp', 'admin/raffle',
-    'admin/audit', 'admin/nickname', 'admin/logs', 'admin/products', 'admin',
+    'admin/lifecycle', 'admin/games', 'admin/xp', 'admin/raffle', 'admin/audit',
+    'admin/nickname', 'admin/logs', 'admin/products', 'admin/gift', 'admin', 'admin/attendance',
   ];
   await withDom(async () => {
     for (const [account, expected] of [
       [{ owner: true }, ownerRoutes],
       [{
         permissions: ['xp.adjust', 'nickname.manage', 'logs.manage', 'attendance.manage', 'guild.manage'],
-      }, ['admin/attendance', 'admin/xp', 'admin/nickname', 'admin/logs']],
+      }, ['admin/xp', 'admin/nickname', 'admin/logs', 'admin/attendance']],
     ]) {
       const app = {
         me: { ...account, user: { displayName: '회원' } },
@@ -151,10 +151,10 @@ test('server operations navigation sorts Korean titles while preserving other gr
         ['#/me', '#/ranking', '#/shop'],
       );
       if (account.owner) {
-        assert.equal(links.length, 10);
+        assert.equal(links.length, 11);
         assert.deepEqual(links.map((child) => child.textContent), [
-          'lifecycle', 'games', 'experienceSettings', 'xp', 'raffle', 'audit',
-          'levelAutomation', 'logs', 'shopManagement', 'summary',
+          'lifecycle', 'games', 'xp', 'raffle', 'audit',
+          'levelAutomation', 'logs', 'shopManagement', 'gift', 'summary', 'activityRewards',
         ].map((key) => t(key)));
         assert.deepEqual(
           app.nav.children.slice(1, management).map((child) => child.href),
@@ -188,7 +188,7 @@ test('grouped menus open permitted tabs and stay active for direct and nested ro
         assert.equal(denied['aria-current'], undefined);
       }
     }
-    for (const currentRoute of ['admin/gift', 'admin/levelroles', 'admin/orders', 'admin/nickname/logs']) {
+    for (const currentRoute of ['admin/forumrewards', 'admin/levelroles', 'admin/orders', 'admin/nickname/logs']) {
       const app = {
         me: { owner: true, user: { displayName: '오너' } },
         nav: new TestNode('nav'), account: new TestNode('div'), renderPending() {},

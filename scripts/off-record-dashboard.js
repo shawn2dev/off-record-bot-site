@@ -16,7 +16,7 @@ export { levelForXp } from './off-record-core.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const logLabels = {
-  purchase: 'purchaseLog', raffle: 'raffleLog', gift: 'giftLog', xp: 'xpLog',
+  purchase: 'purchaseLog', raffle: 'raffleLog', gift: 'giftLog', xp: 'xpLog', forum: 'forumLog',
 };
 const text = (value) => (value === undefined || value === null ? '—' : String(value));
 
@@ -1961,12 +1961,13 @@ export class Dashboard {
   }
 
   async settingsPage(section) {
-    const needsRoles = ['access', 'nickname', 'levelroles', 'games', 'raffle'].includes(section);
-    const [response, sectionRoles, channels, deliveries] = await Promise.all([
+    const needsRoles = ['access', 'nickname', 'levelroles', 'forumrewards', 'games', 'raffle'].includes(section);
+    const [response, sectionRoles, channels, deliveries, forums] = await Promise.all([
       this.client.request('/api/settings'),
       needsRoles ? this.getRoles() : [],
       section === 'logs' ? this.client.request('/api/channels') : null,
       section === 'logs' ? this.client.request('/api/logs') : null,
+      section === 'forumrewards' ? this.client.request('/api/forums') : null,
     ]);
     const record = response.sections?.[section];
     if (!record) {
@@ -1996,6 +1997,7 @@ export class Dashboard {
       const builders = {
         activity: (value, baseline) => Dashboard.activityFields(value, baseline, roles),
         levelroles: (value) => Dashboard.levelRoleFields(value, roles),
+        forumrewards: (value) => Dashboard.forumRewardFields(value, roles, forums.items),
         access: (value) => this.accessFields(value, roles),
         games: (value) => Dashboard.gameFields(value, roles),
         logs: (value) => Dashboard.logFields(value, channels.items),
@@ -2006,6 +2008,7 @@ export class Dashboard {
     }
     if (section === 'nickname') view.append(this.nicknameSyncPanel());
     if (section === 'levelroles') view.append(await this.levelRolesPanel());
+    if (section === 'forumrewards') view.append(await this.forumRewardsPanel(forums.items));
     if (section === 'logs') {
       view.append(card([
         p('logDeliveryHelp'),
@@ -2188,7 +2191,7 @@ export class Dashboard {
       } catch (error) {
         valid = false;
         let key = section === 'games' ? 'invalidGame' : 'invalid';
-        if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel']
+        if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel', 'invalidForumRewards']
           .includes(error.message)) key = error.message;
         validation.textContent = `${error.gameKind ? `${t(error.gameKind)}: ` : ''}${t(key)}`;
         validation.classList.add('or-error');
@@ -2257,7 +2260,7 @@ export class Dashboard {
         const result = await this.mutate(id, path, request, {
           method,
           keyed: product,
-          title: ['access', 'lifecycle', 'rolepolicy', 'activity', 'levelroles'].includes(section) ? 'danger' : 'save',
+          title: ['access', 'lifecycle', 'rolepolicy', 'activity', 'levelroles', 'forumrewards'].includes(section) ? 'danger' : 'save',
           preview: editor.preview ? editor.preview(current) : [
             p(section === 'access' ? 'accessHelp' : 'danger'), details(current),
           ],
@@ -2395,6 +2398,189 @@ export class Dashboard {
         })),
       ],
     };
+  }
+
+  static forumRewardFields(value, roles, forums) {
+    const selectableRoles = roles.map((role) => ({
+      ...role, dangerous: role.dangerous || role.productRegistered,
+    }));
+    const forumLabel = (forum) => (
+      forum ? `${forum.categoryName ? `${forum.categoryName} · ` : ''}#${forum.name}` : t('forumUnavailable')
+    );
+    const enabled = toggle('enabled', value.enabled);
+    const admins = roleField('forumAdminRoles', value.adminRoleIds, roles, { multiple: true });
+    const list = element('div');
+    const entries = [];
+    const notify = () => list.dispatchEvent(new Event('input', { bubbles: true }));
+    const addForum = button('addForumReward', () => {
+      if (entries.length >= 20) return;
+      appendForum({ channelId: '', roleMode: 'keep', tiers: [{ count: 10, xp: 0, roleId: null }] });
+      notify();
+    }, 'or-secondary');
+    function appendTier(entry, tier) {
+      const count = numeric('forumTierCount', tier.count, 1, 1000);
+      const xp = numeric('forumTierXp', tier.xp, 0, 1000000);
+      const role = roleField('forumTierRole', tier.roleId || '', selectableRoles, { restricted: true });
+      role.input.options[0].textContent = t('forumNoRole');
+      const node = element('div', { class: 'or-forum-tier' }, [count.node, xp.node, role.node]);
+      const row = {
+        node, count, xp, role,
+      };
+      node.append(button('removeForumTier', () => {
+        if (entry.tiers.length <= 1) return;
+        entry.tiers.splice(entry.tiers.indexOf(row), 1);
+        node.remove();
+        entry.addTier.disabled = entry.tiers.length >= 20;
+        notify();
+      }, 'or-secondary'));
+      entry.tiers.push(row);
+      entry.tierList.append(node);
+      entry.addTier.disabled = entry.tiers.length >= 20;
+    }
+    function appendForum(forum) {
+      const items = [
+        { id: '', label: t('chooseForum') },
+        ...forums.map((item) => ({
+          id: item.id,
+          label: `${forumLabel(item)}${item.readable ? '' : ` (${t('forumUnreadable')})`}`,
+          disabled: !item.readable,
+        })),
+      ];
+      if (forum.channelId && !items.some((item) => item.id === forum.channelId)) {
+        items.push({ id: forum.channelId, label: t('forumUnavailable'), disabled: true });
+      }
+      const channel = field('forumRewardForum', forum.channelId, { type: 'select', items, required: true });
+      const mode = field('forumRoleMode', forum.roleMode, {
+        type: 'select',
+        items: [
+          { id: 'keep', label: t('forumRoleModeKeep') },
+          { id: 'highest', label: t('forumRoleModeHighest') },
+        ],
+      });
+      const tierList = element('div', { class: 'or-forum-tiers' });
+      const node = element('fieldset', { class: 'or-level-role or-forum-reward' }, [
+        element('legend', { text: t('forumRewardRule') }), channel.node, mode.node,
+        element('span', { class: 'or-field-label', text: t('forumTier') }), tierList,
+      ]);
+      const entry = {
+        node, channel, mode, tierList, tiers: [], original: forum,
+      };
+      entry.addTier = button('addForumTier', () => {
+        if (entry.tiers.length >= 20) return;
+        const last = entry.tiers.at(-1);
+        const count = (last ? Number(last.count.input.value) || 0 : 0) + 10;
+        appendTier(entry, { count, xp: 0, roleId: null });
+        notify();
+      }, 'or-secondary');
+      node.append(entry.addTier, button('removeForumReward', () => {
+        entries.splice(entries.indexOf(entry), 1);
+        node.remove();
+        addForum.disabled = entries.length >= 20;
+        notify();
+      }, 'or-secondary'));
+      forum.tiers.forEach((tier) => appendTier(entry, tier));
+      entries.push(entry);
+      list.append(node);
+      addForum.disabled = entries.length >= 20;
+    }
+    value.forums.forEach(appendForum);
+    const read = () => ({
+      enabled: enabled.read(),
+      adminRoleIds: admins.read(),
+      forums: entries.map((entry) => {
+        const channelId = entry.channel.read();
+        const next = {
+          channelId,
+          roleMode: entry.mode.read(),
+          tiers: entry.tiers.map((row) => ({
+            count: row.count.read(),
+            xp: row.xp.read(),
+            roleId: row.role.read() || null,
+          })),
+        };
+        if (entry.original.addedAt !== undefined && entry.original.channelId === channelId) {
+          next.addedAt = entry.original.addedAt;
+        }
+        return next;
+      }),
+    });
+    return {
+      nodes: [
+        p('forumrewardsHelp'), p('forumrewardsRules'), p('forumrewardsActivation'),
+        enabled.node, admins.node, p('forumAdminRolesHelp', 'or-muted'), list, addForum,
+      ],
+      draftLayout: 'forum-rewards-v1',
+      read,
+      validate: (next) => {
+        const roleIds = next.forums.flatMap((forum) => (
+          forum.tiers.map((tier) => tier.roleId).filter(Boolean)
+        ));
+        const invalid = next.forums.length > 20
+          || new Set(next.forums.map((forum) => forum.channelId)).size !== next.forums.length
+          || new Set(roleIds).size !== roleIds.length
+          || next.forums.some((forum, index) => {
+            const entry = entries[index];
+            const known = forums.find((item) => item.id === forum.channelId);
+            const unchanged = forum.channelId && forum.channelId === entry.original.channelId;
+            return !forum.channelId || (!unchanged && !known?.readable)
+              || !forum.tiers.length || forum.tiers.length > 20
+              || forum.tiers.some((tier, position) => (
+                !integer(tier.count, 1) || tier.count > 1000
+                || !integer(tier.xp) || tier.xp > 1000000
+                || (position > 0 && tier.count <= forum.tiers[position - 1].count)
+                || (tier.xp === 0 && !tier.roleId)
+                || (next.enabled && tier.roleId
+                  && !safeRole(selectableRoles.find(({ id }) => id === tier.roleId)))
+              ));
+          });
+        if (invalid) throw new Error('invalidForumRewards');
+      },
+      preview: (next) => [
+        p('forumrewardsConfirm'),
+        pairs([['enabled', t(next.enabled ? 'enabled' : 'disabled')]]),
+        ...next.forums.flatMap((forum) => [
+          element('p', {
+            text: `${forumLabel(forums.find(({ id }) => id === forum.channelId))} · ${t(forum.roleMode === 'highest' ? 'forumRoleModeHighest' : 'forumRoleModeKeep')}`,
+          }),
+          ...forum.tiers.map((tier) => element('p', {
+            class: 'or-muted',
+            text: `${number(tier.count)} · ${xpNumber(tier.xp)}${tier.roleId ? ` · ${roles.find(({ id }) => id === tier.roleId)?.name || t('roleUnavailable')}` : ''}`,
+          })),
+        ]),
+      ],
+    };
+  }
+
+  async forumRewardsPanel(forums) {
+    const data = await this.client.request('/api/forumrewards/status');
+    const forumName = (id) => {
+      const forum = forums.find((item) => item.id === id);
+      return forum ? `#${forum.name}` : t('forumUnavailable');
+    };
+    let access = p('forumContentUnknown', 'or-muted');
+    if (data.contentAccess === false) access = p('forumContentMissing', 'or-error');
+    if (data.contentAccess === true) access = null;
+    return card([
+      heading('forumRewardStatus'),
+      access,
+      pairs([
+        ['forumTrackedPosts', number(data.posts)],
+        ['forumRevokedPosts', number(data.revoked)],
+        ['forumPendingChecks', number(data.pending)],
+      ]),
+      heading('forumRecent', 3),
+      data.recent.length ? element('div', {}, data.recent.map((item) => element('p', {
+        text: [
+          memberDisplayName(item),
+          forumName(item.forumId),
+          `${number(item.threshold)}`,
+          item.xp ? xpNumber(item.xp) : null,
+          t(item.revokedAt ? 'forumRevoked' : 'forumAwarded'),
+          date(item.revokedAt || item.awardedAt),
+        ].filter(Boolean).join(' · '),
+      }))) : p('forumNoRecent', 'or-muted'),
+      button('refresh', () => this.render(), 'or-secondary'),
+    ]);
   }
 
   async levelRolesPanel() {
@@ -3405,6 +3591,7 @@ function permissionLabel(id) {
     'gift.manage': 'gift',
     'nickname.manage': 'nickname',
     'levelroles.manage': 'levelroles',
+    'forumrewards.manage': 'forumrewards',
     'games.manage': 'games',
     'raffle.manage': 'raffle',
     'raffle.execute': 'executeRaffle',

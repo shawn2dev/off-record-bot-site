@@ -146,12 +146,12 @@ test('log settings show channel/category names, allow shared channels and disabl
       { id: '123456789012346001', name: '▸역할구매로그', categoryName: '서버 기록', sendable: true },
       { id: '123456789012346002', name: '권한 없음', categoryName: null, sendable: false },
     ];
-    const value = { purchase: channels[0].id, raffle: channels[0].id, gift: null, xp: null };
+    const value = { purchase: channels[0].id, raffle: channels[0].id, gift: null, xp: null, forum: null };
     const editor = Dashboard.logFields(value, channels);
     assert.deepEqual(editor.read(), value);
     editor.validate(editor.read());
     const selects = descendants(editor.nodes).filter((node) => node.tagName === 'SELECT');
-    assert.equal(selects.length, 4);
+    assert.equal(selects.length, 5);
     assert.ok(selects.every((select) => select.options[1].textContent === '서버 기록 · #▸역할구매로그'));
     assert.ok(selects.every((select) => select.options[2].disabled === ''));
     assert.ok(editor.preview(value).some((node) => node.textContent.includes('▸역할구매로그')));
@@ -162,6 +162,40 @@ test('log settings show channel/category names, allow shared channels and disabl
     assert.equal(missing.read().purchase, '999999999999999999');
     assert.throws(() => missing.validate(missing.read()), /invalidLogChannel/);
     assert.throws(() => editor.validate({ ...value, xp: channels[1].id }), /invalidLogChannel/);
+  });
+});
+
+test('forum reward settings keep activation times, enforce ascending tiers and readable forums', async () => {
+  await withDom(() => {
+    const forums = [
+      { id: '123456789012347001', name: '사진전', categoryName: '커뮤니티', readable: true },
+      { id: '123456789012347002', name: '비공개', categoryName: null, readable: false },
+    ];
+    const value = {
+      enabled: true,
+      adminRoleIds: [roles[0].id],
+      forums: [{
+        channelId: forums[0].id,
+        roleMode: 'highest',
+        addedAt: 1700000000000,
+        tiers: [{ count: 10, xp: 100, roleId: null }, { count: 20, xp: 0, roleId: roles[0].id }],
+      }],
+    };
+    const editor = Dashboard.forumRewardFields(value, roles, forums);
+    assert.deepEqual(editor.read(), value);
+    editor.validate(editor.read());
+    assert.ok(editor.preview(value).some((node) => node.textContent.includes('커뮤니티 · #사진전')));
+    const tierOrder = structuredClone(value);
+    tierOrder.forums[0].tiers[1].count = 5;
+    assert.throws(() => editor.validate(tierOrder), /invalidForumRewards/);
+    const empty = structuredClone(value);
+    empty.forums[0].tiers[0].xp = 0;
+    assert.throws(() => editor.validate(empty), /invalidForumRewards/);
+    const forumSelect = descendants(editor.nodes).find((node) => node.name === 'forumRewardForum');
+    assert.equal(forumSelect.options.find((option) => option.value === forums[1].id).disabled, '');
+    forumSelect.value = forums[1].id;
+    assert.equal(editor.read().forums[0].addedAt, undefined);
+    assert.throws(() => editor.validate(editor.read()), /invalidForumRewards/);
   });
 });
 
@@ -176,7 +210,7 @@ test('log route requires delegatable logs.manage and loads settings, fresh chann
     const app = {
       client: { request: async (path) => {
         requests.push(path);
-        if (path === '/api/settings') return { sections: { logs: { version: 0, value: { purchase: null, raffle: null, gift: null, xp: null } } } };
+        if (path === '/api/settings') return { sections: { logs: { version: 0, value: { purchase: null, raffle: null, gift: null, xp: null, forum: null } } } };
         if (path === '/api/channels') return { items: [] };
         return { items: [{ kind: 'gift', pending: 2, failed: 1 }] };
       } },

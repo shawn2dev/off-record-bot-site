@@ -8,6 +8,7 @@ export const ROUTES = [
   ['me', 'me'], ['ranking', 'ranking'], ['shop', 'shop'],
   ['admin', 'summary', 'admin.view'], ['admin/attendance', 'attendance', 'attendance.manage'],
   ['admin/activity', 'activity', 'activity.manage'],
+  ['admin/forumrewards', 'forumrewards', 'forumrewards.manage'],
   ['admin/lifecycle', 'lifecycle', 'lifecycle.manage'], ['admin/gift', 'gift', 'gift.manage'],
   ['admin/nickname', 'nickname', 'nickname.manage'], ['admin/games', 'games', 'games.manage'],
   ['admin/levelroles', 'levelroles', 'levelroles.manage'],
@@ -24,11 +25,11 @@ export const ROUTES = [
 
 export const MANAGEMENT_GROUPS = [
   {
-    title: 'experienceSettings',
+    title: 'activityRewards',
     tabs: [
       ['admin/attendance', 'attendanceTab'],
       ['admin/activity', 'activity'],
-      ['admin/gift', 'giftTab'],
+      ['admin/forumrewards', 'forumRewardTab'],
     ],
   },
   {
