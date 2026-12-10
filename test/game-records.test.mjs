@@ -204,7 +204,7 @@ test('ledger XP rounds after milli-XP conversion without inventing missing rows 
       items: [
         { id: 1, amountMilli: -1500, balanceAfterMilli: 950, details: { netXp: -1.5 } },
         { id: 2, amountXp: 12.625, balanceAfterXp: 0.49 },
-        { id: 3 },
+        { id: 1234567 },
       ],
     };
     const original = JSON.stringify(data);
@@ -215,7 +215,25 @@ test('ledger XP rounds after milli-XP conversion without inventing missing rows 
     assert.ok(pairs[1].textContent.includes(`${t('amountXp')}13${t('balanceAfter')}0`));
     assert.ok(!pairs[2].textContent.includes(t('amountXp')));
     assert.ok(!pairs[2].textContent.includes(t('balanceAfter')));
+    assert.ok(pairs[2].textContent.includes(`${t('id')}1234567`));
     assert.match(view.textContent, /-1\.5/);
+    assert.equal(JSON.stringify(data), original);
+  });
+});
+
+test('level-role synchronization counts use thousands separators without changing returned data', async () => {
+  await withDom(async () => {
+    const instance = app();
+    const data = {
+      sweep: { active: false },
+      counts: { pending: 1200, processing: 34, review: 2345, completed: 1234567 },
+    };
+    const original = JSON.stringify(data);
+    instance.client = { request: async () => data };
+    const view = await instance.levelRolesPanel();
+    for (const [key, expected] of [
+      ['levelRolePending', '1,234'], ['levelRoleReview', '2,345'], ['levelRoleCompleted', '1,234,567'],
+    ]) assert.ok(view.textContent.includes(`${t(key)}${expected}`));
     assert.equal(JSON.stringify(data), original);
   });
 });

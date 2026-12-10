@@ -1565,7 +1565,8 @@ export class Dashboard {
           preview: prepared.preview || (() => [
             p('danger'),
             pairs(Object.entries(memberPresentation(body, this.memberNames)).map(([key, value]) => [
-              key === 'userId' ? 'targetMember' : key, t(String(value)),
+              key === 'userId' ? 'targetMember' : key,
+              typeof value === 'number' ? number(value) : t(String(value)),
             ])),
           ]),
         });
@@ -2403,9 +2404,9 @@ export class Dashboard {
       heading('levelRoleSync'),
       p(data.sweep.active ? 'levelRoleSyncRunning' : 'levelRoleSyncHelp'),
       pairs([
-        ['levelRolePending', (counts.pending || 0) + (counts.processing || 0)],
-        ['levelRoleReview', counts.review || 0],
-        ['levelRoleCompleted', counts.completed || 0],
+        ['levelRolePending', number((counts.pending || 0) + (counts.processing || 0))],
+        ['levelRoleReview', number(counts.review || 0)],
+        ['levelRoleCompleted', number(counts.completed || 0)],
       ]),
       counts.review ? p('levelRoleReviewHelp', 'or-error') : null,
       button('levelRoleRetry', async () => {

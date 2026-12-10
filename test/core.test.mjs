@@ -59,6 +59,9 @@ test('XP formatting uses Math.round without signed zero while generic decimal fo
   assert.equal(xpNumber(-0.49, { signDisplay: 'exceptZero' }), '0');
   assert.equal(xpNumber(1.5, { signDisplay: 'exceptZero' }), '+2');
   assert.equal(number(12.345), '12.345');
+  assert.equal(number(1234567.89), '1,234,567.89');
+  assert.equal(number(-1234567), '-1,234,567');
+  assert.equal(xpNumber(-1234.6), '-1,235');
 });
 
 test('experience adjustment supports exact assignment, zero only for assignment, and restored drafts', () => {

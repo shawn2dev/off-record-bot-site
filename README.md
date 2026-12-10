@@ -376,6 +376,9 @@ including balances, rankings, records, results and previews. This only changes
 presentation: API values, raw diagnostic details, financial calculations and
 editable configuration values retain their precision. Net XP has no signed zero,
 and rates and multipliers retain their existing decimal formatting.
+Human-readable numbers use three-digit comma grouping, including counts in
+management previews and level-role synchronization status. IDs, dates, links,
+user-written text, raw diagnostic JSON and numeric input values are not rewritten.
 The records include all historically committed game rounds across settings,
 membership and XP resets, not just the current page or current settings.
 Personal reads use `GET /api/games/records` and cannot target another member.
