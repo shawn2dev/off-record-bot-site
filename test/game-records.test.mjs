@@ -6,7 +6,9 @@ import { gameRecords, member } from './fixtures.mjs';
 import { t } from '../scripts/off-record-locale.js';
 
 class TestNode {
-  constructor(tag) { this.tagName = tag?.toUpperCase(); this.children = []; this.listeners = {}; }
+  constructor(tag) {
+    this.tagName = tag?.toUpperCase(); this.children = []; this.listeners = {}; this.dataset = {};
+  }
 
   setAttribute(key, value) { this[key] = String(value); }
 
@@ -15,6 +17,8 @@ class TestNode {
   get textContent() { return this.text ?? this.children.map((child) => child.textContent).join(''); }
 
   append(...children) { this.children.push(...children); }
+
+  replaceChildren(...children) { this.children = children; this.text = undefined; }
 
   addEventListener(key, value) { this.listeners[key] = value; }
 }
@@ -104,8 +108,8 @@ test('summary displays mean and median XP from the authenticated API alongside e
     } };
     const view = await instance.summary();
     assert.deepEqual(requests, ['/api/admin/summary']);
-    assert.match(view.textContent, /평균 경험치26\.5/);
-    assert.match(view.textContent, /중앙값 경험치2\.5/);
+    assert.match(view.textContent, /평균 경험치27/);
+    assert.match(view.textContent, /중앙값 경험치3/);
     assert.match(view.textContent, /전체 보유 경험치106/);
     assert.match(view.textContent, /대기 주문2/);
     assert.match(view.textContent, /서버 전체 게임 전적/);
@@ -148,6 +152,100 @@ test('personal records retain four metrics without duplicate rank pairs and load
       ['1,000 xp', '5', '24 일', '8 일']);
     assert.ok(view.children.every((node) => node.className !== 'or-pairs'));
     assert.ok(view.textContent.indexOf(t('gameRecords')) < view.textContent.indexOf('구매기록'));
+  });
+});
+
+test('balances and purchase/refund history round XP without changing precise API records', async () => {
+  await withDom(async () => {
+    const instance = app();
+    const data = {
+      items: [{
+        id: 1, product: { title: '역할' }, state: 'refunded',
+        amountXp: 12.625, refundXp: 12.625,
+      }],
+    };
+    const original = JSON.stringify(data);
+    instance.client = { request: async () => data };
+    const metrics = instance.metrics({ ...member.profile, xp: 1000.625 });
+    assert.match(metrics.textContent, /1,001 xp/);
+    const records = await instance.records('/api/orders', 'orders');
+    assert.match(records.textContent, /필요 경험치13 xp/);
+    assert.doesNotMatch(records.textContent, /12\.625/);
+    assert.equal(JSON.stringify(data), original);
+  });
+});
+
+test('XP rankings round both leaderboard and personal values while attendance remains in days', async () => {
+  await withDom(async () => {
+    const instance = app();
+    const data = {
+      items: [{ rank: 1, xp: 1000.625, total: 25 }],
+      own: { rank: 2, xp: 0.49, total: 3 },
+    };
+    const original = JSON.stringify(data);
+    instance.client = { request: async () => data };
+    instance.error = (error) => { throw error; };
+    const view = await instance.rankings();
+    assert.match(view.textContent, /1,001 xp/);
+    assert.match(view.textContent, /0 xp/);
+    assert.doesNotMatch(view.textContent, /1,000\.625|0\.49/);
+    const tabs = descendants(view).filter((node) => node.role === 'tab');
+    await tabs[1].listeners.click();
+    assert.match(view.textContent, /25 일/);
+    assert.match(view.textContent, /3 일/);
+    assert.equal(JSON.stringify(data), original);
+  });
+});
+
+test('ledger XP rounds after milli-XP conversion without inventing missing rows or rounding raw details', async () => {
+  await withDom(async () => {
+    const instance = app();
+    const data = {
+      items: [
+        { id: 1, amountMilli: -1500, balanceAfterMilli: 950, details: { netXp: -1.5 } },
+        { id: 2, amountXp: 12.625, balanceAfterXp: 0.49 },
+        { id: 3 },
+      ],
+    };
+    const original = JSON.stringify(data);
+    instance.client = { request: async () => data };
+    const view = await instance.records('/api/ledger', 'ledger');
+    const pairs = descendants(view).filter((node) => node.tagName === 'DL');
+    assert.ok(pairs[0].textContent.includes(`${t('amountXp')}-1${t('balanceAfter')}1`));
+    assert.ok(pairs[1].textContent.includes(`${t('amountXp')}13${t('balanceAfter')}0`));
+    assert.ok(!pairs[2].textContent.includes(t('amountXp')));
+    assert.ok(!pairs[2].textContent.includes(t('balanceAfter')));
+    assert.match(view.textContent, /-1\.5/);
+    assert.equal(JSON.stringify(data), original);
+  });
+});
+
+test('action results round displayed XP without changing request bodies or precise diagnostic details', async () => {
+  await withDom(async () => {
+    const instance = app();
+    const response = {
+      amountXp: 12.625, feeXp: 0.375, receivedXp: 12.25,
+      payoutXp: 1.5, netXp: -1.5, profile: { xp: 4.5, level: 0 }, totalXp: 13.5,
+      winners: [{ amountXp: 2.5 }],
+    };
+    const original = JSON.stringify(response);
+    const bodies = [];
+    instance.client = { draft: () => undefined };
+    instance.mutate = async (id, path, body) => { bodies.push(body); return response; };
+    instance.refreshMember = async () => false;
+    instance.error = (error) => { throw error; };
+    const form = instance.actionForm('test', [], 'playGame', () => ({ amount: 2 }), '/api/games/slots');
+    form.reportValidity = () => true;
+    await form.listeners.submit({ preventDefault() {} });
+    const values = descendants(form).find((node) => node.tagName === 'DL').textContent;
+    for (const [key, value] of [
+      ['amount', 13], ['fee', 0], ['recipientGets', 12], ['payout', 2],
+      ['netXp', -1], ['balance', 5], ['totalXp', 14],
+    ]) assert.ok(values.includes(`${t(key)}${value} xp`));
+    assert.match(descendants(form).find((node) => node.tagName === 'LI').textContent, /3 xp/);
+    assert.match(form.textContent, /12\.625/);
+    assert.deepEqual(bodies, [{ amount: 2 }]);
+    assert.equal(JSON.stringify(response), original);
   });
 });
 

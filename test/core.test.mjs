@@ -8,7 +8,7 @@ import {
   MANAGEMENT_GROUPS, managementGroup, managementTabs,
 } from '../scripts/off-record-core.js';
 import { Dashboard, levelForXp } from '../scripts/off-record-dashboard.js';
-import ko, { t, number } from '../scripts/off-record-locale.js';
+import ko, { t, number, xpNumber } from '../scripts/off-record-locale.js';
 
 test('new product order uses the selected category maximum including disabled products and an empty category starts at zero', () => {
   const items = [
@@ -47,6 +47,18 @@ test('member and administrator labels use experience terminology and lowercase x
   assert.equal(t('migrationBalances'), '이전 경험치 설정');
   assert.equal(`${number(1234)} ${t('xpUnit')}`, '1,234 xp');
   assert.equal(`${number(-0.001)} ${t('xpUnit')}`, '-0.001 xp');
+});
+
+test('XP formatting uses Math.round without signed zero while generic decimal formatting stays precise', () => {
+  for (const [value, expected] of [
+    [0.001, '0'], [0.499, '0'], [0.5, '1'], [1.5, '2'],
+    [-0.001, '0'], [-0.5, '0'], [-1.5, '-1'], [-1.501, '-2'],
+    [1234.5, '1,235'],
+  ]) assert.equal(xpNumber(value), expected);
+  assert.equal(xpNumber(0.49, { signDisplay: 'exceptZero' }), '0');
+  assert.equal(xpNumber(-0.49, { signDisplay: 'exceptZero' }), '0');
+  assert.equal(xpNumber(1.5, { signDisplay: 'exceptZero' }), '+2');
+  assert.equal(number(12.345), '12.345');
 });
 
 test('experience adjustment supports exact assignment, zero only for assignment, and restored drafts', () => {

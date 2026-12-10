@@ -8,7 +8,9 @@ import {
   validActivitySettings, validLevelRoleSettings, xpForLevel, levelForXp,
   managementGroup, managementTabs,
 } from './off-record-core.js';
-import { t, number, date } from './off-record-locale.js';
+import {
+  t, number, xpNumber, date,
+} from './off-record-locale.js';
 
 export { levelForXp } from './off-record-core.js';
 
@@ -281,7 +283,7 @@ function requestDetails(request, names) {
     values.push(['product', request.summary?.title ?? t('roleProduct')]);
     if (request.summary?.roleName) values.push(['role', request.summary.roleName]);
     if (request.summary?.priceXp !== undefined) {
-      values.push(['price', `${number(request.summary.priceXp)} ${t('xpUnit')}`]);
+      values.push(['price', `${xpNumber(request.summary.priceXp)} ${t('xpUnit')}`]);
     }
   } else if (request.path === '/api/owner/guild') {
     values.push(['targetGuild', request.summary?.guildName ?? request.body.guildId]);
@@ -293,11 +295,11 @@ function requestDetails(request, names) {
       ['adjustmentRole', request.summary?.roleName ?? request.body.roleId],
       ['affectedMembers', number(request.summary?.memberCount)],
       ['operation', t(request.body.operation)],
-      ['perMemberXp', `${number(request.body.amount)} ${t('xpUnit')}`],
+      ['perMemberXp', `${xpNumber(request.body.amount)} ${t('xpUnit')}`],
       ['reason', request.body.reason],
     );
   } else {
-    values.push(['amount', `${number(request.body.amount)} ${t('xpUnit')}`]);
+    values.push(['amount', `${xpNumber(request.body.amount)} ${t('xpUnit')}`]);
     if (request.path === '/api/gifts') {
       values.push(['targetMember', memberDisplayName({
         userId: request.body.userId, displayName: names?.[request.body.userId],
@@ -322,20 +324,20 @@ function resultView(result) {
   if (result.operation === 'remove' && result.zeroedCount !== undefined) {
     values.push(['zeroedMembers', number(result.zeroedCount)]);
   }
-  if (result.amountXp !== undefined) values.push(['amount', `${number(result.amountXp)} ${t('xpUnit')}`]);
-  if (result.feeXp !== undefined) values.push(['fee', `${number(result.feeXp)} ${t('xpUnit')}`]);
-  if (result.receivedXp !== undefined) values.push(['recipientGets', `${number(result.receivedXp)} ${t('xpUnit')}`]);
-  if (result.payoutXp !== undefined) values.push(['payout', `${number(result.payoutXp)} ${t('xpUnit')}`]);
-  if (result.netXp !== undefined) values.push(['netXp', `${number(result.netXp)} ${t('xpUnit')}`]);
+  if (result.amountXp !== undefined) values.push(['amount', `${xpNumber(result.amountXp)} ${t('xpUnit')}`]);
+  if (result.feeXp !== undefined) values.push(['fee', `${xpNumber(result.feeXp)} ${t('xpUnit')}`]);
+  if (result.receivedXp !== undefined) values.push(['recipientGets', `${xpNumber(result.receivedXp)} ${t('xpUnit')}`]);
+  if (result.payoutXp !== undefined) values.push(['payout', `${xpNumber(result.payoutXp)} ${t('xpUnit')}`]);
+  if (result.netXp !== undefined) values.push(['netXp', `${xpNumber(result.netXp)} ${t('xpUnit')}`]);
   if (result.reason) values.push(['reason', result.reason]);
   if (result.profile) {
-    values.push(['balance', `${number(result.profile.xp)} ${t('xpUnit')}`], ['level', number(result.profile.level)]);
+    values.push(['balance', `${xpNumber(result.profile.xp)} ${t('xpUnit')}`], ['level', number(result.profile.level)]);
   }
-  if (result.totalXp !== undefined) values.push(['totalXp', `${number(result.totalXp)} ${t('xpUnit')}`]);
+  if (result.totalXp !== undefined) values.push(['totalXp', `${xpNumber(result.totalXp)} ${t('xpUnit')}`]);
   const node = element('div', { class: 'or-result' }, [pairs(values)]);
   if (Array.isArray(result.winners)) {
     node.append(element('ol', {}, result.winners.map((winner) => element('li', {
-      text: `${memberDisplayName(winner)} · ${number(winner.amountXp)} ${t('xpUnit')}`,
+      text: `${memberDisplayName(winner)} · ${xpNumber(winner.amountXp)} ${t('xpUnit')}`,
     }))));
   }
   node.append(element('details', {}, [
@@ -404,7 +406,7 @@ export function gameRecordsView(data, server = false) {
     || !['slots', 'wheel', 'oddEven', 'dice'].every((game) => (
       data.games.filter((record) => record.game === game && valid(record)).length === 1
     ))) throw new Error(t('gameRecordsInvalid'));
-  const xp = (value, signed = false) => `${number(Math.round(value), {
+  const xp = (value, signed = false) => `${xpNumber(value, {
     maximumFractionDigits: 0, signDisplay: signed ? 'exceptZero' : 'auto',
   })} ${t('xpUnit')}`;
   const rate = (value) => `${number(value, {
@@ -999,7 +1001,7 @@ export class Dashboard {
 
   metrics(profile = this.me.profile, attendance = this.me.attendance) {
     return element('div', { class: 'or-metrics' }, [
-      card([p('balance'), element('strong', { text: `${number(profile?.xp)} ${t('xpUnit')}` })]),
+      card([p('balance'), element('strong', { text: `${xpNumber(profile?.xp)} ${t('xpUnit')}` })]),
       card([p('level'), element('strong', { text: number(profile?.level) })]),
       card([p('total'), element('strong', { text: `${number(attendance?.total)} ${t('day')}` })]),
       card([p('streak'), element('strong', { text: `${number(attendance?.streak)} ${t('day')}` })]),
@@ -1034,8 +1036,8 @@ export class Dashboard {
           element('h3', { text: product.title }),
           element('p', { class: 'or-description', text: product.description }),
           pairs([
-            ['price', `${number(product.priceXp)} ${t('xpUnit')}`], ['role', product.roleName ?? t('missingRole')],
-            ['afterBalance', `${number(remaining)} ${t('xpUnit')}`],
+            ['price', `${xpNumber(product.priceXp)} ${t('xpUnit')}`], ['role', product.roleName ?? t('missingRole')],
+            ['afterBalance', `${xpNumber(remaining)} ${t('xpUnit')}`],
             ['afterLevel', product.expectedLevel ?? levelForXp(Math.max(0, remaining), data.levelFormula)],
           ]), p('purchaseHelp'),
         ];
@@ -1060,7 +1062,7 @@ export class Dashboard {
         element('h3', { text: product.title }),
         element('p', { class: 'or-description', text: product.description }),
         element('span', { class: 'or-muted', text: `${t('role')} · ${product.roleName ?? t('missingRole')}` }),
-        element('strong', { class: 'or-price', text: `${number(product.priceXp)} ${t('xpUnit')}` }),
+        element('strong', { class: 'or-price', text: `${xpNumber(product.priceXp)} ${t('xpUnit')}` }),
         buyButton,
       ], 'or-product'));
     });
@@ -1103,13 +1105,13 @@ export class Dashboard {
         const rows = (data.items || []).slice(0, 10).map((item) => element('li', { class: 'or-ranking-row' }, [
           element('strong', { text: number(item.rank) }),
           element('span', { text: memberDisplayName(item) }),
-          element('span', { text: `${number(rankValue(item))} ${kind === 'xp' ? t('xpUnit') : t('day')}` }),
+          element('span', { text: `${(kind === 'xp' ? xpNumber : number)(rankValue(item))} ${kind === 'xp' ? t('xpUnit') : t('day')}` }),
         ]));
         result.replaceChildren(
           rows.length ? element('ol', { class: 'or-ranking-list' }, rows) : p('empty'),
           data.own ? card([heading('myRank'), pairs([
             ['rank', number(data.own.rank)],
-            [kind === 'xp' ? 'amount' : kind, `${number(rankValue(data.own))} ${t(kind === 'xp' ? 'xpUnit' : 'day')}`],
+            [kind === 'xp' ? 'amount' : kind, `${(kind === 'xp' ? xpNumber : number)(rankValue(data.own))} ${t(kind === 'xp' ? 'xpUnit' : 'day')}`],
           ])]) : p('noRank'),
         );
       } catch (error) {
@@ -1396,23 +1398,25 @@ export class Dashboard {
           'migration.balances': 'migrationBalances',
           'migration.resume': 'migrationResume',
         }[kind];
+        const amount = item.amountXp ?? item.amount
+          ?? ((item.amountMilli ?? item.deltaMilli) === undefined
+            ? undefined : (item.amountMilli ?? item.deltaMilli) / 1000);
+        const balance = item.balanceAfterXp ?? item.balanceAfter
+          ?? (item.balanceAfterMilli === undefined ? undefined : item.balanceAfterMilli / 1000);
         const values = (personalPurchase ? [
           ['orderId', item.id],
           ['product', item.product?.title || item.productTitle || item.title || t('roleProduct')],
           ['status', state === 'completed' ? t('purchased') : translatedStatus(state)],
-          ['price', item.amountXp === undefined ? undefined : `${number(item.amountXp)} ${t('xpUnit')}`],
+          ['price', item.amountXp === undefined ? undefined : `${xpNumber(item.amountXp)} ${t('xpUnit')}`],
           ['refundXp', ['refunded', 'refund_forfeited'].includes(state)
-            && item.refundXp !== undefined ? `${number(item.refundXp)} ${t('xpUnit')}` : undefined],
+            && item.refundXp !== undefined ? `${xpNumber(item.refundXp)} ${t('xpUnit')}` : undefined],
           ['createdAt', item.createdAt ? date(item.createdAt) : undefined],
         ] : [
           ['id', item.id], ['name', item.title || item.product?.title || item.productTitle || item.displayName],
           ['kind', typeof migrationLabel === 'string' ? t(migrationLabel) : kind],
           ['status', translatedStatus(item.status || item.state)],
-          ['amountXp', item.amountXp ?? item.amount
-            ?? ((item.amountMilli ?? item.deltaMilli) === undefined
-              ? undefined : (item.amountMilli ?? item.deltaMilli) / 1000)],
-          ['balanceAfter', item.balanceAfterXp ?? item.balanceAfter
-            ?? (item.balanceAfterMilli === undefined ? undefined : item.balanceAfterMilli / 1000)],
+          ['amountXp', amount === undefined ? undefined : xpNumber(amount)],
+          ['balanceAfter', balance === undefined ? undefined : xpNumber(balance)],
           ['targetMember', item.userId ? memberDisplayName(item) : undefined],
           ['actorId', item.actorId ? memberDisplayName(item, 'actorId') : undefined],
           ['reason', item.reason || item.error || item.errorCode],
@@ -1497,7 +1501,9 @@ export class Dashboard {
     const values = metrics.filter((key) => data[key] !== undefined);
     return element('div', {}, [
       element('div', { class: 'or-grid' }, values.map((key) => (
-        card([p(key), element('strong', { class: 'or-stat', text: number(data[key]) })])
+        card([p(key), element('strong', {
+          class: 'or-stat', text: (key.endsWith('Xp') ? xpNumber : number)(data[key]),
+        })])
       ))),
       values.length ? null : p('empty'), button('refresh', () => this.render(), 'or-secondary'),
       data.averageBalanceXp === undefined || data.medianBalanceXp === undefined
@@ -2452,7 +2458,7 @@ export class Dashboard {
       }
       if (section === 'gift') {
         const fee = Math.floor(Math.round(fields[1].read() * 100) / 100);
-        preview.replaceChildren(pairs([['amount', `100 ${t('xpUnit')}`], ['fee', fee], ['recipientGets', 100 - fee]]));
+        preview.replaceChildren(pairs([['amount', `100 ${t('xpUnit')}`], ['fee', xpNumber(fee)], ['recipientGets', xpNumber(100 - fee)]]));
       }
     };
     fields.forEach(({ input }) => input.addEventListener('input', updatePreview));
@@ -2521,8 +2527,8 @@ export class Dashboard {
     const rows = (next) => [0, 1, 2, 3, 5, 10, 20, 50, 100].map((level) => (
       element('tr', {}, [
         element('th', { scope: 'row', text: number(level) }),
-        element('td', { text: number(xpForLevel(level, baseline.levelFormula)) }),
-        element('td', { text: number(xpForLevel(level, next.levelFormula)) }),
+        element('td', { text: xpNumber(xpForLevel(level, baseline.levelFormula)) }),
+        element('td', { text: xpNumber(xpForLevel(level, next.levelFormula)) }),
         element('td', {
           text: number(level === 0 ? 0
             : xpForLevel(level, next.levelFormula) - xpForLevel(level - 1, next.levelFormula)),
@@ -2570,9 +2576,9 @@ export class Dashboard {
       preview: (next) => [
         p('activityChangeWarning'),
         pairs([
-          ['voiceXp', `${number(next.voiceXp)} ${t('xpUnit')}`],
+          ['voiceXp', `${xpNumber(next.voiceXp)} ${t('xpUnit')}`],
           ['voiceMuteReductionPercent', `${number(next.voiceMuteReductionPercent)}%`],
-          ['messageXp', `${number(next.messageXp)} ${t('xpUnit')}`],
+          ['messageXp', `${xpNumber(next.messageXp)} ${t('xpUnit')}`],
           ['messageCooldownSeconds', number(next.messageCooldownMs / 1000)],
           ['activityExcludedRoleIds', next.excludedRoleIds.map((id) => (
             roles.find((role) => role.id === id)?.name || `${t('roleUnavailable')} (${id})`
@@ -2781,10 +2787,10 @@ export class Dashboard {
         validateGame(next, kind);
         const calculated = gamePreview(next, sample.read(), kind);
         preview.replaceChildren(pairs([
-          ['pvpWinProfit', `${number(calculated.winProfitXp)} ${t('xpUnit')}`],
-          ['pvpLoss', `${number(calculated.lossXp)} ${t('xpUnit')}`],
+          ['pvpWinProfit', `${xpNumber(calculated.winProfitXp)} ${t('xpUnit')}`],
+          ['pvpLoss', `${xpNumber(calculated.lossXp)} ${t('xpUnit')}`],
           ...(kind === 'dice' ? [
-            ['pvpDrawReturn', `${number(calculated.drawReturnXp)} ${t('xpUnit')}`],
+            ['pvpDrawReturn', `${xpNumber(calculated.drawReturnXp)} ${t('xpUnit')}`],
             ['drawFeePercent', `${number(next.drawFeePercent)}%`],
           ] : []),
         ]));
@@ -2894,8 +2900,8 @@ export class Dashboard {
           preview.replaceChildren(
             ...(editorGuide ? [editorGuide] : []),
             pairs([
-              ['actualRtp', `${number(calculated.actual)}%`], ['maxLoss', number(calculated.maxLoss)],
-              ['maxWin', number(calculated.maxWin)],
+              ['actualRtp', `${number(calculated.actual)}%`], ['maxLoss', xpNumber(calculated.maxLoss)],
+              ['maxWin', xpNumber(calculated.maxWin)],
             ]),
             element('div', { class: 'or-table-scroll' }, [
               element('table', {}, [
@@ -2906,7 +2912,7 @@ export class Dashboard {
                   ...(mode.read() === 'reels' ? [element('td', { text: `${number(row.appearanceProbability * 100)}%` })] : []),
                   element('td', { text: `${number(row.probability * 100, { maximumFractionDigits: 10 })}%` }),
                   element('td', { text: number(row.multiplierMilli / 1000) }),
-                  element('td', { text: `${number(row.payout)} ${t('xpUnit')}` }),
+                  element('td', { text: `${xpNumber(row.payout)} ${t('xpUnit')}` }),
                 ]))),
               ]),
             ]),
@@ -3213,7 +3219,7 @@ export class Dashboard {
         element('h3', { text: product.title }),
         element('p', { class: 'or-description', text: product.description }),
         pairs([
-          ['price', `${number(product.priceXp)} ${t('xpUnit')}`],
+          ['price', `${xpNumber(product.priceXp)} ${t('xpUnit')}`],
           ['role', product.roleName || roles.find(({ id }) => id === product.roleId)?.name || t('roleUnavailable')],
         ]), product.roleLocked ? badge('roleLocked') : null,
         button('edit', () => open(products.find(({ id }) => id === product.id)), 'or-secondary'),
@@ -3355,13 +3361,13 @@ export class Dashboard {
           element('div', { class: 'or-embed-preview' }, [
             element('strong', { text: product.title || t('title') }),
             element('p', { class: 'or-description', text: product.description }),
-            pairs([['price', `${number(product.priceXp)} ${t('xpUnit')}`], ['role', roleName]]),
+            pairs([['price', `${xpNumber(product.priceXp)} ${t('xpUnit')}`], ['role', roleName]]),
           ]),
         ]),
         card([
           heading('webPreview', 3), element('h4', { text: product.title || t('title') }),
           element('p', { class: 'or-description', text: product.description }),
-          element('strong', { class: 'or-price', text: `${number(product.priceXp)} ${t('xpUnit')}` }),
+          element('strong', { class: 'or-price', text: `${xpNumber(product.priceXp)} ${t('xpUnit')}` }),
           element('span', { text: roleName }),
         ], 'or-product or-web-product-preview'),
       );

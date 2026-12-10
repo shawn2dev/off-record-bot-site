@@ -575,6 +575,7 @@ const ko = {
 export default ko;
 export const t = (key) => ko[key] || key;
 export const number = (value, options) => new Intl.NumberFormat('ko-KR', options).format(Number(value) || 0);
+export const xpNumber = (value, options) => number(Math.round(Number(value)), options);
 export const date = (value) => {
   if (!value) return '—';
   const parsed = new Date(value);

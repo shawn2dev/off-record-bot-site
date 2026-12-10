@@ -371,8 +371,11 @@ first, then slots, wheel, odd/even and dice. Each shows total wagered XP, net pr
 and profit rate (`net profit / wagered XP * 100`, or 0% before any wager).
 **운영 요약** adds the same totals for every member in the guild, including departed
 members, with profit from the players' perspective rather than house revenue.
-Net XP displays retain up to three decimal places for PVP fees, and rates use at
-most two decimal places.
+XP amounts throughout the dashboard use `Math.round` to display whole XP,
+including balances, rankings, records, results and previews. This only changes
+presentation: API values, raw diagnostic details, financial calculations and
+editable configuration values retain their precision. Net XP has no signed zero,
+and rates and multipliers retain their existing decimal formatting.
 The records include all historically committed game rounds across settings,
 membership and XP resets, not just the current page or current settings.
 Personal reads use `GET /api/games/records` and cannot target another member.
@@ -408,8 +411,8 @@ Server totals use `GET /api/admin/summary` with existing `admin.view` authorizat
 The overview also displays **평균 경험치** and **중앙값 경험치** from that response.
 They summarize current active-member balances, including zero-XP members and
 excluding departed members. For an even member count, the median is the mean of
-the two middle balances; an empty population returns 0. Standard dashboard number
-formatting retains up to three decimal places. Missing backend statistics show
+the two middle balances; an empty population returns 0. These XP statistics use
+the same whole-XP display rounding. Missing backend statistics show
 an update-required notice instead of guessed or zero-filled values.
 Deploy the matching backend and register its `/도박전적` guild command to enable
 the feature. Against an older backend, these sections show an explicit
