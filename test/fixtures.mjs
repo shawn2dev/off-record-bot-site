@@ -49,6 +49,15 @@ export const roles = [
   { id: '123456789012345006', name: '뉴페이스', position: 2, manageable: true },
   { id: '123456789012345007', name: '레벨 동행', position: 2, manageable: true },
 ];
+export const levelTips = {
+  casinoMinPlays: 10,
+  voiceMaxMinutes: 60,
+  chatMaxMessages: 50,
+  casinoText: '🎰 카지노 출석률은 이미 만렙! 레벨도 올리고 싶다면 카지노는 잠깐 쉬고, 채팅이나 음챗으로 경험치를 차곡차곡 모아보세요.',
+  voiceText: '🎧 음성 채널에 자리 하나 잡아볼까요? 혼자 있어도, 잠수방에 있어도 경험치가 쌓여요! 단, 본인 음소거·헤드셋 음소거 중에는 획득량이 {감소율}% 줄어들어요.',
+  chatText: '💬 키보드에도 출근 도장을 찍어주세요! 채팅으로 경험치를 모을 수 있어요. 단, 도배는 경험치 파밍이 아니라 관리자 소환술입니다.',
+  steadyText: '🌱 채팅도 음챗도 꾸준히, 아주 좋은 페이스예요! 매일 출석도 잊지 마세요. 다음 레벨이 기다리고 있어요!',
+};
 export const channels = [
   { id: '123456789012346001', name: '▸역할구매로그', categoryName: '서버 기록', sendable: true },
   { id: '123456789012346002', name: '▸경험치로그', categoryName: '서버 기록', sendable: true },
@@ -70,6 +79,7 @@ export const sections = Object.fromEntries(Object.entries({
     messageXp: 4, voiceXp: 20, messageCooldownMs: 1000, levelFormula: { ...DEFAULT_LEVEL_FORMULA },
     voiceMuteReductionPercent: 50,
     excludedRoleIds: [],
+    levelTips,
   },
   attendance: { rewardXp: 500 },
   lifecycle: { resetOnLeave: true },

@@ -5,6 +5,7 @@ import {
   can, routeFor, DEFAULT_LEVEL_FORMULA, levelForXp, validActivitySettings, xpForLevel,
 } from '../scripts/off-record-core.js';
 import { t } from '../scripts/off-record-locale.js';
+import { levelTips } from './fixtures.mjs';
 
 const defaults = {
   messageXp: 4,
@@ -13,6 +14,7 @@ const defaults = {
   messageCooldownMs: 1000,
   levelFormula: { ...DEFAULT_LEVEL_FORMULA },
   excludedRoleIds: [],
+  levelTips,
 };
 const roles = [
   { id: '123456789012345001', name: '활동 제한' },
@@ -87,7 +89,7 @@ async function withDom(callback) {
 
 const descendants = (node) => [node, ...node.children.flatMap(descendants)];
 const inputs = (editor) => new Map(editor.nodes.flatMap(descendants)
-  .filter((node) => node.tagName === 'INPUT').map((node) => [node.name, node]));
+  .filter((node) => ['INPUT', 'TEXTAREA'].includes(node.tagName)).map((node) => [node.name, node]));
 
 test('activity settings route and delegated permission belong to administrator operations, not owner-only pages', () => {
   assert.deepEqual(routeFor('#/admin/activity'), ['admin/activity', 'activity', 'activity.manage']);
@@ -243,9 +245,11 @@ test('editor shows current values, edits seconds without changing the millisecon
     const fields = inputs(editor);
     assert.equal(editor.nodes[0].textContent, t('activityRewards'));
     const help = editor.nodes.map((node) => node.textContent).join('');
-    assert.ok(help.includes('혼자 있어도 5분마다 정산'));
+    assert.ok(help.includes('혼자 있어도 잠수방에 있어도 5분마다 정산'));
     assert.ok(help.includes('인원수와 관계없이 본인 음소거 시 지급 감소율을 적용'));
-    assert.ok(help.includes('AFK·제외 채널과 경험치 지급 불가 역할'));
+    assert.ok(help.includes('모든 음성 채널'));
+    assert.ok(help.includes('경험치 지급 불가 역할'));
+    assert.ok(!help.includes('AFK·제외 채널'));
     assert.ok(!help.includes('최소 2명'));
     assert.equal(Number(fields.get('messageCooldownSeconds').value), 1);
     assert.equal(fields.get('messageCooldownSeconds').step, '0.001');
@@ -283,6 +287,47 @@ test('restored drafts preserve edited values while the preview retains the lates
     const newBody = rebased.nodes.flatMap(descendants).find((node) => node.tagName === 'TBODY');
     assert.deepEqual(newBody.children[1].children.map((node) => node.textContent), ['1', '66', '16', '16']);
   });
+});
+
+test('daily tip fields round-trip with drafts and confirmation and reject unsafe thresholds or oversized copy', async () => {
+  await withDom(() => {
+    const editor = Dashboard.activityFields(structuredClone(defaults), defaults);
+    const fields = inputs(editor);
+    fields.get('casinoMinPlays').value = '20';
+    fields.get('voiceMaxMinutes').value = '90';
+    fields.get('chatMaxMessages').value = '100';
+    fields.get('voiceText').value = '음챗도 즐겨 봐요. 단, 본인 음소거·헤드셋 음소거 중에는 획득량이 {감소율}% 줄어들어요.';
+    const next = editor.read();
+    assert.doesNotThrow(() => editor.validate(next));
+    assert.equal(next.levelTips.casinoMinPlays, 20);
+    assert.equal(next.levelTips.voiceMaxMinutes, 90);
+    assert.equal(next.levelTips.chatMaxMessages, 100);
+    assert.equal(next.levelTips.voiceText, fields.get('voiceText').value);
+    assert.equal(fields.has('muteText'), false);
+    assert.equal(Object.hasOwn(next.levelTips, 'muteText'), false);
+    assert.equal(t('voiceText'), '음챗 팁 문구 (감소율 표시: {감소율})');
+    assert.ok(editor.preview(next).map((node) => node.textContent).join('').includes(next.levelTips.voiceText));
+    assert.deepEqual(Dashboard.activityFields(next, defaults).read(), next);
+    for (const [name, value] of [
+      ['casinoMinPlays', '0'], ['casinoMinPlays', '10001'], ['voiceMaxMinutes', '1441'],
+      ['chatMaxMessages', '-1'], ['casinoText', ' '], ['voiceText', 'x'.repeat(301)],
+      ['voiceText', '{unknown}'], ['chatText', '{감소율}'],
+    ]) {
+      const previous = fields.get(name).value;
+      fields.get(name).value = value;
+      assert.throws(() => editor.validate(editor.read()), /invalidActivity/);
+      fields.get(name).value = previous;
+    }
+  });
+});
+
+test('an activity API without tip settings cannot silently overwrite saved text', async () => {
+  const legacy = structuredClone(defaults);
+  delete legacy.levelTips;
+  await assert.rejects(Dashboard.prototype.settingsPage.call({
+    client: { request: async () => ({ sections: { activity: { version: 1, value: legacy } } }) },
+    getRoles: () => { throw new Error('Unsupported settings must not request roles'); },
+  }, 'activity'), new RegExp(t('activityTipsUpdateRequired')));
 });
 
 test('activity roles support multiple selections, search without edits, missing-role removal and named confirmation', async () => {
@@ -346,7 +391,7 @@ test('legacy drafts preserve saved exclusions and ignore obsolete positional for
     assert.equal(saved.value.messageXp, 4);
     assert.equal(saved.value.voiceXp, 80);
     assert.equal(saved.value.voiceMuteReductionPercent, 25);
-    assert.equal(saved.layout, 'activity-voice-mute-reduction-v2');
+    assert.equal(saved.layout, 'activity-level-tips-v4');
   });
 });
 
@@ -364,7 +409,7 @@ test('invalid, nonmonotonic and fractional input shows an explicit error and nev
       fields.get(name).value = value;
       editor.update();
       assert.throws(() => editor.validate(editor.read()), /invalidActivity/);
-      assert.match(editor.nodes.at(-1).textContent, new RegExp(t('invalidActivity')));
+      assert.ok(editor.nodes.some((node) => node.textContent.includes(t('invalidActivity'))));
       fields.get(name).value = previous;
     }
     assert.equal(validActivitySettings({

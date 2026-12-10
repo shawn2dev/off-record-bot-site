@@ -193,6 +193,153 @@ test('reads from a previous token cannot clear a new token or return previous-ac
   await assert.rejects(pending, { status: 401 });
 });
 
+test('expired concurrent reads renew once without navigation or serializing renewal credentials', async () => {
+  const calls = [];
+  let finish;
+  const { client, memory, navigations } = harness({
+    fetcher: (url, init) => {
+      calls.push({ url, ...init });
+      if (url.endsWith('/auth/refresh')) return new Promise((resolve) => { finish = resolve; });
+      return Promise.resolve(Response.json({ items: [] }));
+    },
+  });
+  client.token = 'a'.repeat(43);
+  client.refreshToken = 'r'.repeat(43);
+  client.expiresAt = Date.now() - 1;
+  client.draft('activity', { value: 'preserved' });
+  const first = client.request('/api/settings');
+  const second = client.request('/api/settings');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].headers.Authorization, `Bearer ${'r'.repeat(43)}`);
+  assert.equal(calls[0].credentials, 'omit');
+  finish(Response.json({ accessToken: 'b'.repeat(43), refreshToken: 's'.repeat(43), expiresIn: 300 }));
+  assert.deepEqual(await Promise.all([first, second]), [{ items: [] }, { items: [] }]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(navigations, []);
+  assert.equal(client.refreshToken, 's'.repeat(43));
+  assert.equal(client.draft('activity').value, 'preserved');
+  for (const serialized of memory.values()) {
+    for (const credential of ['a', 'b', 'r', 's']) assert.ok(!serialized.includes(credential.repeat(43)));
+  }
+});
+
+test('in-flight reads survive same-session rotation but cannot return data after an account switch', async () => {
+  const pending = [];
+  const { client } = harness({
+    fetcher: () => new Promise((resolve) => pending.push(resolve)),
+  });
+  client.token = 'a'.repeat(43);
+  client.refreshToken = 'r'.repeat(43);
+  client.expiresAt = Date.now() + 60000;
+  const old = client.request('/api/me');
+  const renewal = client.refreshAccess();
+  pending[1](Response.json({ accessToken: 'b'.repeat(43), refreshToken: 's'.repeat(43), expiresIn: 300 }));
+  await renewal;
+  pending[0](Response.json({ id: 'same-member' }));
+  assert.equal((await old).id, 'same-member');
+  const stale = client.request('/api/me');
+  client.token = 'other-account-token';
+  pending[2](Response.json({ id: 'same-member' }));
+  await assert.rejects(stale, { status: 401 });
+});
+
+test('an expired old read retries with the already-renewed token without a second renewal', async () => {
+  const pending = [];
+  const calls = [];
+  const { client } = harness({
+    fetcher: (url) => {
+      calls.push(url);
+      return new Promise((resolve) => pending.push(resolve));
+    },
+  });
+  client.token = 'a'.repeat(43);
+  client.refreshToken = 'r'.repeat(43);
+  client.expiresAt = Date.now() + 60000;
+  const read = client.request('/api/me');
+  const renewal = client.refreshAccess();
+  pending[1](Response.json({ accessToken: 'b'.repeat(43), refreshToken: 's'.repeat(43), expiresIn: 300 }));
+  await renewal;
+  pending[0](Response.json({ error: { code: 'AUTH_EXPIRED' } }, { status: 401 }));
+  await new Promise((resolve) => { setImmediate(resolve); });
+  pending[2](Response.json({ id: 'same-member' }));
+  assert.equal((await read).id, 'same-member');
+  assert.equal(calls.filter((url) => url.endsWith('/auth/refresh')).length, 1);
+});
+
+test('renewal network failures preserve credentials for retry while rejected credentials are cleared', async () => {
+  let networkFailure = true;
+  const { client, navigations } = harness({
+    fetcher: async () => {
+      if (networkFailure) throw new Error('offline');
+      return Response.json({ error: { code: 'AUTH_EXPIRED' } }, { status: 401 });
+    },
+  });
+  client.token = 'a'.repeat(43);
+  client.refreshToken = 'r'.repeat(43);
+  client.expiresAt = 0;
+  await assert.rejects(client.request('/api/me'), { code: 'error' });
+  assert.equal(client.refreshToken, 'r'.repeat(43));
+  assert.equal(client.refreshing, null);
+  networkFailure = false;
+  await assert.rejects(client.request('/api/me'), { status: 401 });
+  assert.equal(client.token, '');
+  assert.equal(client.refreshToken, '');
+  assert.deepEqual(navigations, []);
+});
+
+test('late renewal responses cannot resurrect a cleared or switched session', async () => {
+  let finish;
+  const { client } = harness({
+    fetcher: () => new Promise((resolve) => { finish = resolve; }),
+  });
+  client.token = 'a'.repeat(43);
+  client.refreshToken = 'r'.repeat(43);
+  const renewal = client.refreshAccess();
+  client.resetForGuildChange();
+  finish(Response.json({ accessToken: 'b'.repeat(43), refreshToken: 's'.repeat(43), expiresIn: 300 }));
+  await assert.rejects(renewal, { status: 401 });
+  assert.equal(client.token, '');
+  assert.equal(client.refreshToken, '');
+});
+
+test('a late renewal response cannot restore credentials after logout completes', async () => {
+  let finish;
+  const { client } = harness({
+    fetcher: (url) => {
+      if (url.endsWith('/auth/refresh')) return new Promise((resolve) => { finish = resolve; });
+      return Promise.resolve(Response.json({ ok: true }));
+    },
+  });
+  client.token = 'a'.repeat(43);
+  client.refreshToken = 'r'.repeat(43);
+  client.expiresAt = Date.now() + 60000;
+  const renewal = client.refreshAccess();
+  await client.logout();
+  finish(Response.json({ accessToken: 'b'.repeat(43), refreshToken: 's'.repeat(43), expiresIn: 300 }));
+  await assert.rejects(renewal, { status: 401 });
+  assert.equal(client.token, '');
+  assert.equal(client.refreshToken, '');
+  assert.equal(client.state.suppressRestore, true);
+});
+
+test('writes renew before sending but are never automatically replayed on an authentication failure', async () => {
+  const calls = [];
+  const { client } = harness({
+    fetcher: async (url) => {
+      calls.push(url);
+      if (url.endsWith('/auth/refresh')) return Response.json({
+        accessToken: 'b'.repeat(43), refreshToken: 's'.repeat(43), expiresIn: 300,
+      });
+      return Response.json({ error: { code: 'AUTH_EXPIRED' } }, { status: 401 });
+    },
+  });
+  client.token = 'a'.repeat(43);
+  client.refreshToken = 'r'.repeat(43);
+  client.expiresAt = 0;
+  await assert.rejects(client.request('/api/gifts', { method: 'POST', body: { amount: 10 } }), { status: 401 });
+  assert.deepEqual(calls.map((url) => new URL(url).pathname), ['/auth/refresh', '/api/gifts']);
+});
+
 test('mutations do not share requests and invalidate older in-flight read entries', async () => {
   const responses = [];
   const { client } = harness({
@@ -333,20 +480,22 @@ test('exchanging a code without a successful protected identity check does not r
   assert.equal(failed.navigations.length, 0);
 });
 
-test('automatic restoration keeps the whole dashboard hidden before and during navigation', async () => {
+test('automatic restoration shows a visible loading state before and during navigation', async () => {
   let complete;
   const root = { hidden: false };
   const app = {
     root,
     client: { initialize: () => new Promise((resolve) => { complete = resolve; }), token: '' },
-    shell: () => assert.equal(root.hidden, true),
+    content: { setAttribute() {} },
+    shell: () => {},
     login: () => { throw new Error('Login must not render during automatic restoration.'); },
   };
   const initializing = Dashboard.prototype.initialize.call(app);
-  assert.equal(root.hidden, true);
+  assert.equal(root.hidden, false);
+  assert.equal(app.content.textContent, t('sessionLoading'));
   complete({ redirecting: true });
   await initializing;
-  assert.equal(root.hidden, true);
+  assert.equal(root.hidden, false);
   assert.equal(app.authNavigating, true);
 });
 
@@ -366,13 +515,14 @@ test('initialization reveals login, expiry, configuration and error screens inst
         root,
         client: {
           initialize: async () => {
-            assert.equal(root.hidden, true);
+            assert.equal(root.hidden, false);
             if (scenario.failure) throw scenario.failure;
             return scenario.result;
           },
           token: '',
         },
         shell: () => {},
+        content: { setAttribute() {} },
         watchBotStatus() {},
         setup: () => calls.push(['setup']),
         login: (error) => calls.push(['login', error]),
@@ -388,7 +538,7 @@ test('initialization reveals login, expiry, configuration and error screens inst
   }
 });
 
-test('restored member data and the initial view stay hidden until ready, then receive focus', async () => {
+test('restored member data loads behind a visible state and the completed view receives focus', async () => {
   const previousWindow = globalThis.window;
   globalThis.window = { addEventListener: () => {} };
   try {
@@ -403,16 +553,17 @@ test('restored member data and the initial view stay hidden until ready, then re
       shell: () => {},
       watchBotStatus() {},
       loadMember: async () => {
-        assert.equal(root.hidden, true);
+        assert.equal(root.hidden, false);
         app.me = { user: { id: '123456789012345678' } };
       },
       loadSession: () => Dashboard.prototype.loadSession.call(app),
       render: () => {
-        assert.equal(root.hidden, true);
+        assert.equal(root.hidden, false);
         rendering();
         return new Promise((resolve) => { finishRender = resolve; });
       },
       content: {
+        setAttribute() {},
         focus: (options) => {
           assert.equal(root.hidden, false);
           assert.deepEqual(options, { preventScroll: true });
@@ -422,7 +573,7 @@ test('restored member data and the initial view stay hidden until ready, then re
     };
     const initializing = Dashboard.prototype.initialize.call(app);
     await renderStarted;
-    assert.equal(root.hidden, true);
+    assert.equal(root.hidden, false);
     assert.equal(focused, false);
     finishRender();
     await initializing;
@@ -642,6 +793,7 @@ test('a protected bootstrap failure restores the session without briefly exposin
       },
     },
     shell() {},
+    content: { setAttribute() {} },
     loadMember: async () => { throw Object.assign(new Error('expired'), { status: 401 }); },
     loadSession: () => Dashboard.prototype.loadSession.call(app),
     signIn: (restore) => Dashboard.prototype.signIn.call(app, restore),
@@ -653,7 +805,7 @@ test('a protected bootstrap failure restores the session without briefly exposin
   try {
     await restoringStarted;
     assert.deepEqual(states, ['restoring']);
-    assert.equal(app.root.hidden, true);
+    assert.equal(app.root.hidden, false);
   } finally {
     complete(true);
     await initializing;
@@ -689,7 +841,7 @@ test('temporary identity failures preserve the authenticated state and retry ver
     render: async () => states.push('ready'),
     sessionError: (error, next) => { states.push(error.status); retry = next; },
     login: () => states.push('login'),
-    content: { focus() {} },
+    content: { focus() {}, setAttribute() {} },
   };
   try {
     await Dashboard.prototype.initialize.call(app);

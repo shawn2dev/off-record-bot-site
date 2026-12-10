@@ -467,8 +467,10 @@ export class Dashboard {
   }
 
   async initialize() {
-    this.root.hidden = true;
     this.shell();
+    this.root.hidden = false;
+    this.content.textContent = t('sessionLoading');
+    this.content.setAttribute('aria-busy', 'true');
     try {
       const result = await this.client.initialize();
       if (result.redirecting) {
@@ -488,6 +490,7 @@ export class Dashboard {
     }
     if (this.authNavigating) return;
     this.root.hidden = false;
+    this.content.setAttribute('aria-busy', 'false');
     if (this.me) this.content.focus({ preventScroll: true });
     window.addEventListener('hashchange', async () => {
       const next = window.location.hash;
@@ -1946,6 +1949,9 @@ export class Dashboard {
     if (section === 'activity' && !Object.hasOwn(record.value, 'voiceMuteReductionPercent')) {
       throw new Error(t('activityMuteUpdateRequired'));
     }
+    if (section === 'activity' && !Object.hasOwn(record.value, 'levelTips')) {
+      throw new Error(t('activityTipsUpdateRequired'));
+    }
     const roles = section === 'activity' ? await this.getRoles() : sectionRoles;
     const view = element('div');
     if (record && (section !== 'raffle' || can(this.me, 'raffle.manage'))) {
@@ -2109,6 +2115,9 @@ export class Dashboard {
     }
     if (section === 'activity' && !Object.hasOwn(current, 'voiceMuteReductionPercent')) {
       current.voiceMuteReductionPercent = initial.voiceMuteReductionPercent;
+    }
+    if (section === 'activity' && !Object.hasOwn(current, 'levelTips')) {
+      current.levelTips = clone(initial.levelTips);
     }
     const legacySlotDraft = section === 'games' && saved?.value?.slots
       && (current.slots.mode !== 'reels'
@@ -2450,6 +2459,16 @@ export class Dashboard {
       numeric('divisor', value.levelFormula.divisor, 1, 1000000),
     ];
     const fields = [message, voice, muteReduction, cooldown, ...coefficients];
+    const tipFields = [
+      numeric('casinoMinPlays', value.levelTips.casinoMinPlays, 1, 10000),
+      numeric('voiceMaxMinutes', value.levelTips.voiceMaxMinutes, 0, 1440),
+      numeric('chatMaxMessages', value.levelTips.chatMaxMessages, 0, 1000000),
+      ...['casinoText', 'voiceText', 'chatText', 'steadyText'].map((key) => (
+        field(key, value.levelTips[key], {
+          type: 'textarea', maxlength: 300, rows: 3, required: true,
+        })
+      )),
+    ];
     const excludedRoles = roleField('activityExcludedRoleIds', value.excludedRoleIds, roles, { multiple: true });
     const read = () => ({
       messageXp: message.read(),
@@ -2458,9 +2477,10 @@ export class Dashboard {
       messageCooldownMs: Math.round(cooldown.read() * 1000),
       levelFormula: Object.fromEntries(coefficients.map((item) => [item.input.name, item.read()])),
       excludedRoleIds: excludedRoles.read(),
+      levelTips: Object.fromEntries(tipFields.map((item) => [item.input.name, item.read()])),
     });
     const valid = (next) => validActivitySettings(next)
-      && fields.every(({ input }) => input.checkValidity())
+      && [...fields, ...tipFields].every(({ input }) => input.checkValidity())
       && Math.abs(cooldown.read() * 1000 - next.messageCooldownMs) < 1e-7;
     const preview = element('div', { class: 'or-preview', 'aria-live': 'polite' });
     const formulaText = (formula) => t('levelFormulaText')
@@ -2501,7 +2521,7 @@ export class Dashboard {
         ]),
       );
     };
-    fields.forEach(({ input }) => input.addEventListener('input', update));
+    [...fields, ...tipFields].forEach(({ input }) => input.addEventListener('input', update));
     update();
     return {
       nodes: [
@@ -2510,10 +2530,11 @@ export class Dashboard {
         excludedRoles.node, p('activityExcludedRolesHelp'),
         heading('levelFormula', 3), p('levelFormulaHelp'),
         ...coefficients.map((item) => item.node), preview,
+        heading('levelTips', 3), p('levelTipsHelp'), ...tipFields.map((item) => item.node),
       ],
       read,
       update,
-      draftLayout: 'activity-voice-mute-reduction-v2',
+      draftLayout: 'activity-level-tips-v4',
       validate: (next) => { if (!valid(next)) throw new Error('invalidActivity'); },
       preview: (next) => [
         p('activityChangeWarning'),
@@ -2526,6 +2547,10 @@ export class Dashboard {
             roles.find((role) => role.id === id)?.name || `${t('roleUnavailable')} (${id})`
           )).join(', ') || t('noRoleSelection')],
           ['editedFormula', formulaText(next.levelFormula)],
+          ['casinoMinPlays', number(next.levelTips.casinoMinPlays)],
+          ['voiceMaxMinutes', number(next.levelTips.voiceMaxMinutes)],
+          ['chatMaxMessages', number(next.levelTips.chatMaxMessages)],
+          ...['casinoText', 'voiceText', 'chatText', 'steadyText'].map((key) => [key, next.levelTips[key]]),
         ]),
       ],
     };

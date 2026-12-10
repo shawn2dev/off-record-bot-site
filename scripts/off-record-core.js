@@ -88,9 +88,24 @@ export function validLevelFormula(value) {
     && 3 * value.quadratic + value.linear >= value.divisor;
 }
 
+export function validLevelTips(value) {
+  return value !== null && typeof value === 'object'
+    && Object.keys(value).sort().join(',') === 'casinoMinPlays,casinoText,chatMaxMessages,chatText,steadyText,voiceMaxMinutes,voiceText'
+    && Number.isSafeInteger(value.casinoMinPlays)
+    && value.casinoMinPlays >= 1 && value.casinoMinPlays <= 10000
+    && Number.isSafeInteger(value.voiceMaxMinutes)
+    && value.voiceMaxMinutes >= 0 && value.voiceMaxMinutes <= 1440
+    && Number.isSafeInteger(value.chatMaxMessages)
+    && value.chatMaxMessages >= 0 && value.chatMaxMessages <= 1000000
+    && ['casinoText', 'voiceText', 'chatText', 'steadyText'].every((key) => (
+      typeof value[key] === 'string' && value[key].trim().length > 0 && value[key].length <= 300
+      && [...value[key].matchAll(/\{[^{}]*\}/g)].every((match) => key === 'voiceText' && match[0] === '{감소율}')
+    ));
+}
+
 export function validActivitySettings(value) {
   return value !== null && typeof value === 'object'
-    && Object.keys(value).length === 6
+    && Object.keys(value).length === 7 && validLevelTips(value.levelTips)
     && Array.isArray(value.excludedRoleIds) && value.excludedRoleIds.length <= 100
     && new Set(value.excludedRoleIds).size === value.excludedRoleIds.length
     && value.excludedRoleIds.every((id) => typeof id === 'string' && /^\d{17,20}$/.test(id))

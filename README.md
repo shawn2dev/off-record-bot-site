@@ -104,6 +104,13 @@ export const ALLOW_LOCALHOST_API = false;
 - `APP_PATH` is the exact login return path, `/`. Both initial login and session
   restoration reject `/dashboard` and other paths. The API must independently
   allow each exact root URL; changing this frontend constant alone is insufficient.
+- Access and rotating renewal credentials stay only in page memory. The client
+  renews short access tokens through `POST /auth/refresh` without navigation,
+  sharing concurrent renewals and retaining the current view and drafts.
+  Requests omit third-party cookies. Writes are never automatically replayed;
+  failed renewal is reported explicitly. The backend defaults to a fixed 30-day
+  session for new logins. Reloads and genuine expiration still use top-level
+  cookie restoration, with a visible loading state.
 - HTTP는 `ALLOW_LOCALHOST_API=true`일 때 `localhost`, `127.0.0.1`, `::1` 개발 서버만
   허용합니다. 운영 설정에서는 켜지 않습니다.
 - 봇 토큰, Discord OAuth 비밀키, Tunnel 자격 증명, 세션 비밀값은 절대 넣지 않습니다.
@@ -219,9 +226,20 @@ to integer `messageCooldownMs` with 0.001-second precision. Rewards can be
 0-1,000,000, with zero disabling only the reward; voice intervals remain five
 minutes. Mature voice intervals are settled before a reward change and
 remaining partial intervals use the new reward at their next payout.
-Solo voice channels earn the same rewards as shared channels, with the
-configured self-mute reduction still applied. AFK channels, excluded channels
-and excluded roles remain ineligible for voice rewards.
+All voice channels, including solo and server-designated AFK channels, earn
+rewards with the configured self-mute reduction still applied. Role-based
+reward exclusions remain enforced; there are no channel-based exclusions.
+
+The same editor configures daily `/레벨` tips: casino minimum plays (1–10,000),
+voice maximum whole minutes (0–1,440), and chat maximum messages (0–1,000,000).
+Matching tips appear in casino/voice/chat order using today's Korean calendar
+day; the steady-activity message appears only when none match. All four messages
+are editable, at 1–300 characters each. The single voice-tip field supports
+`{감소율}`, replaced with the current reduction including zero; no separate mute
+warning is appended. Drafts,
+validation, confirmation and conflict rebasing preserve these settings. An older
+API without tip settings shows an update-required error rather than saving
+invented defaults over existing configuration.
 
 The self-mute reduction uses `voiceMuteReductionPercent`, defaulting to 50.
 The field accepts whole percentages from 0 (no reduction) to 100 (no voice XP

@@ -48,6 +48,10 @@ export class OffRecordClient {
     this.location = location || window.location;
     this.token = '';
     this.expiresAt = 0;
+    this.refreshToken = '';
+    this.refreshing = null;
+    this.authGeneration = 0;
+    this.activeCredentials = new Set();
     this.inFlightReads = new Map();
     this.state = { drafts: {}, requests: {} };
     try {
@@ -125,9 +129,7 @@ export class OffRecordClient {
   }
 
   resetForGuildChange() {
-    this.token = '';
-    this.expiresAt = 0;
-    this.inFlightReads.clear();
+    this.clearCredentials();
     this.state = { drafts: {}, requests: {} };
     this.persist();
   }
@@ -192,8 +194,12 @@ export class OffRecordClient {
           anonymous: true,
         });
         if (typeof response.accessToken !== 'string' || !Number.isFinite(response.expiresIn)
-          || response.expiresIn <= 0) throw new ApiError('loginFailed');
+          || response.expiresIn <= 0 || (response.refreshToken !== undefined
+          && (typeof response.refreshToken !== 'string'
+          || !/^[A-Za-z0-9_-]{43}$/.test(response.refreshToken)))) throw new ApiError('loginFailed');
+        this.clearCredentials();
         this.token = response.accessToken;
+        this.refreshToken = response.refreshToken || '';
         this.inFlightReads.clear();
         this.expiresAt = Date.now() + response.expiresIn * 1000;
         return { hash: this.state.returnHash };
@@ -204,6 +210,48 @@ export class OffRecordClient {
       }
     }
     return { redirecting: await this.startLogin(true) };
+  }
+
+  clearCredentials() {
+    this.authGeneration += 1;
+    this.token = '';
+    this.refreshToken = '';
+    this.refreshing = null;
+    this.expiresAt = 0;
+    this.inFlightReads.clear();
+  }
+
+  async refreshAccess() {
+    if (this.refreshing) return this.refreshing;
+    if (!this.refreshToken) throw new ApiError('sessionExpired', '', 401);
+    const generation = this.authGeneration;
+    const { token, refreshToken } = this;
+    const pending = this.fetchRequest('/auth/refresh', {
+      method: 'POST', body: {}, anonymous: false, token: refreshToken, credential: { token },
+    }).then((response) => {
+      if (generation !== this.authGeneration || this.token !== token
+        || this.refreshToken !== refreshToken) throw new ApiError('sessionExpired', '', 401);
+      if (!response || typeof response.accessToken !== 'string'
+        || !/^[A-Za-z0-9_-]{43}$/.test(response.accessToken)
+        || typeof response.refreshToken !== 'string'
+        || !/^[A-Za-z0-9_-]{43}$/.test(response.refreshToken)
+        || !Number.isFinite(response.expiresIn) || response.expiresIn <= 0) throw new ApiError('error');
+      this.token = response.accessToken;
+      this.refreshToken = response.refreshToken;
+      this.expiresAt = Date.now() + response.expiresIn * 1000;
+      this.activeCredentials.forEach((credential) => {
+        if (credential.token === token) credential.token = this.token;
+      });
+      this.inFlightReads.clear();
+    }).catch((error) => {
+      if ([401, 403].includes(error.status) && generation === this.authGeneration
+        && this.refreshToken === refreshToken) this.clearCredentials();
+      throw error;
+    }).finally(() => {
+      if (this.refreshing === pending) this.refreshing = null;
+    });
+    this.refreshing = pending;
+    return pending;
   }
 
   async request(path, {
@@ -217,6 +265,9 @@ export class OffRecordClient {
     if (download && (anonymous || method !== 'GET' || body !== undefined
       || !/^\/api\/owner\/hosting\/backups\/[a-f0-9]{32}\/download$/.test(path))) throw new ApiError('configInvalid');
     if (!raw && body && requestSize(body) > 32768) throw new ApiError('tooLarge', '', 413);
+    if (!anonymous && this.refreshToken && Date.now() + 30000 >= this.expiresAt) {
+      await this.refreshAccess();
+    }
     if (!anonymous && (!this.token || Date.now() >= this.expiresAt)) {
       this.token = '';
       this.inFlightReads.clear();
@@ -243,6 +294,24 @@ export class OffRecordClient {
 
   async performRequest(path, {
     method, body, anonymous, token, raw, download,
+  }) {
+    const credential = { token };
+    if (!anonymous) this.activeCredentials.add(credential);
+    const options = {
+      method, body, anonymous, token, raw, download, credential,
+    };
+    try {
+      try { return await this.fetchRequest(path, options); } catch (error) {
+        if (error.status !== 401 || anonymous || method !== 'GET'
+          || !this.refreshToken || credential.token !== this.token) throw error;
+        if (token === this.token) await this.refreshAccess();
+        return await this.fetchRequest(path, { ...options, token: this.token });
+      }
+    } finally { this.activeCredentials.delete(credential); }
+  }
+
+  async fetchRequest(path, {
+    method, body, anonymous, token, raw, download, credential,
   }) {
     const headers = { Accept: download ? 'application/vnd.sqlite3' : 'application/json' };
     if (body !== undefined) headers['Content-Type'] = raw ? 'application/octet-stream' : 'application/json';
@@ -277,13 +346,13 @@ export class OffRecordClient {
       throw new ApiError('error');
     } finally { clearTimeout(timeout); }
     if (!response.ok) {
-      if (response.status === 401 && this.token === token) {
+      if (response.status === 401 && this.token === token && !this.refreshToken) {
         this.token = '';
         this.inFlightReads.clear();
       }
       throw new ApiError(data.error?.code || 'error', data.error?.message, response.status, response.headers.get('Retry-After'));
     }
-    if (!anonymous && this.token !== token) throw new ApiError('sessionExpired', '', 401);
+    if (!anonymous && this.token !== credential.token) throw new ApiError('sessionExpired', '', 401);
     if (!anonymous && method !== 'GET') this.inFlightReads.clear();
     return data;
   }
@@ -374,9 +443,7 @@ export class OffRecordClient {
       await this.request('/auth/logout', { method: 'POST', body: {} });
       if (persistenceError) throw persistenceError;
     } finally {
-      this.token = '';
-      this.expiresAt = 0;
-      this.inFlightReads.clear();
+      this.clearCredentials();
     }
   }
 }
