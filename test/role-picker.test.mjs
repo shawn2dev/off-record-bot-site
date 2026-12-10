@@ -196,6 +196,25 @@ test('forum reward settings keep activation times, enforce ascending tiers and r
     forumSelect.value = forums[1].id;
     assert.equal(editor.read().forums[0].addedAt, undefined);
     assert.throws(() => editor.validate(editor.read()), /invalidForumRewards/);
+    const sharedRole = structuredClone(value);
+    sharedRole.forums.push({
+      channelId: forums[1].id,
+      roleMode: 'keep',
+      tiers: [{ count: 10, xp: 0, roleId: roles[0].id }],
+    });
+    const sharedEditor = Dashboard.forumRewardFields(sharedRole, roles, forums);
+    sharedEditor.validate(sharedEditor.read());
+    const duplicateTierRole = structuredClone(sharedRole);
+    duplicateTierRole.forums[1].tiers.push({
+      count: 20,
+      xp: 0,
+      roleId: roles[0].id,
+    });
+    const duplicateEditor = Dashboard.forumRewardFields(duplicateTierRole, roles, forums);
+    assert.throws(
+      () => duplicateEditor.validate(duplicateEditor.read()),
+      /invalidForumRewards/,
+    );
   });
 });
 

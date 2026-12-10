@@ -2512,18 +2512,16 @@ export class Dashboard {
       draftLayout: 'forum-rewards-v1',
       read,
       validate: (next) => {
-        const roleIds = next.forums.flatMap((forum) => (
-          forum.tiers.map((tier) => tier.roleId).filter(Boolean)
-        ));
         const invalid = next.forums.length > 20
           || new Set(next.forums.map((forum) => forum.channelId)).size !== next.forums.length
-          || new Set(roleIds).size !== roleIds.length
           || next.forums.some((forum, index) => {
             const entry = entries[index];
             const known = forums.find((item) => item.id === forum.channelId);
             const unchanged = forum.channelId && forum.channelId === entry.original.channelId;
             return !forum.channelId || (!unchanged && !known?.readable)
               || !forum.tiers.length || forum.tiers.length > 20
+              || new Set(forum.tiers.map((tier) => tier.roleId).filter(Boolean)).size
+                !== forum.tiers.filter((tier) => tier.roleId).length
               || forum.tiers.some((tier, position) => (
                 !integer(tier.count, 1) || tier.count > 1000
                 || !integer(tier.xp) || tier.xp > 1000000
