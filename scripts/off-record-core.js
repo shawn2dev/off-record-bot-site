@@ -22,6 +22,25 @@ export const ROUTES = [
   ['owner/hosting', 'hosting', 'hosting.manage'],
 ];
 
+export const MANAGEMENT_GROUPS = [
+  {
+    title: 'experienceSettings',
+    tabs: [
+      ['admin/attendance', 'attendanceTab'],
+      ['admin/activity', 'activity'],
+      ['admin/gift', 'giftTab'],
+    ],
+  },
+  {
+    title: 'levelAutomation',
+    tabs: [['admin/nickname', 'nicknameTab'], ['admin/levelroles', 'levelRoleTab']],
+  },
+  {
+    title: 'shopManagement',
+    tabs: [['admin/products', 'product'], ['admin/orders', 'ordersTab']],
+  },
+];
+
 export function memberDisplayName(record, key = 'userId', names = {}) {
   const nameField = key === 'actorId' ? 'actorDisplayName' : 'displayName';
   return record[nameField] || (key === 'userId' && record.user?.displayName)
@@ -65,6 +84,16 @@ export function adminRolesFromPermissions(original, assignments) {
 export function routeFor(hash) {
   const path = hash.replace(/^#\/?/, '').replace(/\/$/, '') || 'me';
   return ROUTES.find(([id]) => id === path);
+}
+
+export function managementGroup(id = '') {
+  return MANAGEMENT_GROUPS.find(({ tabs }) => tabs.some(([path]) => (
+    id === path || id.startsWith(`${path}/`)
+  )));
+}
+
+export function managementTabs(group, me) {
+  return group.tabs.filter(([id]) => can(me, routeFor(`#/${id}`)[2]));
 }
 
 export function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {

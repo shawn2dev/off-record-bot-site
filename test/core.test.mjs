@@ -5,6 +5,7 @@ import {
   can, routeFor, validateProduct, productState, shortDescription, nextProductSortOrder,
   basicOutcomes, gamePreview, validateGame, canonical, requestSize,
   adminRolesFromPermissions, memberDisplayName, memberPresentation,
+  MANAGEMENT_GROUPS, managementGroup, managementTabs,
 } from '../scripts/off-record-core.js';
 import { Dashboard, levelForXp } from '../scripts/off-record-dashboard.js';
 import ko, { t, number } from '../scripts/off-record-locale.js';
@@ -244,6 +245,29 @@ test('routes and permissions are deny-by-default, with non-delegable owner acces
   assert.deepEqual(routeFor('#/shop'), ['shop', 'shop']);
   assert.equal(routeFor('#/unknown'), undefined);
   assert.equal(routeFor('#/admin/attendance?fake=1'), undefined);
+});
+
+test('management groups keep independent tab permissions and existing route identities', () => {
+  assert.deepEqual(MANAGEMENT_GROUPS.map(({ title, tabs }) => [title, tabs.map(([id]) => id)]), [
+    ['experienceSettings', ['admin/attendance', 'admin/activity', 'admin/gift']],
+    ['levelAutomation', ['admin/nickname', 'admin/levelroles']],
+    ['shopManagement', ['admin/products', 'admin/orders']],
+  ]);
+  for (const group of MANAGEMENT_GROUPS) {
+    assert.deepEqual(managementTabs(group, { owner: true }), group.tabs);
+    assert.deepEqual(managementTabs(group, { permissions: ['admin.view'] }), []);
+    assert.deepEqual(managementTabs(group, null), []);
+    for (const [id, label] of group.tabs) {
+      const route = routeFor(`#/${id}`);
+      assert.equal(managementGroup(id), group);
+      assert.ok(route[2]);
+      assert.deepEqual(managementTabs(group, { permissions: [route[2]] }), [[id, label]]);
+    }
+  }
+  assert.equal(managementGroup('admin/nickname/logs'), MANAGEMENT_GROUPS[1]);
+  for (const id of ['', 'me', 'admin/xp', 'admin/nicknames', 'admin/products-invalid']) {
+    assert.equal(managementGroup(id), undefined);
+  }
 });
 
 test('permission-first assignments preserve the role-based policy and permission order', () => {

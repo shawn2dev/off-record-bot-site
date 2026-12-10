@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Dashboard } from '../scripts/off-record-dashboard.js';
-import { can, routeFor, adminRolesFromPermissions } from '../scripts/off-record-core.js';
+import {
+  can, routeFor, adminRolesFromPermissions, ROUTES, MANAGEMENT_GROUPS, managementTabs,
+} from '../scripts/off-record-core.js';
 import { t } from '../scripts/off-record-locale.js';
 
 const OLD = '858648961811873824';
@@ -114,6 +116,176 @@ test('member navigation shows personal history, rankings and shop in order for a
       assert.equal(links[1]['aria-current'], 'page');
     }
   });
+});
+
+test('server operations navigation sorts Korean titles while preserving other groups, permissions and routes', async () => {
+  const originalRoutes = ROUTES.map((route) => [...route]);
+  const ownerRoutes = [
+    'admin/lifecycle', 'admin/games', 'admin/attendance', 'admin/xp', 'admin/raffle',
+    'admin/audit', 'admin/nickname', 'admin/logs', 'admin/products', 'admin',
+  ];
+  await withDom(async () => {
+    for (const [account, expected] of [
+      [{ owner: true }, ownerRoutes],
+      [{
+        permissions: ['xp.adjust', 'nickname.manage', 'logs.manage', 'attendance.manage', 'guild.manage'],
+      }, ['admin/attendance', 'admin/xp', 'admin/nickname', 'admin/logs']],
+    ]) {
+      const app = {
+        me: { ...account, user: { displayName: '회원' } },
+        nav: new TestNode('nav'), account: new TestNode('div'), renderPending() {},
+        currentRoute: 'admin/xp',
+      };
+      Dashboard.prototype.navigation.call(app);
+      assert.deepEqual(
+        app.nav.children.filter((child) => child.tagName === 'P').map((child) => child.textContent),
+        (account.owner ? ['ownerGroup', 'management', 'member'] : ['management', 'member']).map((key) => t(key)),
+      );
+      const management = app.nav.children.findIndex((child) => child.textContent === t('management'));
+      const member = app.nav.children.findIndex((child) => child.textContent === t('member'));
+      const links = app.nav.children.slice(management + 1, member);
+      assert.deepEqual(links.map((child) => child.href.slice(2)), expected);
+      assert.equal(links.find((child) => child.href === '#/admin/xp')['aria-current'], 'page');
+      assert.deepEqual(
+        app.nav.children.slice(member + 1).map((child) => child.href),
+        ['#/me', '#/ranking', '#/shop'],
+      );
+      if (account.owner) {
+        assert.equal(links.length, 10);
+        assert.deepEqual(links.map((child) => child.textContent), [
+          'lifecycle', 'games', 'experienceSettings', 'xp', 'raffle', 'audit',
+          'levelAutomation', 'logs', 'shopManagement', 'summary',
+        ].map((key) => t(key)));
+        assert.deepEqual(
+          app.nav.children.slice(1, management).map((child) => child.href),
+          ['#/admin/access', '#/owner/guild', '#/owner/rolepolicy', '#/owner/hosting'],
+        );
+      }
+      assert.equal(app.nav.children.some((child) => child.href === '#/admin/nickname/logs'), false);
+    }
+  });
+  assert.deepEqual(ROUTES, originalRoutes);
+});
+
+test('grouped menus open permitted tabs and stay active for direct and nested routes', async () => {
+  await withDom(async () => {
+    for (const group of MANAGEMENT_GROUPS) {
+      for (const [id] of group.tabs) {
+        const app = {
+          me: { permissions: [routeFor(`#/${id}`)[2]], user: { displayName: '관리자' } },
+          nav: new TestNode('nav'), account: new TestNode('div'), renderPending() {},
+          currentRoute: id,
+        };
+        Dashboard.prototype.navigation.call(app);
+        const management = app.nav.children.findIndex((child) => child.textContent === t('management'));
+        const member = app.nav.children.findIndex((child) => child.textContent === t('member'));
+        const links = app.nav.children.slice(management + 1, member);
+        assert.deepEqual(links.map((child) => [child.href, child.textContent]), [[`#/${id}`, t(group.title)]]);
+        assert.equal(links[0]['aria-current'], 'page');
+        app.currentRoute = group.tabs.find(([path]) => path !== id)[0];
+        Dashboard.prototype.navigation.call(app);
+        const denied = app.nav.children.find((child) => child.href === `#/${id}`);
+        assert.equal(denied['aria-current'], undefined);
+      }
+    }
+    for (const currentRoute of ['admin/gift', 'admin/levelroles', 'admin/orders', 'admin/nickname/logs']) {
+      const app = {
+        me: { owner: true, user: { displayName: '오너' } },
+        nav: new TestNode('nav'), account: new TestNode('div'), renderPending() {},
+        currentRoute,
+      };
+      Dashboard.prototype.navigation.call(app);
+      const group = MANAGEMENT_GROUPS.find(({ tabs }) => (
+        tabs.some(([id]) => currentRoute === id || currentRoute.startsWith(`${id}/`))
+      ));
+      const selected = app.nav.children.find((child) => child.textContent === t(group.title));
+      assert.equal(selected['aria-current'], 'page');
+      assert.equal(selected.href, `#/${currentRoute === 'admin/nickname/logs' ? 'admin/nickname' : currentRoute}`);
+    }
+  });
+});
+
+test('grouped pages render only their selected tab and preserve direct route titles and permissions', async () => {
+  const previousWindow = globalThis.window;
+  try {
+    await withDom(async () => {
+      globalThis.window = { location: { hash: '' } };
+      const app = new Dashboard(new TestNode('div'), {});
+      app.me = { owner: true, user: { displayName: '오너' } };
+      app.renderPending = () => {};
+      app.shell();
+      const loaded = [];
+      app.settingsPage = async (id) => { loaded.push(id); return new TestNode('section'); };
+      app.products = async () => { loaded.push('products'); return new TestNode('section'); };
+      app.orderPage = async () => { loaded.push('orders'); return new TestNode('section'); };
+      app.nicknameLogs = async () => { loaded.push('nickname/logs'); return new TestNode('section'); };
+      for (const group of MANAGEMENT_GROUPS) {
+        for (const [id] of group.tabs) {
+          globalThis.window.location.hash = `#/${id}`;
+          await app.render();
+          assert.equal(loaded.at(-1), id.slice('admin/'.length));
+          assert.equal(app.currentRoute, id);
+          assert.equal(globalThis.document.title, `${t(routeFor(`#/${id}`)[1])} · ${t('brand')}`);
+          assert.equal(find(app.content.children[0], 'H1').textContent, t(group.title));
+          const tabs = app.content.children[1];
+          assert.equal(tabs.tagName, 'NAV');
+          assert.equal(tabs['aria-label'], t(group.title));
+          assert.deepEqual(tabs.children.map((child) => child.href), group.tabs.map(([path]) => `#/${path}`));
+          assert.deepEqual(tabs.children.filter((child) => child['aria-current'] === 'page').map((child) => child.href), [`#/${id}`]);
+        }
+      }
+      assert.equal(loaded.length, 7);
+      globalThis.window.location.hash = '#/admin/nickname/logs';
+      await app.render();
+      assert.equal(loaded.at(-1), 'nickname/logs');
+      assert.equal(app.content.children[1].children[0]['aria-current'], 'page');
+      app.me = {
+        permissions: ['orders.manage'], user: { displayName: '관리자' },
+      };
+      globalThis.window.location.hash = '#/admin/orders';
+      await app.render();
+      assert.deepEqual(app.content.children[1].children.map((child) => child.href), ['#/admin/orders']);
+      const readCount = loaded.length;
+      globalThis.window.location.hash = '#/admin/products';
+      await app.render();
+      assert.equal(loaded.length, readCount);
+      assert.match(app.content.textContent, new RegExp(t('forbidden')));
+      assert.equal(descendants(app.content).some((child) => child.className?.includes('or-management-tabs')), false);
+      assert.deepEqual(managementTabs(MANAGEMENT_GROUPS[2], app.me).map(([id]) => id), ['admin/orders']);
+    });
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
+test('grouped tabs stay available during slow reads and read failures', async () => {
+  const previousWindow = globalThis.window;
+  try {
+    await withDom(async () => {
+      globalThis.window = { location: { hash: '#/admin/attendance' } };
+      const app = new Dashboard(new TestNode('div'), {});
+      app.me = { owner: true, user: { displayName: '오너' } };
+      app.renderPending = () => {};
+      app.shell();
+      let finish;
+      app.settingsPage = () => new Promise((resolve) => { finish = resolve; });
+      const rendering = app.render();
+      assert.equal(app.content['aria-busy'], 'true');
+      assert.equal(app.content.children[1].children.length, 3);
+      finish(new TestNode('section'));
+      await rendering;
+      app.settingsPage = async () => { throw Object.assign(new Error('read failed'), { status: 503 }); };
+      await app.render();
+      assert.equal(app.content['aria-busy'], 'false');
+      assert.equal(app.content.children[1].children.length, 3);
+      assert.match(app.content.children[2].textContent, new RegExp(t('error')));
+      assert.equal(app.readError, true);
+    });
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
 });
 
 test('server management is owner-only and cannot be delegated through administrator permissions', async () => {

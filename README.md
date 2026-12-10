@@ -487,7 +487,19 @@ node test/browser-server.mjs
 Discord 관리자 권한이나 봇보다 높은 역할 위치 자체는 관리자 설정의 차단 사유가 아닙니다.
 
 Member navigation is ordered personal history, rankings, then the experience
-shop. Shop cards, product-management cards and the web-product preview use the
+shop. Only **서버 운영** menu links are sorted by their Korean labels using `ko`
+collation. Its owner-visible entries are consolidated from 14 to 10:
+**경험치 설정** contains attendance, activity XP and gift tabs;
+**레벨 자동화** contains nickname and level-role tabs;
+**상점 관리** contains product and order tabs.
+Each tab keeps its existing route and independent permission. A grouped menu
+opens the current permitted tab or the first permitted tab in the group.
+Direct and nested nickname-log links remain supported. Tab links use normal
+hash navigation, retaining unsaved-change confirmation and independent drafts;
+only the selected page is loaded. Grouped tabs remain available during loading
+and read errors, and wrap on mobile. Owner-only and member menu order remain
+unchanged; administrator XP adjustment stays separate.
+Shop cards, product-management cards and the web-product preview use the
 same compact card styling, with card typography reduced by 2px and smaller
 padding/gaps; other dashboard panels and 44px button touch targets are unchanged.
 Product management reloads role metadata when opened. New product role options

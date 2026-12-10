@@ -207,6 +207,13 @@ body.off-record-page main > .section > div {
   text-decoration: none;
 }
 
+.off-record .or-management-tabs a {
+  margin: 0;
+  padding: 10px 18px;
+  border: 1px solid var(--or-border);
+  background: white;
+}
+
 .off-record nav a:hover {
   background: #f5f4fe;
 }
@@ -215,6 +222,12 @@ body.off-record-page main > .section > div {
   background: #eeecfd;
   color: #473bb7;
   font-weight: 750;
+}
+
+.off-record .or-management-tabs a[aria-current="page"] {
+  border-color: var(--or-accent);
+  background: #eeecfd;
+  color: var(--or-accent);
 }
 
 .off-record .or-sidebar-note {
@@ -797,6 +810,10 @@ body.off-record-page main > .section > div {
   border-color: var(--or-accent);
   background: #eeecfd;
   color: var(--or-accent);
+}
+
+.off-record .or-management-tabs {
+  flex-wrap: wrap;
 }
 
 .off-record .or-ranking-list {

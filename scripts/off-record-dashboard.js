@@ -6,6 +6,7 @@ import {
   shortDescription, nextProductSortOrder, canonical, gamePreview, basicOutcomes, validateGame,
   adminRolesFromPermissions, memberDisplayName, memberPresentation, SLOT_SYMBOLS,
   validActivitySettings, validLevelRoleSettings, xpForLevel, levelForXp,
+  managementGroup, managementTabs,
 } from './off-record-core.js';
 import { t, number, date } from './off-record-locale.js';
 
@@ -44,6 +45,16 @@ const button = (key, action, className = '', attributes = {}) => element('button
 const card = (children, className = '') => element('section', { class: `or-card ${className}` }, children);
 const badge = (key) => element('span', { class: 'or-badge', text: t(key) });
 const heading = (key, level = 2) => element(`h${level}`, { text: t(key) });
+
+function managementTabBar(group, me, currentRoute) {
+  return element('nav', {
+    class: 'or-tabs or-management-tabs', 'aria-label': t(group.title),
+  }, managementTabs(group, me).map(([id, label]) => element('a', {
+    href: `#/${id}`,
+    text: t(label),
+    'aria-current': currentRoute === id || currentRoute.startsWith(`${id}/`) ? 'page' : undefined,
+  })));
+}
 
 function shopCategories(data) {
   if (!Array.isArray(data.categories) || !data.categories.length) {
@@ -568,6 +579,9 @@ export class Dashboard {
 
   navigation() {
     this.nav.replaceChildren();
+    const current = ROUTES.find(([id]) => id === this.currentRoute);
+    const activeGroup = current && can(this.me, current[2])
+      ? managementGroup(current[0]) : undefined;
     const groups = [
       ['ownerGroup', ROUTES.filter(([, , permission]) => OWNER_PERMISSIONS.includes(permission))],
       ['management', ROUTES.filter(([, , permission]) => permission && !OWNER_PERMISSIONS.includes(permission))],
@@ -578,12 +592,27 @@ export class Dashboard {
         id !== 'admin/nickname/logs' && can(this.me, permission)
       ));
       if (!visible.length) return;
+      const included = new Set();
+      const items = visible.flatMap(([id, title]) => {
+        const group = label === 'management' ? managementGroup(id) : undefined;
+        if (!group) return [{ id, title, active: this.currentRoute === id }];
+        if (included.has(group)) return [];
+        included.add(group);
+        const tabs = managementTabs(group, this.me);
+        const target = tabs.find(([path]) => (
+          this.currentRoute === path || this.currentRoute?.startsWith(`${path}/`)
+        )) || tabs[0];
+        return [{ id: target[0], title: group.title, active: activeGroup === group }];
+      });
+      if (label === 'management') {
+        items.sort((first, second) => t(first.title).localeCompare(t(second.title), 'ko'));
+      }
       this.nav.append(p(label, 'or-nav-heading'));
-      visible.forEach(([id, title]) => {
+      items.forEach(({ id, title, active }) => {
         this.nav.append(element('a', {
           href: `#/${id}`,
           text: t(title),
-          'aria-current': this.currentRoute === id ? 'page' : undefined,
+          'aria-current': active ? 'page' : undefined,
           onclick: () => {
             this.root.classList.remove('or-menu-open');
             this.root.querySelector('.or-menu-button').setAttribute('aria-expanded', 'false');
@@ -906,12 +935,27 @@ export class Dashboard {
       return;
     }
     document.title = `${t(route[1])} · ${t('brand')}`;
+    const group = managementGroup(route[0]);
+    const chrome = [
+      element('div', { class: 'or-page-heading' }, [
+        heading(group?.title || route[1], 1),
+        button('refresh', async () => {
+          if (this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) return;
+          try {
+            this.roles = null;
+            await this.loadMember();
+            await this.render();
+          } catch (error) { this.error(error); }
+        }, 'or-secondary'),
+      ]),
+      ...(group ? [managementTabBar(group, this.me, route[0])] : []),
+    ];
     if (!this.pendingView) this.pendingView = [...this.content.childNodes];
-    this.content.replaceChildren(p('loading'));
+    this.content.replaceChildren(...(group ? chrome : []), p('loading'));
     this.content.setAttribute('aria-busy', 'true');
     try {
       let view;
-      const [id, label] = route;
+      const [id] = route;
       if (id === 'shop') view = await this.shop();
       else if (id === 'ranking') view = await this.rankings();
       else if (id === 'me') view = await this.profile();
@@ -928,20 +972,7 @@ export class Dashboard {
       else view = await this.settingsPage(id.split('/')[1]);
       if (generation !== this.generation) return;
       this.pendingView = null;
-      this.content.replaceChildren(
-        element('div', { class: 'or-page-heading' }, [
-          heading(label, 1),
-          button('refresh', async () => {
-            if (this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) return;
-            try {
-              this.roles = null;
-              await this.loadMember();
-              await this.render();
-            } catch (error) { this.error(error); }
-          }, 'or-secondary'),
-        ]),
-        view,
-      );
+      this.content.replaceChildren(...chrome, view);
       if (this.readError) {
         this.notice.replaceChildren();
         this.readError = false;
@@ -951,7 +982,7 @@ export class Dashboard {
       if (generation !== this.generation) return;
       if (error.status !== 401) {
         this.pendingView = null;
-        this.content.replaceChildren(card([
+        this.content.replaceChildren(...(group ? chrome : []), card([
           heading(error.status === 403 ? 'forbidden' : 'error'),
           button('retry', () => this.render()),
         ], 'or-state'));
