@@ -22,3 +22,10 @@ Edge Delivery Services. Read a block first. Omissions are in the repo or known.
   account or repository identifiers in shared templates.
 - All committed files are served. Use `.hlxignore`.
 - Skills: `/plugin marketplace add adobe/skills`, then `aem-edge-delivery-services` (23 skills). For docs, search `site:www.aem.live <terms>`.
+
+## Server Load
+
+- Before implementing a requested change that increases server load, explain
+  what will increase (CPU, memory, SQLite/disk, network, or external API calls),
+  when it will occur, and how it could affect users. Quantify the impact where
+  there is evidence, and mention a lower-load alternative when available.
