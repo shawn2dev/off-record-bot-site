@@ -349,7 +349,10 @@ duplicate standalone images and animation replay when Discord redraws messages
 or users switch windows. Final symbols are shown in the image only.
 
 Discord displays **기대수익률** as a whole percent in slot probability-table
-messages and between wheel titles and item lists (including animation states).
+messages and below wheel titles, including while spinning. Wheel embeds omit
+the item list and show only the selected outcome after the spin. The separate
+wheel probability table shows the configured multiplier for items named `잭팟`
+below the probability rows.
 The slot table uses current settings at click time; wheel results use their
 settled item snapshot. This is theoretical gross RTP, not realized net profit or
 bet-specific payout-rounding RTP. The detailed dashboard preview is unchanged.
