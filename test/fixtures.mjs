@@ -87,6 +87,7 @@ export const sections = Object.fromEntries(Object.entries({
   logs: { purchase: null, raffle: null, gift: null, xp: null },
   access: { adminRoles: { [roles[0].id]: ['attendance.manage'] } },
   gift: { enabled: true, feePercent: 15 },
+  casinoban: { adminRoleIds: [] },
   shop: { enabled: true, intro: t('shopHelp'), categories },
   rolepolicy: { blockedPermissions: rolePolicyCatalog.filter((item) => item.defaultBlocked).map((item) => item.id) },
   nickname: { enabled: false, template: '[lv.{레벨}]', excludedRoleIds: [] },
@@ -195,6 +196,15 @@ export function fixtureResponse(path, { method, body } = {}) {
   if (url.pathname === '/api/levelroles/jobs')
     return { items: [], sweep: { active: false, after: null }, counts: {} };
   if (url.pathname === '/api/levelroles/sync') return { scheduled: true };
+  if (url.pathname === '/api/settings/casinoban' && method === 'PUT') {
+    const { version, patch } = JSON.parse(body);
+    if (version !== sections.casinoban.version || !Array.isArray(patch.adminRoleIds)
+      || patch.adminRoleIds.some((id) => !roles.some((role) => role.id === id))) {
+      throw new Error('Invalid or stale fixture casino administrator roles');
+    }
+    sections.casinoban = { version: version + 1, value: patch };
+    return sections.casinoban;
+  }
   if (url.pathname === '/api/casinobans') {
     return {
       items: [

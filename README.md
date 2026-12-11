@@ -11,9 +11,13 @@ The **카지노 금지** tab (`#/admin/casinobans`) lists restricted
 members and their remaining hours/minutes/seconds at fetch time, with pagination
 and manual refresh (no additional polling). Direct Discord role grants are
 indefinite and show **관리자 문의**. Pending role work and retry warnings remain
-visible. The owner delegates `casinoban.manage` in **관리자 권한**; this permission
-grants access to the list and enables the Discord `/카지노금지` command's
-`대상` option. Timed grants default to one rolling 24-hour day. Deploy the
+visible. The **카지노 금지 관리자 역할** selector independently controls who can
+target other members through `/카지노금지`; the owner is always authorized.
+The owner delegates `casinoban.manage` as **카지노 금지 설정** in role/permission
+management, granting access to this editor and list but not command administration.
+Explicit self-targets are available to everyone. Grant and remaining-time replies
+are public; early-release confirmations and payments remain private.
+Timed grants default to one rolling 24-hour day. Deploy the
 matching schema-v15 bot/API and re-register commands before this frontend.
 
 **서버 운영 → 활동 경험치** includes a searchable multi-role

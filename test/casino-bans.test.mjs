@@ -12,9 +12,17 @@ class TestNode {
     this.tagName = tag?.toUpperCase();
     this.children = [];
     this.listeners = {};
+    this.value = '';
+    this.classList = { add() {} };
   }
 
-  setAttribute(key, value) { this[key] = String(value); }
+  setAttribute(key, value) { this[key] = key === 'selected' ? true : String(value); }
+
+  get options() { return this.children.filter((child) => child.tagName === 'OPTION'); }
+
+  get selectedOptions() { return this.options.filter((child) => child.selected); }
+
+  checkValidity() { return this.validity?.valid !== false; }
 
   set textContent(value) { this.text = String(value); }
 
@@ -46,6 +54,10 @@ test('casino list shows Korean rolling durations, indefinite restrictions, retri
     let refreshed = false;
     const app = {
       me: { owner: true },
+      settingsPage: async (section) => {
+        assert.equal(section, 'casinoban');
+        return new TestNode('form');
+      },
       client: {
         request: async (path) => {
           calls.push(path);
@@ -94,6 +106,7 @@ test('empty casino list is explicit and only owners see the access settings link
   await withDom(async () => {
     const view = await Dashboard.prototype.casinoBansPage.call({
       me: { permissions: ['casinoban.manage'] },
+      settingsPage: async () => new TestNode('form'),
       client: { request: async () => ({ items: [], nextCursor: null }) },
       appendMore() {},
     });
@@ -108,6 +121,45 @@ test('casino management has its own delegated permission rather than games manag
   assert.equal(can({ owner: true }, route[2]), true);
   assert.equal(can({ permissions: ['casinoban.manage'] }, route[2]), true);
   assert.equal(can({ permissions: ['games.manage', 'admin.view'] }, route[2]), false);
+});
+
+test('casino settings edit command administrator roles using the standard versioned settings editor', async () => {
+  await withDom(async () => {
+    const roleIds = ['123456789012345001', '123456789012345002'];
+    const calls = [];
+    let editor;
+    const app = {
+      me: { permissions: ['casinoban.manage'] },
+      client: {
+        request: async (path) => {
+          calls.push(path);
+          return { sections: { casinoban: { version: 7, value: { adminRoleIds: [roleIds[0]] } } } };
+        },
+      },
+      getRoles: async () => {
+        calls.push('roles');
+        return roleIds.map((id) => ({ id, name: `역할 ${id}` }));
+      },
+      simpleFields: Dashboard.prototype.simpleFields,
+      settingEditor: (section, record, builder) => {
+        assert.equal(section, 'casinoban');
+        assert.equal(record.version, 7);
+        editor = builder(record.value);
+        return new TestNode('form');
+      },
+    };
+    const view = await Dashboard.prototype.settingsPage.call(app, 'casinoban');
+    assert.deepEqual(calls, ['/api/settings', 'roles']);
+    assert.ok(descendants(view).some((node) => node.tagName === 'FORM'));
+    const fields = editor.nodes.flatMap(descendants);
+    assert.ok(fields.some((node) => node.textContent === '카지노 금지 관리자 역할'));
+    const select = fields.find((node) => node.tagName === 'SELECT');
+    assert.equal(select.name, 'adminRoleIds');
+    assert.deepEqual(editor.read(), { adminRoleIds: [roleIds[0]] });
+    select.options.forEach((option) => { option.selected = option.value === roleIds[1]; });
+    assert.deepEqual(editor.read(), { adminRoleIds: [roleIds[1]] });
+    editor.validate(editor.read());
+  });
 });
 
 test('command settings use one navigation entry and preserve permission-specific tab destinations', async () => {

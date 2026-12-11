@@ -132,6 +132,7 @@ const toggle = (key, value) => field(key, value, { type: 'checkbox' });
 
 function roleField(key, value, roles, {
   multiple = false, locked = false, all = false, restricted = false, searchable = false,
+  labelKey = key,
 } = {}) {
   const items = roles.map((role) => ({
     id: role.id,
@@ -149,11 +150,11 @@ function roleField(key, value, roles, {
     items.push({ id: value, label: searchable ? t('roleUnavailable') : value, disabled: true });
   }
   const control = field(key, value, {
-    type: 'select', multiple, items, disabled: locked,
+    type: 'select', multiple, items, disabled: locked, label: t(labelKey),
   });
   if (!multiple && !searchable) return control;
   const label = element('span', {
-    id: `${control.input.id}-label`, class: 'or-field-label', text: t(key),
+    id: `${control.input.id}-label`, class: 'or-field-label', text: t(labelKey),
   });
   const summary = element('summary', {
     id: `${control.input.id}-summary`,
@@ -1963,7 +1964,9 @@ export class Dashboard {
   }
 
   async settingsPage(section) {
-    const needsRoles = ['access', 'nickname', 'levelroles', 'forumrewards', 'games', 'raffle'].includes(section);
+    const needsRoles = [
+      'access', 'nickname', 'levelroles', 'forumrewards', 'games', 'raffle', 'casinoban',
+    ].includes(section);
     const [response, sectionRoles, channels, deliveries, forums] = await Promise.all([
       this.client.request('/api/settings'),
       needsRoles ? this.getRoles() : [],
@@ -2609,7 +2612,9 @@ export class Dashboard {
 
   async casinoBansPage() {
     const path = '/api/casinobans';
-    const data = await this.client.request(path);
+    const [settings, data] = await Promise.all([
+      this.settingsPage('casinoban'), this.client.request(path),
+    ]);
     const list = element('div');
     const append = (items) => items.forEach((item) => {
       const seconds = Math.ceil(item.remainingMs / 1000);
@@ -2631,7 +2636,7 @@ export class Dashboard {
     });
     append(data.items);
     const view = element('div', {}, [
-      p('casinoBansHelp'), p('casinoBansAdmins'), p('casinoBansManual'),
+      p('casinoBansHelp'), p('casinoBansManual'), settings,
       can(this.me, 'access.manage')
         ? element('a', { href: '#/admin/access', text: t('access') }) : null,
       p('casinoBansSnapshot', 'or-muted'),
@@ -2650,6 +2655,12 @@ export class Dashboard {
     if (section === 'lifecycle') fields = [toggle('resetOnLeave', value.resetOnLeave)];
     if (section === 'gift') {
       fields = [toggle('enabled', value.enabled), numeric('feePercent', value.feePercent, 0, 100, 0.01)];
+    }
+    if (section === 'casinoban') {
+      help = 'casinoBansAdmins';
+      fields = [roleField('adminRoleIds', value.adminRoleIds, roles, {
+        multiple: true, labelKey: 'casinoBanAdminRoles',
+      })];
     }
     if (section === 'shop') {
       fields = [
@@ -3629,7 +3640,7 @@ function permissionLabel(id) {
     'levelroles.manage': 'levelroles',
     'forumrewards.manage': 'forumrewards',
     'games.manage': 'games',
-    'casinoban.manage': 'casinoBans',
+    'casinoban.manage': 'casinoban',
     'raffle.manage': 'raffle',
     'raffle.execute': 'executeRaffle',
     'xp.adjust': 'xp',
