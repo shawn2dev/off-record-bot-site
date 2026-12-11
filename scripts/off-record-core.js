@@ -14,6 +14,7 @@ export const ROUTES = [
   ['admin/levelroles', 'levelroles', 'levelroles.manage'],
   ['admin/nickname/logs', 'nicknameLogs', 'nickname.manage'],
   ['admin/raffle', 'raffle', 'raffle.manage'],
+  ['admin/casinobans', 'casinoBans', 'casinoban.manage'],
   ['admin/logs', 'logs', 'logs.manage'],
   ['admin/products', 'products', 'shop.manage'], ['admin/orders', 'orders', 'orders.manage'],
   ['admin/audit', 'audit', 'audit.view'], ['admin/xp', 'xp', 'xp.adjust'],
@@ -39,6 +40,14 @@ export const MANAGEMENT_GROUPS = [
   {
     title: 'shopManagement',
     tabs: [['admin/products', 'product'], ['admin/orders', 'ordersTab']],
+  },
+  {
+    title: 'commandSettings',
+    tabs: [
+      ['admin/gift', 'giftTab'],
+      ['admin/raffle', 'raffleTab'],
+      ['admin/casinobans', 'casinoBanTab'],
+    ],
   },
 ];
 
@@ -178,7 +187,8 @@ export function levelForXp(xp, formula = DEFAULT_LEVEL_FORMULA) {
 }
 
 export function safeRole(role) {
-  return Boolean(role) && !role.managed && !role.dangerous && role.manageable !== false;
+  return Boolean(role) && role.id !== '1580968574577803284'
+    && !role.managed && !role.dangerous && role.manageable !== false;
 }
 
 export function validLevelRoleSettings(value) {

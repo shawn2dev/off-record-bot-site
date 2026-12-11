@@ -19,6 +19,7 @@ export const permissions = [
   'attendance.manage', 'lifecycle.manage', 'access.manage', 'gift.manage', 'nickname.manage',
   'levelroles.manage',
   'games.manage', 'raffle.manage', 'raffle.execute', 'xp.adjust', 'shop.manage',
+  'casinoban.manage',
   'orders.manage', 'admin.view', 'audit.view',
   'rolepolicy.manage',
   'logs.manage',
@@ -194,6 +195,34 @@ export function fixtureResponse(path, { method, body } = {}) {
   if (url.pathname === '/api/levelroles/jobs')
     return { items: [], sweep: { active: false, after: null }, counts: {} };
   if (url.pathname === '/api/levelroles/sync') return { scheduled: true };
+  if (url.pathname === '/api/casinobans') {
+    return {
+      items: [
+        {
+          userId: '123456789012345678',
+          displayName: '기간제 금지 회원',
+          remainingMs: 86461000,
+          state: 'active',
+          errorCode: null,
+        },
+        {
+          userId: '123456789012345679',
+          displayName: '관리자 직접 부여 회원',
+          remainingMs: null,
+          state: 'active',
+          errorCode: null,
+        },
+        {
+          userId: '123456789012345680',
+          displayName: '해제 재시도 회원',
+          remainingMs: 0,
+          state: 'removing',
+          errorCode: 'DISCORD_UNAVAILABLE',
+        },
+      ],
+      nextCursor: null,
+    };
+  }
   if (url.pathname === '/api/bot' || url.pathname === '/api/owner/bot') {
     if (method === 'POST' && url.pathname === '/api/owner/bot') {
       const input = JSON.parse(body);

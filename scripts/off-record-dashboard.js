@@ -971,6 +971,7 @@ export class Dashboard {
       } else if (id === 'owner/hosting') view = await this.hostingPage();
       else if (id === 'owner/rolepolicy') view = await this.rolePolicyPage();
       else if (id === 'admin/nickname/logs') view = await this.nicknameLogs();
+      else if (id === 'admin/casinobans') view = await this.casinoBansPage();
       else view = await this.settingsPage(id.split('/')[1]);
       if (generation !== this.generation) return;
       this.pendingView = null;
@@ -1397,6 +1398,7 @@ export class Dashboard {
           'migration.reset': 'migrationReset',
           'migration.balances': 'migrationBalances',
           'migration.resume': 'migrationResume',
+          casino_release: 'casinoReleaseLedger',
         }[kind];
         const amount = item.amountXp ?? item.amount
           ?? ((item.amountMilli ?? item.deltaMilli) === undefined
@@ -2605,6 +2607,42 @@ export class Dashboard {
     ]);
   }
 
+  async casinoBansPage() {
+    const path = '/api/casinobans';
+    const data = await this.client.request(path);
+    const list = element('div');
+    const append = (items) => items.forEach((item) => {
+      const seconds = Math.ceil(item.remainingMs / 1000);
+      const remaining = item.remainingMs === null ? t('casinoBanContactAdmin')
+        : t('casinoBanDuration')
+          .replace('{시간}', number(Math.floor(seconds / 3600)))
+          .replace('{분}', number(Math.floor(seconds / 60) % 60))
+          .replace('{초}', number(seconds % 60));
+      list.append(card([
+        element('h3', { text: memberDisplayName(item) }),
+        pairs([
+          ['casinoBanRemaining', remaining],
+          ['status', t({
+            granting: 'casinoBanGranting', active: 'casinoBanActive', removing: 'casinoBanRemoving',
+          }[item.state])],
+        ]),
+        item.errorCode ? p('casinoBanRetry', 'or-error') : null,
+      ]));
+    });
+    append(data.items);
+    const view = element('div', {}, [
+      p('casinoBansHelp'), p('casinoBansAdmins'), p('casinoBansManual'),
+      can(this.me, 'access.manage')
+        ? element('a', { href: '#/admin/access', text: t('access') }) : null,
+      p('casinoBansSnapshot', 'or-muted'),
+      button('refresh', () => this.render(), 'or-secondary'),
+      list,
+      data.items.length ? null : p('casinoBansEmpty', 'or-muted'),
+    ]);
+    this.appendMore(view, data, path, append, 'after');
+    return view;
+  }
+
   simpleFields(section, value, roles) {
     let fields = [];
     let help = `${section}Help`;
@@ -3591,6 +3629,7 @@ function permissionLabel(id) {
     'levelroles.manage': 'levelroles',
     'forumrewards.manage': 'forumrewards',
     'games.manage': 'games',
+    'casinoban.manage': 'casinoBans',
     'raffle.manage': 'raffle',
     'raffle.execute': 'executeRaffle',
     'xp.adjust': 'xp',

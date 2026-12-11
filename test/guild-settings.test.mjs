@@ -121,8 +121,8 @@ test('member navigation shows personal history, rankings and shop in order for a
 test('server operations navigation sorts Korean titles while preserving other groups, permissions and routes', async () => {
   const originalRoutes = ROUTES.map((route) => [...route]);
   const ownerRoutes = [
-    'admin/lifecycle', 'admin/games', 'admin/xp', 'admin/raffle', 'admin/audit',
-    'admin/nickname', 'admin/logs', 'admin/products', 'admin/gift', 'admin', 'admin/attendance',
+    'admin/lifecycle', 'admin/games', 'admin/xp', 'admin/audit',
+    'admin/nickname', 'admin/logs', 'admin/gift', 'admin/products', 'admin', 'admin/attendance',
   ];
   await withDom(async () => {
     for (const [account, expected] of [
@@ -151,10 +151,10 @@ test('server operations navigation sorts Korean titles while preserving other gr
         ['#/me', '#/ranking', '#/shop'],
       );
       if (account.owner) {
-        assert.equal(links.length, 11);
+        assert.equal(links.length, 10);
         assert.deepEqual(links.map((child) => child.textContent), [
-          'lifecycle', 'games', 'xp', 'raffle', 'audit',
-          'levelAutomation', 'logs', 'shopManagement', 'gift', 'summary', 'activityRewards',
+          'lifecycle', 'games', 'xp', 'audit',
+          'levelAutomation', 'logs', 'commandSettings', 'shopManagement', 'summary', 'activityRewards',
         ].map((key) => t(key)));
         assert.deepEqual(
           app.nav.children.slice(1, management).map((child) => child.href),
@@ -219,6 +219,10 @@ test('grouped pages render only their selected tab and preserve direct route tit
       app.products = async () => { loaded.push('products'); return new TestNode('section'); };
       app.orderPage = async () => { loaded.push('orders'); return new TestNode('section'); };
       app.nicknameLogs = async () => { loaded.push('nickname/logs'); return new TestNode('section'); };
+      app.casinoBansPage = async () => {
+        loaded.push('casinobans');
+        return new TestNode('section');
+      };
       for (const group of MANAGEMENT_GROUPS) {
         for (const [id] of group.tabs) {
           globalThis.window.location.hash = `#/${id}`;
@@ -234,7 +238,7 @@ test('grouped pages render only their selected tab and preserve direct route tit
           assert.deepEqual(tabs.children.filter((child) => child['aria-current'] === 'page').map((child) => child.href), [`#/${id}`]);
         }
       }
-      assert.equal(loaded.length, 7);
+      assert.equal(loaded.length, 10);
       globalThis.window.location.hash = '#/admin/nickname/logs';
       await app.render();
       assert.equal(loaded.at(-1), 'nickname/logs');

@@ -2,6 +2,20 @@
 
 ## Root dashboard entry point
 
+**서버 운영 → 명령어 설정** groups **선물**, **경험치 추첨** and **카지노 금지**
+as permission-aware tabs. Existing routes, settings drafts and independent
+`gift.manage`, `raffle.manage` and `casinoban.manage` permissions are preserved.
+The sidebar opens the current accessible tab, or the first accessible tab.
+
+The **카지노 금지** tab (`#/admin/casinobans`) lists restricted
+members and their remaining hours/minutes/seconds at fetch time, with pagination
+and manual refresh (no additional polling). Direct Discord role grants are
+indefinite and show **관리자 문의**. Pending role work and retry warnings remain
+visible. The owner delegates `casinoban.manage` in **관리자 권한**; this permission
+grants access to the list and enables the Discord `/카지노금지` command's
+`대상` option. Timed grants default to one rolling 24-hour day. Deploy the
+matching schema-v15 bot/API and re-register commands before this frontend.
+
 **서버 운영 → 활동 경험치** includes a searchable multi-role
 **경험치 지급 불가 역할** selector. Holding any selected role blocks message
 and voice XP as well as attendance records/rewards, including for the owner.
