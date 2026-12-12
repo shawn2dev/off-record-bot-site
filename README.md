@@ -18,7 +18,12 @@ management, granting access to this editor and list but not command administrati
 Explicit self-targets are available to everyone. Grant and remaining-time replies
 are public; early-release confirmations and payments remain private.
 Timed grants default to one rolling 24-hour day. Deploy the
-matching schema-v16 bot/API and re-register commands before this frontend.
+matching schema-v17 bot/API and re-register commands before this frontend.
+
+XP calculations and current balances use rounded whole XP. Fees round first,
+then payments use the integer remainder. Existing fractional balances receive
+a one-time **정수 반올림 조정** ledger entry; original transactions and monthly
+summaries remain available for reconciliation.
 
 ## Compacted history
 
@@ -33,7 +38,7 @@ Persistent mutation keys include their issue timestamp. Requests at least
 30 days old are rejected locally without a fetch and remain visible until
 explicitly dismissed. The server independently checks key age, even if saved
 browser metadata is altered. Retryable recent failures retain the same key/body.
-Deploy the schema-v16 backend first.
+Deploy the schema-v17 backend first.
 
 **서버 운영 → 활동 경험치** includes a searchable multi-role
 **경험치 지급 불가 역할** selector. Holding any selected role blocks message
@@ -609,7 +614,7 @@ rows while preserving inputs for retry. Filters survive in-page refresh, not
 browser storage or the URL. Narrow screens scroll inside the table instead of
 overflowing the document.
 
-Deploy the matching schema-v16 backend first; old APIs show an explicit
+Deploy the matching schema-v17 backend first; old APIs show an explicit
 update-required error. Audit originals older than 180 days become monthly
 counts, except preserved configuration/migration/lifecycle metadata. Existing management
 details are preserved, but previously uncollected journal diagnostics are not

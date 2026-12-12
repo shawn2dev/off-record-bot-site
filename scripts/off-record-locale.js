@@ -9,6 +9,7 @@ const ko = {
   ledgerForumRevoke: '포럼 보상 회수',
   ledgerReset: '경험치 초기화',
   ledgerLegacy: '이전 경험치 기록',
+  ledgerRounding: '정수 반올림 조정',
   activityParticipants: '활동 회원 수',
   ledgerMessage: '메시지 활동',
   ledgerVoice: '음성 활동',

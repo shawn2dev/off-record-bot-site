@@ -113,6 +113,9 @@ test('personal ledger renders monthly kind/count/net totals and normalizes milli
           {
             month: '2026-10', kind: 'game_bet', count: 7, deltaXp: -12345,
           },
+          {
+            month: '2026-12', kind: 'rounding', count: 1, deltaXp: 0.5,
+          },
         ],
       };
     };
@@ -124,6 +127,8 @@ test('personal ledger renders monthly kind/count/net totals and normalizes milli
     assert.equal(view.textContent.includes('100,000'), false);
     assert.ok(view.textContent.includes(t('ledgerBet')));
     assert.equal(view.textContent.includes('game_bet'), false);
+    assert.ok(view.textContent.includes(t('ledgerRounding')));
+    assert.equal(view.textContent.includes('0.5'), false);
   });
 });
 

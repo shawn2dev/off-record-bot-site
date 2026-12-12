@@ -1441,6 +1441,7 @@ export class Dashboard {
       forum_revoke: 'ledgerForumRevoke',
       reset: 'ledgerReset',
       legacy: 'ledgerLegacy',
+      rounding: 'ledgerRounding',
     }[kind] || kind);
     const append = (items) => {
       items.forEach((item) => {
