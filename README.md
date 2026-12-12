@@ -387,7 +387,7 @@ Slot titles show only the game, bet and result multiplier, such as
 The four XP, level, total-attendance and streak cards lead directly into game
 records, without an extra plain-text rank/attendance definition list.
 
-**내 기록** includes lifetime **도박전적** above purchase history: combined totals
+**내 기록** includes lifetime **게임전적** above purchase history: combined totals
 first, then slots, wheel, odd/even and dice. Each shows total wagered XP, net profit
 and profit rate (`net profit / wagered XP * 100`, or 0% before any wager).
 **운영 요약** adds the same totals for every member in the guild, including departed
@@ -438,7 +438,7 @@ excluding departed members. For an even member count, the median is the mean of
 the two middle balances; an empty population returns 0. These XP statistics use
 the same whole-XP display rounding. Missing backend statistics show
 an update-required notice instead of guessed or zero-filled values.
-Deploy the matching backend and register its `/도박전적` guild command to enable
+Deploy the matching backend and register its `/게임전적` guild command to enable
 the feature. Against an older backend, these sections show an explicit
 update-required notice without hiding the other profile or summary information.
 

@@ -51,7 +51,7 @@ test('personal game records show aggregate metrics first and all four games with
     assert.ok(text.indexOf('PVE') < text.indexOf(t('slots')));
     assert.ok(text.indexOf(t('wheel')) < text.indexOf('PVP'));
     const tables = descendants(view).filter((node) => node.tagName === 'TABLE');
-    assert.deepEqual(tables.map((table) => table['aria-label']), ['PVE 도박전적', 'PVP 도박전적']);
+    assert.deepEqual(tables.map((table) => table['aria-label']), ['PVE 게임전적', 'PVP 게임전적']);
     assert.ok(tables.every((table) => table.className === 'or-game-records-table'));
     const categories = descendants(view).filter((node) => node.className === 'or-game-records-category');
     assert.deepEqual(categories.map((section) => section.children[0].textContent), ['PVE', 'PVP']);
