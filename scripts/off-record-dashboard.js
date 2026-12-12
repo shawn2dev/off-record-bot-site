@@ -1153,8 +1153,16 @@ export class Dashboard {
       this.records('/api/orders', 'purchaseHistory'),
       this.personalGameRecords(),
     ]);
+    const ledger = element('div');
+    const loadLedger = button('viewLedger', async () => {
+      loadLedger.disabled = true;
+      try {
+        ledger.replaceChildren(await this.records('/api/ledger', 'ledgerTitle'));
+      } catch (error) { this.error(error); } finally { loadLedger.disabled = false; }
+    }, 'or-secondary');
+    ledger.append(loadLedger);
     return element('div', {}, [
-      this.metrics(), gameRecords, orders,
+      this.metrics(), gameRecords, ledger, orders,
     ]);
   }
 
@@ -1175,6 +1183,10 @@ export class Dashboard {
     const sources = ['audit', 'interaction', 'api', 'gateway', 'game', 'pvp', 'nickname',
       'levelrole', 'order', 'raffle', 'log', 'runtime'];
     const controls = {
+      window: field('auditWindow', saved.window || '30', {
+        type: 'select',
+        items: ['30', '180'].map((id) => ({ id, label: t(`auditDays${id}`) })),
+      }),
       q: field('auditSearch', saved.q || '', { maxlength: 200 }),
       level: field('auditLevel', saved.level || 'all', {
         type: 'select',
@@ -1208,9 +1220,11 @@ export class Dashboard {
       tbody,
     ]);
     const status = element('p', { class: 'or-audit-status', role: 'status', 'aria-live': 'polite' });
+    const archived = element('div', { class: 'or-muted' });
     const errorBox = element('p', { class: 'or-error', role: 'alert', hidden: true });
     const pageText = element('span', { class: 'or-audit-page-number' });
     let applied = { ...saved, limit: saved.limit || '50' };
+    let defaultFrom = new Date(Date.now() - Number(saved.window || '30') * 86400000).toISOString();
     let cursors = [null];
     let pageIndex = 0;
     let nextCursor = null;
@@ -1279,13 +1293,22 @@ export class Dashboard {
       try {
         const query = new URLSearchParams();
         Object.entries(applied).forEach(([key, value]) => {
-          if (!value || value === 'all') return;
+          if (key === 'window' || !value || value === 'all') return;
           query.set(key, ['from', 'to'].includes(key) ? new Date(value).toISOString() : value);
         });
+        if (!applied.from) {
+          query.set('from', defaultFrom);
+        }
         if (cursor) query.set('before', cursor);
         const data = await app.client.request(`/api/audit?${query}`);
         if (requestRevision !== revision || generation !== app.generation) return;
         if (!Array.isArray(data.items) || !Array.isArray(data.actions) || !Number.isSafeInteger(data.total)) throw new Error(t('auditUpdateRequired'));
+        archived.replaceChildren(
+          p('auditArchiveHelp'),
+          ...(data.archived || []).map((item) => element('p', {
+            text: `${item.month}: ${number(item.count)}${t('auditRows')}`,
+          })),
+        );
         pageIndex = index;
         cursors[index] = cursor;
         nextCursor = data.nextCursor;
@@ -1330,6 +1353,7 @@ export class Dashboard {
         return;
       }
       applied = filters;
+      defaultFrom = new Date(Date.now() - Number(filters.window || '30') * 86400000).toISOString();
       app.auditFilters = { ...applied };
       problems.setAttribute('aria-pressed', applied.level === 'problems' ? 'true' : 'false');
       cursors = [null];
@@ -1350,6 +1374,7 @@ export class Dashboard {
           Object.entries(controls).forEach(([key, control]) => {
             let value = '';
             if (key === 'limit') value = '50';
+            else if (key === 'window') value = '30';
             else if (['level', 'source'].includes(key)) value = 'all';
             control.input.value = value;
           });
@@ -1362,6 +1387,7 @@ export class Dashboard {
     ]), element('div', {
       class: 'or-audit-scroll', tabindex: 0, role: 'region', 'aria-label': t('audit'),
     }, [table]));
+    view.append(archived);
     await load(null, 0, true);
     return view;
   }
@@ -1390,22 +1416,42 @@ export class Dashboard {
     const data = await this.client.request(path);
     const personalPurchase = !management && path === '/api/orders';
     const list = element('div', { class: 'or-records' });
+    const kindLabel = (kind) => t({
+      migration: 'migrationCredit',
+      'migration.reset': 'migrationReset',
+      'migration.balances': 'migrationBalances',
+      'migration.resume': 'migrationResume',
+      casino_release: 'casinoReleaseLedger',
+      message: 'ledgerMessage',
+      voice: 'ledgerVoice',
+      attendance: 'ledgerAttendance',
+      adjust: 'ledgerAdjust',
+      bet: 'ledgerBet',
+      payout: 'ledgerPayout',
+      purchase: 'ledgerPurchase',
+      refund: 'ledgerRefund',
+      bonus: 'ledgerBonus',
+      game_bet: 'ledgerBet',
+      game_payout: 'ledgerPayout',
+      gift_send: 'ledgerGiftSend',
+      gift_receive: 'ledgerGiftReceive',
+      raffle_reserve: 'ledgerRaffleReserve',
+      raffle: 'ledgerRaffle',
+      forum_reward: 'ledgerForumReward',
+      forum_revoke: 'ledgerForumRevoke',
+      reset: 'ledgerReset',
+      legacy: 'ledgerLegacy',
+    }[kind] || kind);
     const append = (items) => {
       items.forEach((item) => {
         const state = item.status || item.state;
         const kind = item.kind || item.type || item.action;
-        const migrationLabel = {
-          migration: 'migrationCredit',
-          'migration.reset': 'migrationReset',
-          'migration.balances': 'migrationBalances',
-          'migration.resume': 'migrationResume',
-          casino_release: 'casinoReleaseLedger',
-        }[kind];
         const amount = item.amountXp ?? item.amount
           ?? ((item.amountMilli ?? item.deltaMilli) === undefined
             ? undefined : (item.amountMilli ?? item.deltaMilli) / 1000);
-        const balance = item.balanceAfterXp ?? item.balanceAfter
-          ?? (item.balanceAfterMilli === undefined ? undefined : item.balanceAfterMilli / 1000);
+        const balance = item.balanceAfterXp
+          ?? (item.balanceAfterMilli === undefined
+            ? item.balanceAfter : item.balanceAfterMilli / 1000);
         const values = (personalPurchase ? [
           ['orderId', item.id],
           ['product', item.product?.title || item.productTitle || item.title || t('roleProduct')],
@@ -1416,7 +1462,7 @@ export class Dashboard {
           ['createdAt', item.createdAt ? date(item.createdAt) : undefined],
         ] : [
           ['id', item.id], ['name', item.title || item.product?.title || item.productTitle || item.displayName],
-          ['kind', typeof migrationLabel === 'string' ? t(migrationLabel) : kind],
+          ['kind', kindLabel(kind)],
           ['status', translatedStatus(item.status || item.state)],
           ['amountXp', amount === undefined ? undefined : xpNumber(amount)],
           ['balanceAfter', balance === undefined ? undefined : xpNumber(balance)],
@@ -1450,6 +1496,15 @@ export class Dashboard {
     append(data.items || []);
     if (!list.children.length) list.append(p('empty'));
     const view = card([heading(title), list]);
+    if (path.startsWith('/api/ledger')) {
+      view.append(p('historyHelp'), heading('ledgerArchive', 3));
+      (data.summaries || []).forEach((item) => view.append(pairs([
+        ['ledgerSummaryMonth', item.month],
+        ['ledgerSummaryKind', kindLabel(item.kind)],
+        ['ledgerSummaryCount', number(item.count)],
+        ['ledgerSummaryDelta', `${xpNumber(item.deltaXp)} ${t('xpUnit')}`],
+      ])));
+    }
     this.appendMore(view, data, path, (items) => append(items));
     return view;
   }
@@ -1495,6 +1550,11 @@ export class Dashboard {
   }
 
   summaryView(data, metrics) {
+    if (data.activityRecords && ['messages', 'voiceMs', 'earnedXp', 'participants']
+      .some((key) => !Number.isFinite(data.activityRecords[key])
+        || data.activityRecords[key] < 0)) {
+      throw new Error(t('activityRecordsInvalid'));
+    }
     ['averageBalanceXp', 'medianBalanceXp'].forEach((key) => {
       if (data[key] !== undefined
         && (typeof data[key] !== 'number' || !Number.isFinite(data[key]) || data[key] < 0)) {
@@ -1514,6 +1574,15 @@ export class Dashboard {
       data.gameRecords === undefined
         ? card([heading('serverGameRecords'), p('gameRecordsUpdateRequired', 'or-error')])
         : gameRecordsView(data.gameRecords, true),
+      data.activityRecords ? card([
+        heading('allActivity'), p('historyHelp'),
+        pairs([
+          ['activityTotalMessages', number(data.activityRecords.messages)],
+          ['activityTotalVoice', `${number(Math.floor(data.activityRecords.voiceMs / 60000))} ${t('minuteUnit')}`],
+          ['activityTotalEarned', `${xpNumber(data.activityRecords.earnedXp)} ${t('xpUnit')}`],
+          ['activityParticipants', number(data.activityRecords.participants)],
+        ]),
+      ]) : null,
     ]);
   }
 

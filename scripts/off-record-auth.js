@@ -402,14 +402,15 @@ export class OffRecordClient {
         || canonical(original) !== canonical(snapshot)) throw new ApiError('pendingConflict');
       return existing;
     }
+    const at = Date.now();
     const record = {
       path,
       method,
       body: keyed ? {
         ...snapshot,
-        key: `${this.state.dataEpoch ? `m:${this.state.dataEpoch}:` : ''}${randomKey()}`,
+        key: `${this.state.dataEpoch ? `m:${this.state.dataEpoch}:` : ''}t:${at}:${randomKey().slice(0, 24)}`,
       } : snapshot,
-      at: Date.now(),
+      at,
       ...(summary === undefined ? {} : { summary: JSON.parse(JSON.stringify(summary)) }),
     };
     if (requestSize(record.body) > 32768) throw new ApiError('tooLarge', '', 413);
@@ -421,6 +422,9 @@ export class OffRecordClient {
   async submit(id) {
     const record = this.state.requests[id];
     if (!record) throw new ApiError('error');
+    if (!Number.isSafeInteger(record.at) || record.at <= Date.now() - 30 * 86400000) {
+      throw new ApiError('requestExpired');
+    }
     const result = await this.request(record.path, record);
     delete this.state.requests[id];
     this.persist();

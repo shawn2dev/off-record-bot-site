@@ -69,7 +69,13 @@ test('personal game records show aggregate metrics first and all four games with
 
 test('server summary retains current metrics and adds all-player game totals without per-game clutter', async () => {
   await withDom(async () => {
-    const view = app().summaryView({ memberCount: 120, gameRecords }, ['memberCount']);
+    const activityRecords = {
+      messages: 12345, voiceMs: 3600000, earnedXp: 1234.567, participants: 99,
+    };
+    const view = app().summaryView(
+      { memberCount: 120, gameRecords, activityRecords },
+      ['memberCount'],
+    );
     assert.match(view.textContent, /120/);
     assert.match(view.textContent, /서버 전체 게임 전적/);
     assert.match(view.textContent, /10,000 xp/);
@@ -79,6 +85,11 @@ test('server summary retains current metrics and adds all-player game totals wit
     assert.match(view.textContent, /서버 운영자의 수익이 아니에요/);
     assert.equal(descendants(view).filter((node) => node.tagName === 'TABLE').length, 0);
     assert.doesNotMatch(view.textContent, /PVE|PVP/);
+    assert.match(view.textContent, /12,345/);
+    assert.match(view.textContent, /활동 회원 수99/);
+    assert.throws(() => app().summaryView({
+      activityRecords: { ...activityRecords, messages: -1 },
+    }, []), new RegExp(t('activityRecordsInvalid')));
   });
 });
 
@@ -144,7 +155,7 @@ test('personal records retain four metrics without duplicate rank pairs and load
     instance.records = async (path) => { calls.push(path); return Object.assign(new TestNode('div'), { textContent: '구매기록' }); };
     const view = await instance.profile();
     assert.deepEqual(calls, ['/api/orders', '/api/games/records']);
-    assert.equal(view.children.length, 3);
+    assert.equal(view.children.length, 4);
     assert.equal(view.children[0].className, 'or-metrics');
     assert.deepEqual(view.children[0].children.map((card) => card.children[0].textContent),
       ['보유 경험치', '레벨', '누적 출석', '연속 출석']);

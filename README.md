@@ -18,7 +18,22 @@ management, granting access to this editor and list but not command administrati
 Explicit self-targets are available to everyone. Grant and remaining-time replies
 are public; early-release confirmations and payments remain private.
 Timed grants default to one rolling 24-hour day. Deploy the
-matching schema-v15 bot/API and re-register commands before this frontend.
+matching schema-v16 bot/API and re-register commands before this frontend.
+
+## Compacted history
+
+Game and activity lifetime totals combine monthly summaries with recent 30-day
+details. **내 기록 → 경험치 기록 보기** loads one ledger request on demand.
+**내 경험치 기록** displays retained entries and separate monthly
+kind/count/net-XP summaries; older individual transactions are unavailable.
+Current XP, permissions, entitlements and unfinished order state are unchanged.
+The backend preserves attendance totals/streaks and the current calendar.
+
+Persistent mutation keys include their issue timestamp. Requests at least
+30 days old are rejected locally without a fetch and remain visible until
+explicitly dismissed. The server independently checks key age, even if saved
+browser metadata is altered. Retryable recent failures retain the same key/body.
+Deploy the schema-v16 backend first.
 
 **서버 운영 → 활동 경험치** includes a searchable multi-role
 **경험치 지급 불가 역할** selector. Holding any selected role blocks message
@@ -581,7 +596,10 @@ Each actor shows both the cached guild nickname and original Discord ID;
 system/unknown actors are explicit. The detail dialog preserves full JSON and
 original IDs rather than substituting member names into stored fields.
 
-Server-side search covers all retained action/detail text, actor IDs and cached
+Search defaults to 30 days, with a 180-day selector. Explicit start/end dates
+override the default range; paging and retries retain exactly the applied range.
+Separate monthly archived counts are not added to filtered search totals.
+Server-side search covers retained action/detail text, actor IDs and cached
 nicknames. Exact actor ID, action, source, severity and inclusive local-time
 date controls can be combined; requests convert dates to UTC. The **오류·경고만
 보기** shortcut excludes ordinary input/expired-state notices, which remain
@@ -591,8 +609,9 @@ rows while preserving inputs for retry. Filters survive in-page refresh, not
 browser storage or the URL. Narrow screens scroll inside the table instead of
 overflowing the document.
 
-Deploy the matching diagnostic/search-enabled backend first (schema remains
-v12); old APIs show an explicit update-required error. Existing management
+Deploy the matching schema-v16 backend first; old APIs show an explicit
+update-required error. Audit originals older than 180 days become monthly
+counts, except preserved configuration/migration/lifecycle metadata. Existing management
 details are preserved, but previously uncollected journal diagnostics are not
 backfilled. New diagnostics exclude raw exception messages, tokens, cookies,
 headers and request bodies. Bot response timing and financial behavior are

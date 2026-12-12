@@ -77,7 +77,9 @@ test('audit table shows 50 compact summaries, nickname plus ID, and original det
   await withDom(async (app, calls) => {
     const view = await Dashboard.prototype.auditPage.call(app);
     assert.equal(rows(view).length, 50);
-    assert.equal(calls[0], '/api/audit?limit=50');
+    const firstQuery = new URL(calls[0], 'https://test.invalid').searchParams;
+    assert.equal(firstQuery.get('limit'), '50');
+    assert.ok(Math.abs(Date.parse(firstQuery.get('from')) - (Date.now() - 30 * 86400000)) < 1000);
     assert.ok(rows(view)[0].textContent.includes(member.user.id));
     assert.ok(rows(view)[0].textContent.includes(member.user.displayName));
     assert.equal(byTag(view, 'PRE').length, 0);
@@ -88,6 +90,62 @@ test('audit table shows 50 compact summaries, nickname plus ID, and original det
     assert.ok(byTag(dialog, 'PRE')[0].textContent.includes('987654321098765432'));
     await click(dialog, 'close');
     assert.equal(dialog.removed, true);
+  });
+});
+
+test('personal ledger renders monthly kind/count/net totals and normalizes milli-XP balances', async () => {
+  await withDom(async (app, calls) => {
+    app.appendMore = () => {};
+    app.client.request = async (path) => {
+      calls.push(path);
+      return {
+        items: [{
+          id: 1,
+          kind: 'message',
+          deltaMilli: 2500,
+          balanceAfter: 100000,
+          balanceAfterMilli: 100000,
+        }],
+        summaries: [
+          {
+            month: '2026-10', kind: 'casino_release', count: 1, deltaXp: -10000,
+          },
+          {
+            month: '2026-10', kind: 'game_bet', count: 7, deltaXp: -12345,
+          },
+        ],
+      };
+    };
+    const view = await Dashboard.prototype.records.call(app, '/api/ledger', 'ledgerTitle');
+    assert.deepEqual(calls, ['/api/ledger']);
+    assert.ok(view.textContent.includes('2026-10'));
+    assert.ok(view.textContent.includes(t('casinoReleaseLedger')));
+    assert.ok(view.textContent.includes('10,000'));
+    assert.equal(view.textContent.includes('100,000'), false);
+    assert.ok(view.textContent.includes(t('ledgerBet')));
+    assert.equal(view.textContent.includes('game_bet'), false);
+  });
+});
+
+test('personal history loads ledger only on demand and leaves failed reads retryable', async () => {
+  await withDom(async (app, calls) => {
+    const errors = [];
+    let fail = true;
+    app.error = (error) => errors.push(error);
+    app.metrics = () => document.createElement('section');
+    app.personalGameRecords = async () => document.createElement('section');
+    app.records = async (path) => {
+      calls.push(path);
+      if (path === '/api/ledger' && fail) throw new Error('temporary read failure');
+      return document.createElement('section');
+    };
+    const view = await Dashboard.prototype.profile.call(app);
+    assert.deepEqual(calls, ['/api/orders']);
+    await click(view, 'viewLedger');
+    assert.equal(errors.length, 1);
+    fail = false;
+    await click(view, 'viewLedger');
+    assert.deepEqual(calls, ['/api/orders', '/api/ledger', '/api/ledger']);
   });
 });
 
@@ -108,6 +166,10 @@ test('audit next/previous replace pages and 100-row selection and filters reset 
     assert.ok(rows(view).every((row) => /오류|경고/.test(row.textContent)));
     assert.equal(new URL(calls.at(-1), 'https://test.invalid').searchParams.has('before'), false);
     assert.equal(app.auditFilters.level, 'problems');
+    control(view, 'auditWindow').value = '180';
+    await submit(view);
+    const expanded = new URL(calls.at(-1), 'https://test.invalid').searchParams;
+    assert.ok(Math.abs(Date.parse(expanded.get('from')) - (Date.now() - 180 * 86400000)) < 1000);
     control(view, 'auditSearch').value = 'fixture-trace-234';
     control(view, 'auditLevel').value = 'error';
     await submit(view);
@@ -117,6 +179,7 @@ test('audit next/previous replace pages and 100-row selection and filters reset 
     assert.equal(rows(view).length, 50);
     assert.equal(control(view, 'auditSearch').value, '');
     assert.equal(control(view, 'auditLevel').value, 'all');
+    assert.equal(control(view, 'auditWindow').value, '30');
   });
 });
 

@@ -73,7 +73,7 @@ test('migration epochs discard all old account drafts and requests and namespace
   assert.deepEqual(client.state.drafts, {});
   assert.deepEqual(client.state.requests, {});
   const request = client.prepare('fresh', '/api/purchases', { productId: '1' });
-  assert.match(request.body.key, new RegExp(`^m:${epoch}:[A-Za-z0-9_-]{43}$`));
+  assert.match(request.body.key, new RegExp(`^m:${epoch}:t:\\d{13}:[A-Za-z0-9_-]{24}$`));
   assert.ok(request.body.key.length <= 120);
   const restored = harness({ storage }).client;
   assert.equal(restored.bindActor('member', guild, epoch), false);
@@ -98,6 +98,42 @@ test('successful server switching clears bearer credentials, in-flight reads and
   assert.equal(client.expiresAt, 0);
   assert.equal(client.inFlightReads.size, 0);
   assert.deepEqual(client.state, { drafts: {}, requests: {} });
+});
+
+test('expired pending requests are retained and rejected at the exact 30-day boundary without a network call', async () => {
+  const { client, requests, storage } = harness();
+  const record = client.prepare('old', '/api/purchases', { productId: '1' });
+  record.at = Date.now() - 30 * 86400000;
+  client.persist();
+  await assert.rejects(client.submit('old'), { code: 'requestExpired' });
+  assert.equal(requests.length, 0);
+  assert.equal(client.state.requests.old, record);
+  const restored = harness({ storage }).client;
+  await assert.rejects(restored.submit('old'), { code: 'requestExpired' });
+  client.forget('old');
+  assert.equal(client.state.requests.old, undefined);
+});
+
+test('fresh retries keep their timestamped key and body after a failed network call', async () => {
+  let fail = true;
+  const sent = [];
+  const { client } = harness({
+    fetcher: async (_url, init) => {
+      sent.push(init.body);
+      if (fail) throw new Error('offline');
+      return Response.json({ ok: true });
+    },
+  });
+  client.token = 'test-token';
+  client.expiresAt = Date.now() + 60000;
+  const record = client.prepare('fresh', '/api/purchases', { productId: '1' });
+  assert.ok(record.body.key.includes(`t:${record.at}:`));
+  await assert.rejects(client.submit('fresh'));
+  fail = false;
+  await client.submit('fresh');
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0], sent[1]);
+  assert.equal(client.state.requests.fresh, undefined);
 });
 
 test('identical in-flight reads share one fetch but completed reads are never cached', async () => {
