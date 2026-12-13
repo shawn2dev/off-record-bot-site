@@ -268,9 +268,10 @@ All voice channels, including solo and server-designated AFK channels, earn
 rewards with the configured self-mute reduction still applied. Role-based
 reward exclusions remain enforced; there are no channel-based exclusions.
 
-The same editor configures daily `/레벨` tips: casino minimum plays (1–10,000),
+The same editor configures daily `/프로필` tips: casino minimum plays (1–10,000),
 voice maximum whole minutes (0–1,440), and chat maximum messages (0–1,000,000).
-Matching tips appear in casino/voice/chat order using today's Korean calendar
+Only the first matching casino/voice/chat tip appears as small text in the
+profile's XP panel, with its leading emoji removed, using today's Korean calendar
 day; the steady-activity message appears only when none match. All four messages
 are editable, at 1–300 characters each. The single voice-tip field supports
 `{감소율}`, replaced with the current reduction including zero; no separate mute
@@ -458,7 +459,7 @@ excluding departed members. For an even member count, the median is the mean of
 the two middle balances; an empty population returns 0. These XP statistics use
 the same whole-XP display rounding. Missing backend statistics show
 an update-required notice instead of guessed or zero-filled values.
-Deploy the matching backend and register its `/게임전적` guild command to enable
+Deploy the matching backend and register its `/프로필` guild command to enable
 the feature. Against an older backend, these sections show an explicit
 update-required notice without hiding the other profile or summary information.
 
