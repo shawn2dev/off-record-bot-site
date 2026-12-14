@@ -25,6 +25,7 @@ class TestNode {
   addEventListener(name, callback) { this.listeners[name] = callback; }
   reportValidity() { return true; }
   focus() {}
+  contains(node) { return this === node || this.children.some((child) => child.contains(node)); }
 }
 async function withDom(callback) {
   const savedDocument = globalThis.document;
@@ -42,6 +43,126 @@ async function withDom(callback) {
 }
 const descendants = (node) => [node, ...node.children.flatMap(descendants)];
 const find = (node, tag) => descendants(node).find((child) => child.tagName === tag);
+
+async function withEmbedManager(callback) {
+  const savedWindow = globalThis.window;
+  try {
+    await withDom(async () => {
+      const timers = [];
+      globalThis.window = { setInterval: (handler) => { timers.push(handler); return timers.length; } };
+      globalThis.document.querySelector = () => null;
+      globalThis.document.createElement = (tag) => {
+        const node = new TestNode(tag);
+        if (tag === 'select') node.append = (...children) => {
+          node.children.push(...children);
+          node.value = (node.children.find((child) => Object.hasOwn(child, 'selected'))
+            || node.children[0])?.value || '';
+        };
+        return node;
+      };
+      const drafts = new Map();
+      const calls = [];
+      const mutations = [];
+      const posts = [1, 2].map((id) => ({
+        id: String(id), name: `post-${id}`, templateId: '1', channelId: 'channel',
+        messageId: `message-${id}`, version: 1, state: 'synced', deleting: false,
+      }));
+      const app = new Dashboard(new TestNode('div'), {
+        draft(id, value) {
+          if (value !== undefined) drafts.set(id, value);
+          return drafts.get(id);
+        },
+        clearDraft: (id) => drafts.delete(id),
+        async request(path) {
+          calls.push(path);
+          return path.endsWith('/channels')
+            ? { items: [{ id: 'channel', name: 'notice', sendable: true }] }
+            : { items: structuredClone(posts), nextCursor: null };
+        },
+      });
+      app.me = { guildId: 'guild' };
+      app.embedTemplates = async () => [
+        { id: '1', name: 'template-1' }, { id: '2', name: 'template-2' },
+      ];
+      app.actionForm = () => new TestNode('form');
+      app.error = (error) => { throw error; };
+      app.mutate = async (id, path, body) => {
+        mutations.push({ path, body });
+        const post = posts.find((item) => path.endsWith(`/${item.id}`));
+        assert.equal(body.version, post.version);
+        Object.assign(post, body, { version: post.version + 1 });
+        app.client.clearDraft(id);
+        app.markDirty(id, false);
+        return { id: post.id, version: post.version };
+      };
+      const view = await app.embedManagerPage();
+      const rows = () => find(view, 'TBODY').children;
+      const input = (row, name) => descendants(row).find((node) => node.name === name);
+      await callback({ app, view, rows, input, posts, drafts, calls, mutations, timers });
+    });
+  } finally { globalThis.window = savedWindow; }
+}
+
+test('posted embed table saves inline edits at their original version and clears only the saved draft', async () => {
+  await withEmbedManager(async ({
+    app, rows, input, drafts, mutations,
+  }) => {
+    const [first, second] = rows();
+    assert.equal(first.children.length, 6);
+    input(first, 'embedPostName').value = 'updated-post';
+    input(first, 'embedTemplate').value = '2';
+    first.listeners.input();
+    input(second, 'embedPostName').value = 'other-draft';
+    input(second, 'embedTemplate').value = '1';
+    second.listeners.input();
+    const form = find(first, 'FORM');
+    assert.equal(input(first, 'embedPostName').form, form.id);
+    await form.listeners.submit({ preventDefault() {} });
+    assert.deepEqual(mutations, [{
+      path: '/api/embeds/posts/2', body: { version: 1, name: 'updated-post', templateId: '2' },
+    }]);
+    assert.equal(drafts.has('embed:post:2'), false);
+    assert.equal(app.dirtyForms.has('embed:post:2'), false);
+    assert.equal(drafts.get('embed:post:1').name, 'other-draft');
+    assert.equal(app.dirtyForms.has('embed:post:1'), true);
+  });
+});
+
+test('posted embed drafts survive filtering, pause polling and require reverting before stale edits can save', async () => {
+  await withEmbedManager(async ({
+    app, view, rows, input, posts, calls, mutations, timers,
+  }) => {
+    const row = rows()[0];
+    input(row, 'embedPostName').value = 'draft-name';
+    input(row, 'embedTemplate').value = '2';
+    row.listeners.input();
+    const search = descendants(view).find((node) => node.name === 'embedMessageId');
+    search.value = 'post-1';
+    search.listeners.input();
+    assert.equal(rows().length, 1);
+    assert.equal(input(rows()[0], 'embedPostName').value, 'post-1');
+    search.value = '';
+    search.listeners.input();
+    assert.equal(input(rows()[0], 'embedPostName').value, 'draft-name');
+    const before = calls.length;
+    timers[0]();
+    assert.equal(calls.length, before);
+    posts[1].name = 'server-update';
+    posts[1].version = 2;
+    const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('refresh'));
+    await refresh.listeners.click();
+    const stale = rows()[0];
+    assert.equal(input(stale, 'embedPostName').value, 'draft-name');
+    const form = find(stale, 'FORM');
+    const save = form.children.find((node) => node.textContent === t('embedSavePost'));
+    assert.equal(save.disabled, true);
+    await form.listeners.submit({ preventDefault() {} });
+    assert.equal(mutations.length, 0);
+    form.children.find((node) => node.textContent === t('embedResetPost')).listeners.click();
+    assert.equal(input(rows()[0], 'embedPostName').value, 'server-update');
+    assert.equal(app.dirtyForms.has('embed:post:2'), false);
+  });
+});
 
 test('embed previews keep unsafe URLs and markup inert while displaying inline fields and media', async () => {
   await withDom(() => {

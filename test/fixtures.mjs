@@ -183,6 +183,7 @@ const savedEmbeds = [{
 }];
 const embedPosts = [];
 const embedReceipts = new Map();
+let nextEmbedId = 1;
 
 export function fixtureResponse(path, { method = 'GET', body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
@@ -202,12 +203,13 @@ export function fixtureResponse(path, { method = 'GET', body } = {}) {
       if (kind === 'templates' && embedPosts.some((entry) => entry.templateId === id)) throw new Error(t('embedDeleteHelp'));
       collection.splice(collection.indexOf(item), 1);
     } else if (method === 'POST' && !retry) {
+      nextEmbedId += 1;
       item = kind === 'templates'
-        ? { id: String(Date.now()), name: input.name, document: input.document, version: 1 }
+        ? { id: String(nextEmbedId), name: input.name, document: input.document, version: 1 }
         : {
-          id: String(Date.now()), name: input.name, templateId: input.templateId,
+          id: String(nextEmbedId), name: input.name, templateId: input.templateId,
           channelId: input.channelId, messageId: '123456789012345999',
-          state: 'synced', version: 1, syncedVersion: 1,
+          state: 'synced', version: 1, syncedVersion: 1, deleting: false,
         };
       collection.push(item);
     } else {

@@ -1841,7 +1841,7 @@ export class Dashboard {
             await this.render();
           }
         } catch (error) { if (!error.status) this.error(error); }
-      }, 'or-secondary')] : []),
+      }, 'or-danger')] : []),
     ]));
     form.addEventListener('submit', (event) => { event.preventDefault(); save(Boolean(selected)); });
     form.addEventListener('input', ({ target }) => {
@@ -1889,61 +1889,154 @@ export class Dashboard {
       }),
       onSuccess: () => refresh(true),
     });
-    const list = element('div', { class: 'or-embed-posts' });
+    const list = element('div', {
+      class: 'or-table-scroll or-embed-posts',
+      role: 'region',
+      'aria-label': t('embedPostedMessages'),
+      tabindex: '0',
+    });
     const search = field('embedMessageId', '', { label: `${t('embedPostName')} / ${t('embedMessageId')}` });
     const more = element('div', { class: 'or-actions' });
     const loaded = [];
     let next;
     let refreshing = false;
-    const change = async (item, action) => {
+    const change = async (item, action, changes = {}) => {
       const original = { ...item };
-      const chosenName = field('embedPostName', original.name, { required: true, maxlength: 80 });
-      const chosenTemplate = field('embedTemplate', original.templateId, { type: 'select', items: choices });
       const path = `/api/embeds/posts/${original.id}${action === 'retry' ? '/retry' : ''}`;
-      const body = { version: original.version };
+      const body = { version: original.version, ...changes };
+      const titles = { edit: 'embedEditPost', delete: 'embedDeletePost', retry: 'embedRetry' };
+      const preview = action === 'edit' ? element('div', {}, [
+        p('embedEditPostHelp'),
+        pairs([
+          ['embedPostName', body.name],
+          ['embedTemplate', templates.find((entry) => entry.id === body.templateId)?.name],
+        ]),
+      ]) : p(action === 'delete' ? 'embedDeletePostHelp' : 'embedRetryHelp');
       try {
-        if (action === 'edit') {
-          if (!(await confirmAction('embedEditPost', element('div', {}, [chosenName.node, chosenTemplate.node, p('embedSaveHelp')])))) return;
-          if (!chosenName.input.reportValidity()) return;
-          body.name = chosenName.read();
-          body.templateId = chosenTemplate.read();
-        }
         const methods = { edit: 'PUT', delete: 'DELETE', retry: 'POST' };
         const result = await this.mutate(`embed:post:${original.id}`, path, body, {
-          method: methods[action],
-          title: action === 'delete' ? 'embedDeletePost' : 'embedRetry',
-          preview: p(action === 'delete' ? 'embedDeletePostHelp' : 'embedRetryHelp'),
-          confirm: action !== 'edit',
+          method: methods[action], title: titles[action], preview,
         });
         if (result) await refresh(true);
+        return result;
       } catch (error) { if (!error.status) this.error(error); }
+      return null;
     };
-    const renderRows = () => {
-      const query = search.read().trim().toLocaleLowerCase('ko');
-      const shown = loaded.filter((item) => `${item.name} ${item.messageId || ''}`.toLocaleLowerCase('ko').includes(query));
-      list.replaceChildren(...(shown.length ? shown.map((item) => card([
-        element('h3', { text: item.name }),
-        element('p', { text: `${templates.find((entry) => entry.id === item.templateId)?.name || item.templateId} · #${channels.items.find((entry) => entry.id === item.channelId)?.name || item.channelId}` }),
-        element('p', {
-          class: item.state === 'failed' ? 'or-error' : 'or-muted',
-          text: t(item.deleting ? 'embedDeleting' : ({
-            pending: 'embedQueued', working: 'embedWorking', synced: 'embedSynced', failed: 'embedFailed',
-          }[item.state] || 'embedQueued')),
-        }),
-        item.messageId ? element('a', {
+    const postRow = (item) => {
+      const draftId = `embed:post:${item.id}`;
+      const saved = this.client.draft(draftId);
+      const original = {
+        name: saved?.originalName ?? item.name,
+        templateId: saved?.originalTemplateId ?? item.templateId,
+        version: saved?.version ?? item.version,
+      };
+      const chosenName = field('embedPostName', saved?.name ?? item.name, {
+        required: true,
+        maxlength: 80,
+        disabled: item.deleting,
+        label: `${t('embedPostName')}: ${item.name}`,
+      });
+      const chosenTemplate = field('embedTemplate', saved?.templateId ?? item.templateId, {
+        type: 'select',
+        items: choices,
+        required: true,
+        disabled: item.deleting,
+        label: `${t('embedTemplate')}: ${item.name}`,
+      });
+      const form = element('form', {
+        id: `or-embed-post-${generation}-${item.id}`, class: 'or-actions or-embed-row-actions',
+      });
+      [chosenName, chosenTemplate].forEach((control) => {
+        control.input.setAttribute('form', form.id);
+        control.node.children[0].className = 'or-sr-only';
+      });
+      const save = button('embedSavePost', () => {}, '', { type: 'submit' });
+      const reset = button('embedResetPost', () => {
+        try {
+          this.client.clearDraft(draftId);
+          this.markDirty(draftId, false);
+          renderRows();
+        } catch (error) { this.error(error); }
+      }, 'or-secondary');
+      const retry = item.state === 'failed'
+        ? button('retry', () => change(item, 'retry'), 'or-secondary') : null;
+      const unsaved = p('embedPostUnsaved', 'or-muted');
+      const conflict = p('embedPostConflict', 'or-error');
+      form.append(save, button('embedRemovePost', () => change(item, 'delete'), 'or-danger'), reset);
+      if (retry) form.append(retry);
+      const row = element('tr', {}, [
+        element('td', {}, [chosenName.node]),
+        element('td', {}, [chosenTemplate.node]),
+        element('td', { text: `#${channels.items.find((entry) => entry.id === item.channelId)?.name || item.channelId}` }),
+        element('td', {}, [item.messageId ? element('a', {
           href: `https://discord.com/channels/${this.me.guildId}/${item.channelId}/${item.messageId}`,
           target: '_blank',
           rel: 'noopener noreferrer',
-          text: `${t('embedMessageId')}: ${item.messageId}`,
-        }) : p('embedMessagePending'),
-        item.error ? p(item.error === 'EMBED_UNCERTAIN' ? 'embedRetryHelp' : 'embedDeliveryError', 'or-error') : null,
-        element('div', { class: 'or-actions' }, [
-          button('embedEditPost', () => change(item, 'edit'), 'or-secondary', { disabled: item.deleting }),
-          button('embedDeletePost', () => change(item, 'delete'), 'or-secondary'),
-          ...(item.state === 'failed' ? [button('embedRetry', () => change(item, 'retry'), 'or-secondary')] : []),
+          text: item.messageId,
+        }) : p('embedMessagePending')]),
+        element('td', {}, [
+          element('p', {
+            class: item.state === 'failed' ? 'or-error' : 'or-muted',
+            text: t(item.deleting ? 'embedDeleting' : ({
+              pending: 'embedQueued', working: 'embedWorking', synced: 'embedSynced', failed: 'embedFailed',
+            }[item.state] || 'embedQueued')),
+          }),
+          unsaved, conflict,
+          item.error ? p(item.error === 'EMBED_UNCERTAIN' ? 'embedRetryHelp' : 'embedDeliveryError', 'or-error') : null,
         ]),
-      ])) : [p('empty')]));
+        element('td', {}, [form]),
+      ]);
+      const update = (remember = true) => {
+        const values = { name: chosenName.read(), templateId: chosenTemplate.read() };
+        const changed = values.name !== original.name || values.templateId !== original.templateId;
+        const stale = changed && original.version !== item.version;
+        this.markDirty(draftId, changed);
+        save.disabled = !changed || stale || item.deleting;
+        reset.hidden = !changed;
+        unsaved.hidden = !changed || stale;
+        conflict.hidden = !stale;
+        if (retry) retry.disabled = changed;
+        if (remember) {
+          try {
+            if (changed) {
+              this.client.draft(draftId, {
+                ...values,
+                version: original.version,
+                originalName: original.name,
+                originalTemplateId: original.templateId,
+              });
+            } else this.client.clearDraft(draftId);
+          } catch (error) { this.error(error); }
+        }
+      };
+      row.addEventListener('input', () => update());
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (this.busy || save.disabled || !form.reportValidity()) return;
+        save.disabled = true;
+        let result;
+        try {
+          result = await change({ ...item, version: original.version }, 'edit', {
+            name: chosenName.read(), templateId: chosenTemplate.read(),
+          });
+        } finally { if (!result) update(false); }
+      });
+      update(false);
+      return row;
     };
+    function renderRows() {
+      const query = search.read().trim().toLocaleLowerCase('ko');
+      const shown = loaded.filter((item) => `${item.name} ${item.messageId || ''}`.toLocaleLowerCase('ko').includes(query));
+      list.replaceChildren(element('table', { class: 'or-embed-post-table' }, [
+        element('caption', { class: 'or-sr-only', text: t('embedPostedMessages') }),
+        element('thead', {}, [element('tr', {}, [
+          'embedPostName', 'embedTemplate', 'embedChannel', 'embedMessageId', 'status', 'embedPostActions',
+        ].map((key) => element('th', { scope: 'col', text: t(key) })))]),
+        element('tbody', {}, shown.length ? shown.map(postRow) : [
+          element('tr', {}, [element('td', { colspan: 6 }, [p('empty')])]),
+        ]),
+      ]));
+    }
     async function refresh(reset = false, append = false) {
       if (refreshing) return;
       refreshing = true;
@@ -1976,12 +2069,16 @@ export class Dashboard {
     await refresh(true);
     const timer = window.setInterval(() => {
       if (this.generation !== generation) window.clearInterval(timer);
-      else if (!document.hidden && !document.querySelector('dialog[open]') && !list.contains(document.activeElement)) refresh();
+      else if (!document.hidden && !document.querySelector('dialog[open]')
+        && ![...this.dirtyForms].some((id) => id.startsWith('embed:post:'))
+        && !list.contains(document.activeElement)) refresh();
     }, 5000);
     return element('div', {}, [
       card([heading('embedPost'), p('embedPostHelp'), p('embedNameHelp'), create]),
-      card([heading('embedManager'), search.node, button('refresh', () => refresh(true), 'or-secondary')]),
-      list, more,
+      card([
+        heading('embedPostedMessages'), p('embedManagerHelp'),
+        search.node, button('refresh', () => refresh(true), 'or-secondary'), list, more,
+      ]),
     ]);
   }
 

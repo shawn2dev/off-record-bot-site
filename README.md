@@ -17,9 +17,13 @@ URLs without referrers; input does not call the bot API.
 
 Post management publishes a chosen template to an available text/announcement
 channel and assigns an internal name not shown in Discord. Tracked message IDs
-are searchable and link to Discord. Existing posts can be renamed, switched to
-another template, deleted or retried after failure. The list refreshes every
-five seconds only while visible, on this route and not being edited.
+are searchable and link to Discord. The posted-message table edits internal
+names and linked templates inline, with save/delete actions at the right edge.
+Channels, message IDs and delivery status are read-only. Row drafts survive
+filtering and reloads; revert discards a draft. Version conflicts never
+silently overwrite newer changes. Failed posts retain explicit retry controls.
+The list refreshes every five seconds only while visible, on this route and
+without unsaved row edits or active table interaction.
 Updates are queued serially; Discord mentions never notify. Inspect Discord
 before retrying uncertain first sends and manually remove an existing untracked
 message to avoid duplicates. Arbitrary pre-existing messages cannot be imported.
