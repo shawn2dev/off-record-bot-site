@@ -16,11 +16,12 @@ Markdown preview is approximate and images load directly from supplied HTTPS
 URLs without referrers; input does not call the bot API.
 
 Post management publishes a chosen template to an available text/announcement
-channel and assigns an internal name not shown in Discord. Tracked message IDs
-are searchable and link to Discord. The posted-message table edits internal
-names and linked templates inline, with save/delete actions at the right edge.
-Channels, message IDs and delivery status are read-only. Row drafts survive
-filtering and reloads; revert discards a draft. Version conflicts never
+channel and assigns an internal name not shown in Discord. Posted names link
+directly to their Discord messages; queued posts without a message ID display
+plain names. The vertically centered posted-message table edits linked templates
+inline, with save/delete actions at the right edge. Names, channels and delivery
+status are read-only; there is no search field or message ID column. Row drafts
+survive reloads; revert discards a draft. Version conflicts never
 silently overwrite newer changes. Failed posts retain explicit retry controls.
 The list refreshes every five seconds only while visible, on this route and
 without unsaved row edits or active table interaction.

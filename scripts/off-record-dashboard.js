@@ -1895,7 +1895,6 @@ export class Dashboard {
       'aria-label': t('embedPostedMessages'),
       tabindex: '0',
     });
-    const search = field('embedMessageId', '', { label: `${t('embedPostName')} / ${t('embedMessageId')}` });
     const more = element('div', { class: 'or-actions' });
     const loaded = [];
     let next;
@@ -1924,18 +1923,12 @@ export class Dashboard {
     };
     const postRow = (item) => {
       const draftId = `embed:post:${item.id}`;
-      const saved = this.client.draft(draftId);
+      const draft = this.client.draft(draftId);
+      const saved = draft?.templateId !== draft?.originalTemplateId ? draft : null;
       const original = {
-        name: saved?.originalName ?? item.name,
         templateId: saved?.originalTemplateId ?? item.templateId,
         version: saved?.version ?? item.version,
       };
-      const chosenName = field('embedPostName', saved?.name ?? item.name, {
-        required: true,
-        maxlength: 80,
-        disabled: item.deleting,
-        label: `${t('embedPostName')}: ${item.name}`,
-      });
       const chosenTemplate = field('embedTemplate', saved?.templateId ?? item.templateId, {
         type: 'select',
         items: choices,
@@ -1946,10 +1939,8 @@ export class Dashboard {
       const form = element('form', {
         id: `or-embed-post-${generation}-${item.id}`, class: 'or-actions or-embed-row-actions',
       });
-      [chosenName, chosenTemplate].forEach((control) => {
-        control.input.setAttribute('form', form.id);
-        control.node.children[0].className = 'or-sr-only';
-      });
+      chosenTemplate.input.setAttribute('form', form.id);
+      chosenTemplate.node.children[0].className = 'or-sr-only';
       const save = button('embedSavePost', () => {}, '', { type: 'submit' });
       const reset = button('embedResetPost', () => {
         try {
@@ -1965,15 +1956,16 @@ export class Dashboard {
       form.append(save, button('embedRemovePost', () => change(item, 'delete'), 'or-danger'), reset);
       if (retry) form.append(retry);
       const row = element('tr', {}, [
-        element('td', {}, [chosenName.node]),
+        element('td', {}, [element(item.messageId ? 'a' : 'span', {
+          ...(item.messageId ? {
+            href: `https://discord.com/channels/${this.me.guildId}/${item.channelId}/${item.messageId}`,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          } : {}),
+          text: item.name,
+        })]),
         element('td', {}, [chosenTemplate.node]),
         element('td', { text: `#${channels.items.find((entry) => entry.id === item.channelId)?.name || item.channelId}` }),
-        element('td', {}, [item.messageId ? element('a', {
-          href: `https://discord.com/channels/${this.me.guildId}/${item.channelId}/${item.messageId}`,
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          text: item.messageId,
-        }) : p('embedMessagePending')]),
         element('td', {}, [
           element('p', {
             class: item.state === 'failed' ? 'or-error' : 'or-muted',
@@ -1987,8 +1979,8 @@ export class Dashboard {
         element('td', {}, [form]),
       ]);
       const update = (remember = true) => {
-        const values = { name: chosenName.read(), templateId: chosenTemplate.read() };
-        const changed = values.name !== original.name || values.templateId !== original.templateId;
+        const values = { templateId: chosenTemplate.read() };
+        const changed = values.templateId !== original.templateId;
         const stale = changed && original.version !== item.version;
         this.markDirty(draftId, changed);
         save.disabled = !changed || stale || item.deleting;
@@ -2002,7 +1994,6 @@ export class Dashboard {
               this.client.draft(draftId, {
                 ...values,
                 version: original.version,
-                originalName: original.name,
                 originalTemplateId: original.templateId,
               });
             } else this.client.clearDraft(draftId);
@@ -2017,7 +2008,7 @@ export class Dashboard {
         let result;
         try {
           result = await change({ ...item, version: original.version }, 'edit', {
-            name: chosenName.read(), templateId: chosenTemplate.read(),
+            name: item.name, templateId: chosenTemplate.read(),
           });
         } finally { if (!result) update(false); }
       });
@@ -2025,15 +2016,13 @@ export class Dashboard {
       return row;
     };
     function renderRows() {
-      const query = search.read().trim().toLocaleLowerCase('ko');
-      const shown = loaded.filter((item) => `${item.name} ${item.messageId || ''}`.toLocaleLowerCase('ko').includes(query));
       list.replaceChildren(element('table', { class: 'or-embed-post-table' }, [
         element('caption', { class: 'or-sr-only', text: t('embedPostedMessages') }),
         element('thead', {}, [element('tr', {}, [
-          'embedPostName', 'embedTemplate', 'embedChannel', 'embedMessageId', 'status', 'embedPostActions',
+          'embedPostName', 'embedTemplate', 'embedChannel', 'status', 'embedPostActions',
         ].map((key) => element('th', { scope: 'col', text: t(key) })))]),
-        element('tbody', {}, shown.length ? shown.map(postRow) : [
-          element('tr', {}, [element('td', { colspan: 6 }, [p('empty')])]),
+        element('tbody', {}, loaded.length ? loaded.map(postRow) : [
+          element('tr', {}, [element('td', { colspan: 5 }, [p('empty')])]),
         ]),
       ]));
     }
@@ -2065,7 +2054,6 @@ export class Dashboard {
         more.replaceChildren(...(next ? [button('embedMore', () => refresh(false, true), 'or-secondary')] : []));
       } catch (error) { app.error(error); } finally { refreshing = false; }
     }
-    search.input.addEventListener('input', renderRows);
     await refresh(true);
     const timer = window.setInterval(() => {
       if (this.generation !== generation) window.clearInterval(timer);
@@ -2077,7 +2065,7 @@ export class Dashboard {
       card([heading('embedPost'), p('embedPostHelp'), p('embedNameHelp'), create]),
       card([
         heading('embedPostedMessages'), p('embedManagerHelp'),
-        search.node, button('refresh', () => refresh(true), 'or-secondary'), list, more,
+        button('refresh', () => refresh(true), 'or-secondary'), list, more,
       ]),
     ]);
   }

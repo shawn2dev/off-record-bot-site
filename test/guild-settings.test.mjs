@@ -103,47 +103,44 @@ async function withEmbedManager(callback) {
   } finally { globalThis.window = savedWindow; }
 }
 
-test('posted embed table saves inline edits at their original version and clears only the saved draft', async () => {
+test('posted embed names link to Discord while inline template edits preserve names and other drafts', async () => {
   await withEmbedManager(async ({
-    app, rows, input, drafts, mutations,
+    app, view, rows, input, drafts, mutations,
   }) => {
+    drafts.set('embed:post:2', {
+      name: 'obsolete-rename', originalName: 'post-2',
+      templateId: '2', originalTemplateId: '1', version: 1,
+    });
+    const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('refresh'));
+    await refresh.listeners.click();
     const [first, second] = rows();
-    assert.equal(first.children.length, 6);
-    input(first, 'embedPostName').value = 'updated-post';
-    input(first, 'embedTemplate').value = '2';
-    first.listeners.input();
-    input(second, 'embedPostName').value = 'other-draft';
-    input(second, 'embedTemplate').value = '1';
+    assert.equal(first.children.length, 5);
+    assert.equal(find(first, 'A').textContent, 'post-2');
+    assert.equal(find(first, 'A').href, 'https://discord.com/channels/guild/channel/message-2');
+    assert.equal(input(first, 'embedPostName'), undefined);
+    assert.equal(descendants(view).some((node) => node.tagName === 'INPUT'), false);
+    input(second, 'embedTemplate').value = '2';
     second.listeners.input();
     const form = find(first, 'FORM');
-    assert.equal(input(first, 'embedPostName').form, form.id);
+    assert.equal(input(first, 'embedTemplate').form, form.id);
     await form.listeners.submit({ preventDefault() {} });
     assert.deepEqual(mutations, [{
-      path: '/api/embeds/posts/2', body: { version: 1, name: 'updated-post', templateId: '2' },
+      path: '/api/embeds/posts/2', body: { version: 1, name: 'post-2', templateId: '2' },
     }]);
     assert.equal(drafts.has('embed:post:2'), false);
     assert.equal(app.dirtyForms.has('embed:post:2'), false);
-    assert.equal(drafts.get('embed:post:1').name, 'other-draft');
+    assert.equal(drafts.get('embed:post:1').templateId, '2');
     assert.equal(app.dirtyForms.has('embed:post:1'), true);
   });
 });
 
-test('posted embed drafts survive filtering, pause polling and require reverting before stale edits can save', async () => {
+test('posted embed template drafts pause polling and require reverting before stale edits can save', async () => {
   await withEmbedManager(async ({
     app, view, rows, input, posts, calls, mutations, timers,
   }) => {
     const row = rows()[0];
-    input(row, 'embedPostName').value = 'draft-name';
     input(row, 'embedTemplate').value = '2';
     row.listeners.input();
-    const search = descendants(view).find((node) => node.name === 'embedMessageId');
-    search.value = 'post-1';
-    search.listeners.input();
-    assert.equal(rows().length, 1);
-    assert.equal(input(rows()[0], 'embedPostName').value, 'post-1');
-    search.value = '';
-    search.listeners.input();
-    assert.equal(input(rows()[0], 'embedPostName').value, 'draft-name');
     const before = calls.length;
     timers[0]();
     assert.equal(calls.length, before);
@@ -152,14 +149,34 @@ test('posted embed drafts survive filtering, pause polling and require reverting
     const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('refresh'));
     await refresh.listeners.click();
     const stale = rows()[0];
-    assert.equal(input(stale, 'embedPostName').value, 'draft-name');
+    assert.equal(find(stale, 'A').textContent, 'server-update');
+    assert.equal(input(stale, 'embedTemplate').value, '2');
     const form = find(stale, 'FORM');
     const save = form.children.find((node) => node.textContent === t('embedSavePost'));
     assert.equal(save.disabled, true);
     await form.listeners.submit({ preventDefault() {} });
     assert.equal(mutations.length, 0);
     form.children.find((node) => node.textContent === t('embedResetPost')).listeners.click();
-    assert.equal(input(rows()[0], 'embedPostName').value, 'server-update');
+    assert.equal(input(rows()[0], 'embedTemplate').value, '1');
+    assert.equal(app.dirtyForms.has('embed:post:2'), false);
+  });
+});
+
+test('unposted embed names remain plain text and obsolete name-only drafts do not replace current templates', async () => {
+  await withEmbedManager(async ({
+    app, view, rows, input, posts, drafts,
+  }) => {
+    drafts.set('embed:post:2', {
+      name: 'obsolete-rename', originalName: 'post-2',
+      templateId: '1', originalTemplateId: '1', version: 1,
+    });
+    Object.assign(posts[1], { templateId: '2', version: 2, messageId: null, state: 'pending' });
+    const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('refresh'));
+    await refresh.listeners.click();
+    const row = rows()[0];
+    assert.equal(row.children[0].textContent, 'post-2');
+    assert.equal(find(row.children[0], 'A'), undefined);
+    assert.equal(input(row, 'embedTemplate').value, '2');
     assert.equal(app.dirtyForms.has('embed:post:2'), false);
   });
 });

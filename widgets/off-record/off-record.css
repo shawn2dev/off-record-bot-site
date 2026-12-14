@@ -1083,24 +1083,29 @@ body.off-record-page main > .section > div {
 }
 
 .off-record .or-embed-post-table {
-  min-width: 1080px;
+  min-width: 860px;
 }
 
 .off-record .or-embed-post-table td {
-  vertical-align: top;
+  vertical-align: middle;
   overflow-wrap: anywhere;
 }
 
 .off-record .or-embed-post-table .or-field {
   min-width: 160px;
+  margin: 0;
 }
 
-.off-record .or-embed-post-table td:where(:nth-child(3)),
-.off-record .or-embed-post-table td:where(:nth-child(4)) {
+.off-record .or-embed-post-table p {
+  margin: 0;
+}
+
+.off-record .or-embed-post-table td:where(:first-child),
+.off-record .or-embed-post-table td:where(:nth-child(3)) {
   min-width: 140px;
 }
 
-.off-record .or-embed-post-table td:where(:nth-child(5)) {
+.off-record .or-embed-post-table td:where(:nth-child(4)) {
   min-width: 150px;
 }
 
@@ -1115,6 +1120,7 @@ body.off-record-page main > .section > div {
 .off-record .or-embed-row-actions {
   min-width: 150px;
   max-width: 190px;
+  margin: 0;
 }
 
 .off-record .or-embed-row-actions button {
