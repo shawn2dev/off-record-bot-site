@@ -1,5 +1,30 @@
 # off-record-bot-site
 
+## Embed builder and manager
+
+Server management now includes an embed page with builder (`#/admin/embeds`)
+and post-management (`#/admin/embedposts`) tabs. The owner grants `embeds.manage`
+in role/permission management to authorize both. Deploy the schema-18 backend,
+API Worker and dashboard Worker together before enabling these routes.
+
+The builder has a live Discord-style preview beside the form, sticky while
+scrolling; narrow screens place a compact sticky preview above the editor.
+It supports author, title, links, description, color/HEX, media, footer,
+timestamp and up to 25 fields. Drafts survive reloads. Load a named template,
+overwrite it to update all linked posts, or save an independent named copy.
+Markdown preview is approximate and images load directly from supplied HTTPS
+URLs without referrers; input does not call the bot API.
+
+Post management publishes a chosen template to an available text/announcement
+channel and assigns an internal name not shown in Discord. Tracked message IDs
+are searchable and link to Discord. Existing posts can be renamed, switched to
+another template, deleted or retried after failure. The list refreshes every
+five seconds only while visible, on this route and not being edited.
+Updates are queued serially; Discord mentions never notify. Inspect Discord
+before retrying uncertain first sends and manually remove an existing untracked
+message to avoid duplicates. Arbitrary pre-existing messages cannot be imported.
+Templates still referenced by posts cannot be deleted.
+
 ## Root dashboard entry point
 
 **서버 운영 → 명령어 설정** groups **선물**, **경험치 추첨** and **카지노 금지**

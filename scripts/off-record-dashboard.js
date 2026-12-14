@@ -48,6 +48,82 @@ const card = (children, className = '') => element('section', { class: `or-card 
 const badge = (key) => element('span', { class: 'or-badge', text: t(key) });
 const heading = (key, level = 2) => element(`h${level}`, { text: t(key) });
 
+function embedUrl(value) {
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
+function embedMarkdown(value) {
+  const node = element('span', { class: 'or-embed-markdown' });
+  const tokens = /(\*\*([^*\n]+)\*\*|__([^_\n]+)__|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))/g;
+  let offset = 0;
+  [...String(value || '').matchAll(tokens)].forEach((match) => {
+    node.append(document.createTextNode(value.slice(offset, match.index)));
+    if (match[6]) {
+      const href = embedUrl(match[7]);
+      node.append(href
+        ? element('a', {
+          href, target: '_blank', rel: 'noopener noreferrer', text: match[6],
+        })
+        : document.createTextNode(match[0]));
+    } else {
+      const tags = ['strong', 'u', 's', 'code'];
+      const tag = tags[match.slice(2, 6).findIndex(Boolean)];
+      node.append(element(tag, { text: match[2] || match[3] || match[4] || match[5] }));
+    }
+    offset = match.index + match[0].length;
+  });
+  node.append(document.createTextNode(String(value || '').slice(offset)));
+  return node;
+}
+
+export function embedPreview(documentValue) {
+  const { embed = {}, content = '', timestamp = false } = documentValue;
+  const image = (url, className) => {
+    const src = embedUrl(url);
+    return src ? element('img', {
+      src, class: className, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer',
+    }) : null;
+  };
+  const linked = (value, url, tag = 'span') => {
+    const href = embedUrl(url);
+    return element(href ? 'a' : tag, {
+      ...(href ? { href, target: '_blank', rel: 'noopener noreferrer' } : {}),
+      text: value,
+    });
+  };
+  const fields = element('div', { class: 'or-embed-preview-fields' }, (embed.fields || [])
+    .filter((entry) => entry.name || entry.value).map((entry) => element('div', {
+      class: entry.inline ? 'or-embed-preview-inline' : 'or-embed-preview-field',
+    }, [element('strong', {}, [embedMarkdown(entry.name)]), embedMarkdown(entry.value)])));
+  const body = element('div', { class: 'or-embed-discord-card' }, [
+    image(embed.thumbnail?.url, 'or-embed-thumbnail'),
+    embed.author?.name ? element('div', { class: 'or-embed-author' }, [
+      image(embed.author.icon_url, 'or-embed-icon'), linked(embed.author.name, embed.author.url),
+    ]) : null,
+    embed.title ? element('div', { class: 'or-embed-title' }, [linked(embed.title, embed.url)]) : null,
+    embed.description ? element('div', { class: 'or-embed-description' }, [embedMarkdown(embed.description)]) : null,
+    fields,
+    image(embed.image?.url, 'or-embed-image'),
+    embed.footer?.text || timestamp ? element('div', { class: 'or-embed-footer' }, [
+      image(embed.footer?.icon_url, 'or-embed-icon'),
+      element('span', { text: [embed.footer?.text, timestamp ? date(Date.now()) : ''].filter(Boolean).join(' · ') }),
+    ]) : null,
+  ]);
+  body.style.borderLeftColor = `#${(embed.color ?? 0x00e5ff).toString(16).padStart(6, '0')}`;
+  return element('div', { class: 'or-embed-discord' }, [
+    element('div', { class: 'or-embed-bot' }, [
+      element('span', { class: 'or-logo', 'aria-hidden': 'true', text: 'OR' }),
+      element('strong', { text: t('brand') }),
+      element('span', { class: 'or-badge', text: t('embedBot') }),
+    ]),
+    content ? element('div', { class: 'or-embed-content' }, [embedMarkdown(content)]) : null,
+    body,
+  ]);
+}
+
 function managementTabBar(group, me, currentRoute) {
   return element('nav', {
     class: 'or-tabs or-management-tabs', 'aria-label': t(group.title),
@@ -967,6 +1043,8 @@ export class Dashboard {
       else if (id === 'admin/orders') view = await this.orderPage();
       else if (id === 'admin/audit') view = await this.auditPage();
       else if (id === 'admin/xp') view = await this.xpAdjustPage();
+      else if (id === 'admin/embeds') view = await this.embedBuilderPage();
+      else if (id === 'admin/embedposts') view = await this.embedManagerPage();
       else if (id === 'owner/guild') {
         view = element('div', {}, await Promise.all([this.botSettings(), this.guildSettings()]));
       } else if (id === 'owner/hosting') view = await this.hostingPage();
@@ -1587,6 +1665,326 @@ export class Dashboard {
     ]);
   }
 
+  async embedTemplates() {
+    const items = [];
+    const load = async (after) => {
+      const page = await this.client.request(`/api/embeds/templates${after ? `?after=${after}` : ''}`);
+      items.push(...page.items);
+      return page.nextCursor ? load(page.nextCursor) : items;
+    };
+    return load();
+  }
+
+  async embedBuilderPage() {
+    const templates = await this.embedTemplates();
+    const draftId = 'embed:builder';
+    const saved = this.client.draft(draftId);
+    const selected = this.embedSelection || saved?.selection;
+    const initial = saved?.document || selected?.document || { content: '', embed: {}, timestamp: false };
+    const name = field('embedName', saved?.name ?? selected?.name ?? '', { required: true, maxlength: 80 });
+    const picker = field('embedTemplate', selected?.id || '', {
+      type: 'select', items: [{ id: '', label: t('embedNew') }, ...templates.map((item) => ({ id: item.id, label: item.name }))],
+    });
+    const load = button('embedLoad', async () => {
+      if (this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) return;
+      try {
+        this.embedSelection = picker.read() ? await this.client.request(`/api/embeds/templates/${picker.read()}`) : null;
+        this.client.clearDraft(draftId);
+        this.markDirty(draftId, false);
+        await this.render();
+      } catch (error) { this.error(error); }
+    }, 'or-secondary');
+    const controls = {};
+    const input = (key, value, options = {}) => {
+      const control = field(key, value || '', options);
+      controls[key] = control;
+      return control.node;
+    };
+    const preview = element('aside', {
+      class: 'or-card or-managed-embed-preview', 'aria-label': t('embedLivePreview'),
+    }, [
+      heading('embedLivePreview'), p('embedPreviewHelp', 'or-muted'),
+    ]);
+    const previewBody = element('div');
+    preview.append(previewBody);
+    const counter = element('p', { class: 'or-muted', 'aria-live': 'polite' });
+    const fields = [];
+    const color = `#${(initial.embed.color ?? 0x00e5ff).toString(16).padStart(6, '0')}`;
+    let initializing = true;
+    const fieldList = element('div', { class: 'or-embed-field-list' });
+    const addField = button('embedAddField', () => appendField(), 'or-secondary');
+    const read = () => {
+      const value = (key) => controls[key].read();
+      const embed = { color: parseInt(value('embedColor').slice(1), 16) };
+      [['embedTitle', 'title'], ['embedDescription', 'description'], ['embedTitleUrl', 'url']]
+        .forEach(([key, property]) => { if (value(key)) embed[property] = value(key); });
+      [['embedImage', 'image'], ['embedThumbnail', 'thumbnail']]
+        .forEach(([key, property]) => { if (value(key)) embed[property] = { url: value(key) }; });
+      if (value('embedAuthorName') || value('embedAuthorUrl') || value('embedAuthorIcon')) {
+        embed.author = { name: value('embedAuthorName') };
+        if (value('embedAuthorUrl')) embed.author.url = value('embedAuthorUrl');
+        if (value('embedAuthorIcon')) embed.author.icon_url = value('embedAuthorIcon');
+      }
+      if (value('embedFooterText') || value('embedFooterIcon')) {
+        embed.footer = { text: value('embedFooterText') };
+        if (value('embedFooterIcon')) embed.footer.icon_url = value('embedFooterIcon');
+      }
+      embed.fields = fields.map((entry) => ({
+        name: entry.name.read(), value: entry.value.read(), inline: entry.inline.read(),
+      })).filter((entry) => entry.name.trim() || entry.value.trim());
+      return { content: value('embedContent'), embed, timestamp: value('embedTimestamp') };
+    };
+    const update = (remember = true) => {
+      const documentValue = read();
+      previewBody.replaceChildren(embedPreview(documentValue));
+      const { embed } = documentValue;
+      const length = (embed.title?.length || 0) + (embed.description?.length || 0)
+        + (embed.author?.name?.length || 0) + (embed.footer?.text?.length || 0)
+        + embed.fields.reduce((sum, entry) => sum + entry.name.length + entry.value.length, 0);
+      counter.textContent = `${t('embedLimit')}: ${number(length)} / 6,000`;
+      counter.className = length > 6000 ? 'or-error' : 'or-muted';
+      if (remember) {
+        this.markDirty(draftId, true);
+        try {
+          this.client.draft(draftId, {
+            name: name.read(), document: documentValue, selection: selected,
+          });
+        } catch (error) { this.error(error); }
+      }
+    };
+    function appendField(entry = {}) {
+      if (fields.length >= 25) return;
+      const row = {
+        name: field('embedFieldName', entry.name || '', { maxlength: 256 }),
+        value: field('embedFieldValue', entry.value || '', { type: 'textarea', maxlength: 1024, rows: 2 }),
+        inline: toggle('embedFieldInline', entry.inline ?? true),
+      };
+      row.node = card([row.name.node, row.value.node, row.inline.node, button('embedRemoveField', () => {
+        fields.splice(fields.indexOf(row), 1);
+        row.node.remove();
+        addField.disabled = false;
+        update();
+      }, 'or-secondary')], 'or-embed-field');
+      fields.push(row);
+      fieldList.append(row.node);
+      addField.disabled = fields.length >= 25;
+      if (!initializing) update();
+    }
+    const form = element('form', { class: 'or-form or-embed-form' }, [
+      card([name.node, p('embedNameHelp'), input('embedContent', initial.content, { type: 'textarea', maxlength: 2000, rows: 3 })]),
+      card([heading('embedAppearance'),
+        input('embedColor', color, { type: 'color' }),
+        input('embedColorHex', color, { required: true, maxlength: 7, pattern: '#[0-9a-fA-F]{6}' }),
+        input('embedAuthorName', initial.embed.author?.name, { maxlength: 256 }),
+        input('embedAuthorUrl', initial.embed.author?.url, { type: 'url', maxlength: 2048 }),
+        input('embedAuthorIcon', initial.embed.author?.icon_url, { type: 'url', maxlength: 2048 }),
+      ]),
+      card([heading('embedBody'),
+        input('embedTitle', initial.embed.title, { maxlength: 256 }),
+        input('embedTitleUrl', initial.embed.url, { type: 'url', maxlength: 2048 }),
+        input('embedDescription', initial.embed.description, { type: 'textarea', maxlength: 4096, rows: 8 }),
+      ]),
+      card([heading('embedMedia'),
+        input('embedImage', initial.embed.image?.url, { type: 'url', maxlength: 2048 }),
+        input('embedThumbnail', initial.embed.thumbnail?.url, { type: 'url', maxlength: 2048 }),
+      ]),
+      card([heading('embedFooter'),
+        input('embedFooterText', initial.embed.footer?.text, { maxlength: 2048 }),
+        input('embedFooterIcon', initial.embed.footer?.icon_url, { type: 'url', maxlength: 2048 }),
+        input('embedTimestamp', initial.timestamp, { type: 'checkbox' }),
+      ]),
+      card([heading('embedFields'), p('embedFieldHelp'), fieldList, addField]),
+      counter, p('embedSaveHelp'),
+    ]);
+    (initial.embed.fields || []).forEach(appendField);
+    initializing = false;
+    const save = async (overwrite) => {
+      if (!form.reportValidity() || this.busy) return;
+      const documentValue = read();
+      const { embed } = documentValue;
+      const total = (embed.title?.length || 0) + (embed.description?.length || 0)
+        + (embed.author?.name?.length || 0) + (embed.footer?.text?.length || 0)
+        + embed.fields.reduce((sum, entry) => sum + entry.name.length + entry.value.length, 0);
+      const incomplete = embed.fields.some((entry) => !entry.name.trim() || !entry.value.trim());
+      if (total > 6000 || incomplete || (!total && !embed.image && !embed.thumbnail)) {
+        this.error(new Error(t('embedInvalid')));
+        return;
+      }
+      try {
+        const path = `/api/embeds/templates${overwrite ? `/${selected.id}` : ''}`;
+        const result = await this.mutate(draftId, path, {
+          name: name.read(),
+          document: documentValue,
+          ...(overwrite ? { version: selected.version } : {}),
+        }, {
+          method: overwrite ? 'PUT' : 'POST',
+          title: overwrite ? 'embedSave' : 'embedSaveAs',
+          preview: p('embedSaveHelp'),
+        });
+        if (result) {
+          this.embedSelection = await this.client.request(`/api/embeds/templates/${result.id}`);
+          await this.render();
+        }
+      } catch (error) { if (!error.status) this.error(error); }
+    };
+    form.append(element('div', { class: 'or-actions' }, [
+      ...(selected ? [button('embedSave', () => save(true))] : []),
+      button('embedSaveAs', () => save(false), selected ? 'or-secondary' : ''),
+      ...(selected ? [button('embedDeleteTemplate', async () => {
+        try {
+          const result = await this.mutate('embed:delete-template', `/api/embeds/templates/${selected.id}`, {
+            version: selected.version,
+          }, { method: 'DELETE', title: 'embedDeleteTemplate', preview: p('embedDeleteHelp') });
+          if (result) {
+            this.embedSelection = null;
+            this.client.clearDraft(draftId);
+            await this.render();
+          }
+        } catch (error) { if (!error.status) this.error(error); }
+      }, 'or-secondary')] : []),
+    ]));
+    form.addEventListener('submit', (event) => { event.preventDefault(); save(Boolean(selected)); });
+    form.addEventListener('input', ({ target }) => {
+      if (target === controls.embedColorHex.input && /^#[0-9a-f]{6}$/i.test(target.value)) {
+        controls.embedColor.input.value = target.value;
+      } else if (target === controls.embedColor.input) {
+        controls.embedColorHex.input.value = target.value;
+      }
+      update();
+    });
+    if (saved) this.markDirty(draftId, true);
+    update(false);
+    return element('div', {}, [
+      card([picker.node, load]),
+      element('div', { class: 'or-embed-layout' }, [form, preview]),
+    ]);
+  }
+
+  async embedManagerPage() {
+    const app = this;
+    const { generation } = this;
+    const [templates, channels] = await Promise.all([
+      this.embedTemplates(), this.client.request('/api/embeds/channels'),
+    ]);
+    const choices = templates.map((item) => ({ id: item.id, label: item.name }));
+    const name = field('embedPostName', '', { maxlength: 80, required: true });
+    const template = field('embedTemplate', '', { type: 'select', items: [{ id: '', label: t('embedChoose') }, ...choices], required: true });
+    const channel = field('embedChannel', '', {
+      type: 'select',
+      required: true,
+      items: [{ id: '', label: t('embedChoose') }, ...channels.items.map((item) => ({
+        id: item.id, label: `${item.categoryName ? `${item.categoryName} / ` : ''}#${item.name}`, disabled: !item.sendable,
+      }))],
+    });
+    const create = this.actionForm('embed:new-post', [name, template, channel], 'embedPost', () => ({
+      name: name.read(), templateId: template.read(), channelId: channel.read(),
+    }), '/api/embeds/posts', 'embedPost', {
+      prepare: (body) => ({
+        body,
+        preview: pairs([
+          ['embedPostName', body.name],
+          ['embedTemplate', templates.find((item) => item.id === body.templateId).name],
+          ['embedChannel', channels.items.find((item) => item.id === body.channelId).name],
+        ]),
+      }),
+      onSuccess: () => refresh(true),
+    });
+    const list = element('div', { class: 'or-embed-posts' });
+    const search = field('embedMessageId', '', { label: `${t('embedPostName')} / ${t('embedMessageId')}` });
+    const more = element('div', { class: 'or-actions' });
+    const loaded = [];
+    let next;
+    let refreshing = false;
+    const change = async (item, action) => {
+      const original = { ...item };
+      const chosenName = field('embedPostName', original.name, { required: true, maxlength: 80 });
+      const chosenTemplate = field('embedTemplate', original.templateId, { type: 'select', items: choices });
+      const path = `/api/embeds/posts/${original.id}${action === 'retry' ? '/retry' : ''}`;
+      const body = { version: original.version };
+      try {
+        if (action === 'edit') {
+          if (!(await confirmAction('embedEditPost', element('div', {}, [chosenName.node, chosenTemplate.node, p('embedSaveHelp')])))) return;
+          if (!chosenName.input.reportValidity()) return;
+          body.name = chosenName.read();
+          body.templateId = chosenTemplate.read();
+        }
+        const methods = { edit: 'PUT', delete: 'DELETE', retry: 'POST' };
+        const result = await this.mutate(`embed:post:${original.id}`, path, body, {
+          method: methods[action],
+          title: action === 'delete' ? 'embedDeletePost' : 'embedRetry',
+          preview: p(action === 'delete' ? 'embedDeletePostHelp' : 'embedRetryHelp'),
+          confirm: action !== 'edit',
+        });
+        if (result) await refresh(true);
+      } catch (error) { if (!error.status) this.error(error); }
+    };
+    const renderRows = () => {
+      const query = search.read().trim().toLocaleLowerCase('ko');
+      const shown = loaded.filter((item) => `${item.name} ${item.messageId || ''}`.toLocaleLowerCase('ko').includes(query));
+      list.replaceChildren(...(shown.length ? shown.map((item) => card([
+        element('h3', { text: item.name }),
+        element('p', { text: `${templates.find((entry) => entry.id === item.templateId)?.name || item.templateId} · #${channels.items.find((entry) => entry.id === item.channelId)?.name || item.channelId}` }),
+        element('p', {
+          class: item.state === 'failed' ? 'or-error' : 'or-muted',
+          text: t(item.deleting ? 'embedDeleting' : ({
+            pending: 'embedQueued', working: 'embedWorking', synced: 'embedSynced', failed: 'embedFailed',
+          }[item.state] || 'embedQueued')),
+        }),
+        item.messageId ? element('a', {
+          href: `https://discord.com/channels/${this.me.guildId}/${item.channelId}/${item.messageId}`,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          text: `${t('embedMessageId')}: ${item.messageId}`,
+        }) : p('embedMessagePending'),
+        item.error ? p(item.error === 'EMBED_UNCERTAIN' ? 'embedRetryHelp' : 'embedDeliveryError', 'or-error') : null,
+        element('div', { class: 'or-actions' }, [
+          button('embedEditPost', () => change(item, 'edit'), 'or-secondary', { disabled: item.deleting }),
+          button('embedDeletePost', () => change(item, 'delete'), 'or-secondary'),
+          ...(item.state === 'failed' ? [button('embedRetry', () => change(item, 'retry'), 'or-secondary')] : []),
+        ]),
+      ])) : [p('empty')]));
+    };
+    async function refresh(reset = false, append = false) {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const data = await app.client.request(`/api/embeds/posts${append && next ? `?after=${next}` : ''}`);
+        if (app.generation !== generation) return;
+        if (reset) loaded.splice(0);
+        data.items.forEach((item) => {
+          const old = loaded.find((entry) => entry.id === item.id);
+          if (old) Object.assign(old, item);
+          else loaded.push(item);
+        });
+        if (!append) {
+          const firstIds = new Set(data.items.map((item) => item.id));
+          const boundary = data.items.at(-1)?.id;
+          for (let index = loaded.length - 1; index >= 0; index -= 1) {
+            const missing = !firstIds.has(loaded[index].id);
+            if (missing && (!boundary || Number(loaded[index].id) >= Number(boundary))) {
+              loaded.splice(index, 1);
+            }
+          }
+        }
+        if (reset || append || next === undefined) next = data.nextCursor;
+        loaded.sort((first, second) => Number(second.id) - Number(first.id));
+        renderRows();
+        more.replaceChildren(...(next ? [button('embedMore', () => refresh(false, true), 'or-secondary')] : []));
+      } catch (error) { app.error(error); } finally { refreshing = false; }
+    }
+    search.input.addEventListener('input', renderRows);
+    await refresh(true);
+    const timer = window.setInterval(() => {
+      if (this.generation !== generation) window.clearInterval(timer);
+      else if (!document.hidden && !document.querySelector('dialog[open]') && !list.contains(document.activeElement)) refresh();
+    }, 5000);
+    return element('div', {}, [
+      card([heading('embedPost'), p('embedPostHelp'), p('embedNameHelp'), create]),
+      card([heading('embedManager'), search.node, button('refresh', () => refresh(true), 'or-secondary')]),
+      list, more,
+    ]);
+  }
+
   giftForm() {
     const user = field('userId', '', { required: true, maxlength: 20 });
     const amount = numeric('amount', 1, 1);
@@ -1607,7 +2005,7 @@ export class Dashboard {
     return card([heading('play'), p('gameHelp'), p('pvpDiscordOnly'), action]);
   }
 
-  actionForm(id, fields, label, read, path, title = label, { prepare } = {}) {
+  actionForm(id, fields, label, read, path, title = label, { prepare, onSuccess } = {}) {
     const form = element('form', { class: 'or-form' }, fields.map((item) => item.node));
     const saved = this.client.draft(id);
     if (saved?.values) {
@@ -1648,6 +2046,7 @@ export class Dashboard {
           if (await this.refreshMember()) {
             this.content.querySelector('.or-metrics')?.replaceWith(this.metrics());
           }
+          if (onSuccess) await onSuccess(response);
         }
       } catch (error) {
         if (!error.status || prepare) this.error(error, typeof path === 'string' ? path : undefined);
@@ -3709,6 +4108,7 @@ function permissionLabel(id) {
     'nickname.manage': 'nickname',
     'levelroles.manage': 'levelroles',
     'forumrewards.manage': 'forumrewards',
+    'embeds.manage': 'embeds',
     'games.manage': 'games',
     'casinoban.manage': 'casinoban',
     'raffle.manage': 'raffle',

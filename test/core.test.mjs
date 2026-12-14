@@ -264,6 +264,7 @@ test('routes and permissions are deny-by-default, with non-delegable owner acces
 
 test('management groups keep independent tab permissions and existing route identities', () => {
   assert.deepEqual(MANAGEMENT_GROUPS.map(({ title, tabs }) => [title, tabs.map(([id]) => id)]), [
+    ['embeds', ['admin/embeds', 'admin/embedposts']],
     ['activityRewards', ['admin/attendance', 'admin/activity', 'admin/forumrewards']],
     ['levelAutomation', ['admin/nickname', 'admin/levelroles']],
     ['shopManagement', ['admin/products', 'admin/orders']],
@@ -273,14 +274,15 @@ test('management groups keep independent tab permissions and existing route iden
     assert.deepEqual(managementTabs(group, { owner: true }), group.tabs);
     assert.deepEqual(managementTabs(group, { permissions: ['admin.view'] }), []);
     assert.deepEqual(managementTabs(group, null), []);
-    for (const [id, label] of group.tabs) {
+    for (const [id] of group.tabs) {
       const route = routeFor(`#/${id}`);
       assert.equal(managementGroup(id), group);
       assert.ok(route[2]);
-      assert.deepEqual(managementTabs(group, { permissions: [route[2]] }), [[id, label]]);
+      const permitted = group.tabs.filter(([path]) => routeFor(`#/${path}`)[2] === route[2]);
+      assert.deepEqual(managementTabs(group, { permissions: [route[2]] }), permitted);
     }
   }
-  assert.equal(managementGroup('admin/nickname/logs'), MANAGEMENT_GROUPS[1]);
+  assert.equal(managementGroup('admin/nickname/logs'), MANAGEMENT_GROUPS.find(({ title }) => title === 'levelAutomation'));
   for (const id of ['', 'me', 'admin/xp', 'admin/nicknames', 'admin/products-invalid']) {
     assert.equal(managementGroup(id), undefined);
   }

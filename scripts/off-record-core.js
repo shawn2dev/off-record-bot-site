@@ -16,6 +16,8 @@ export const ROUTES = [
   ['admin/raffle', 'raffle', 'raffle.manage'],
   ['admin/casinobans', 'casinoBans', 'casinoban.manage'],
   ['admin/logs', 'logs', 'logs.manage'],
+  ['admin/embeds', 'embeds', 'embeds.manage'],
+  ['admin/embedposts', 'embedManager', 'embeds.manage'],
   ['admin/products', 'products', 'shop.manage'], ['admin/orders', 'orders', 'orders.manage'],
   ['admin/audit', 'audit', 'audit.view'], ['admin/xp', 'xp', 'xp.adjust'],
   ['admin/access', 'access', 'access.manage'],
@@ -25,6 +27,10 @@ export const ROUTES = [
 ];
 
 export const MANAGEMENT_GROUPS = [
+  {
+    title: 'embeds',
+    tabs: [['admin/embeds', 'embedBuilder'], ['admin/embedposts', 'embedManager']],
+  },
   {
     title: 'activityRewards',
     tabs: [

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Dashboard } from '../scripts/off-record-dashboard.js';
+import { Dashboard, embedPreview } from '../scripts/off-record-dashboard.js';
 import {
   can, routeFor, adminRolesFromPermissions, ROUTES, MANAGEMENT_GROUPS, managementTabs,
 } from '../scripts/off-record-core.js';
@@ -14,6 +14,7 @@ class TestNode {
     this.children = [];
     this.listeners = {};
     this.value = '';
+    this.style = {};
   }
   setAttribute(key, value) { this[key] = String(value); }
   set textContent(value) { this.text = String(value); }
@@ -41,6 +42,29 @@ async function withDom(callback) {
 }
 const descendants = (node) => [node, ...node.children.flatMap(descendants)];
 const find = (node, tag) => descendants(node).find((child) => child.tagName === tag);
+
+test('embed previews keep unsafe URLs and markup inert while displaying inline fields and media', async () => {
+  await withDom(() => {
+    const preview = embedPreview({
+      embed: {
+        title: '<script>alert(1)</script>', url: 'javascript:alert(1)',
+        description: '**강조** [링크](https://user:password@example.com/) <img onerror=alert(1)>',
+        thumbnail: { url: 'data:image/svg+xml,<svg onload=alert(1)>' },
+        image: { url: 'https://example.com/image.png' },
+        fields: [{ name: '필드', value: '내용', inline: true }],
+      },
+    });
+    const nodes = descendants(preview);
+    assert.equal(nodes.some((node) => ['SCRIPT', 'A', 'SVG'].includes(node.tagName)), false);
+    assert.ok(preview.textContent.includes('<script>alert(1)</script>'));
+    assert.ok(nodes.some((node) => node.tagName === 'STRONG' && node.textContent === '강조'));
+    assert.ok(nodes.some((node) => node.className === 'or-embed-preview-inline'));
+    const images = nodes.filter((node) => node.tagName === 'IMG');
+    assert.equal(images.length, 1);
+    assert.equal(images[0].src, 'https://example.com/image.png');
+    assert.equal(images[0].referrerpolicy, 'no-referrer');
+  });
+});
 const makeApp = () => {
   const calls = [];
   const mutations = [];
@@ -122,7 +146,7 @@ test('server operations navigation sorts Korean titles while preserving other gr
   const originalRoutes = ROUTES.map((route) => [...route]);
   const ownerRoutes = [
     'admin/lifecycle', 'admin/games', 'admin/xp', 'admin/audit',
-    'admin/nickname', 'admin/logs', 'admin/gift', 'admin/products', 'admin', 'admin/attendance',
+    'admin/nickname', 'admin/logs', 'admin/gift', 'admin/products', 'admin', 'admin/embeds', 'admin/attendance',
   ];
   await withDom(async () => {
     for (const [account, expected] of [
@@ -151,10 +175,10 @@ test('server operations navigation sorts Korean titles while preserving other gr
         ['#/me', '#/ranking', '#/shop'],
       );
       if (account.owner) {
-        assert.equal(links.length, 10);
+        assert.equal(links.length, 11);
         assert.deepEqual(links.map((child) => child.textContent), [
           'lifecycle', 'games', 'xp', 'audit',
-          'levelAutomation', 'logs', 'commandSettings', 'shopManagement', 'summary', 'activityRewards',
+          'levelAutomation', 'logs', 'commandSettings', 'shopManagement', 'summary', 'embeds', 'activityRewards',
         ].map((key) => t(key)));
         assert.deepEqual(
           app.nav.children.slice(1, management).map((child) => child.href),
@@ -184,8 +208,13 @@ test('grouped menus open permitted tabs and stay active for direct and nested ro
         assert.equal(links[0]['aria-current'], 'page');
         app.currentRoute = group.tabs.find(([path]) => path !== id)[0];
         Dashboard.prototype.navigation.call(app);
-        const denied = app.nav.children.find((child) => child.href === `#/${id}`);
-        assert.equal(denied['aria-current'], undefined);
+        if (routeFor(`#/${app.currentRoute}`)[2] === routeFor(`#/${id}`)[2]) {
+          const selected = app.nav.children.find((child) => child.href === `#/${app.currentRoute}`);
+          assert.equal(selected['aria-current'], 'page');
+        } else {
+          const denied = app.nav.children.find((child) => child.href === `#/${id}`);
+          assert.equal(denied['aria-current'], undefined);
+        }
       }
     }
     for (const currentRoute of ['admin/forumrewards', 'admin/levelroles', 'admin/orders', 'admin/nickname/logs']) {
@@ -218,6 +247,8 @@ test('grouped pages render only their selected tab and preserve direct route tit
       app.settingsPage = async (id) => { loaded.push(id); return new TestNode('section'); };
       app.products = async () => { loaded.push('products'); return new TestNode('section'); };
       app.orderPage = async () => { loaded.push('orders'); return new TestNode('section'); };
+      app.embedBuilderPage = async () => { loaded.push('embeds'); return new TestNode('section'); };
+      app.embedManagerPage = async () => { loaded.push('embedposts'); return new TestNode('section'); };
       app.nicknameLogs = async () => { loaded.push('nickname/logs'); return new TestNode('section'); };
       app.casinoBansPage = async () => {
         loaded.push('casinobans');
@@ -238,7 +269,7 @@ test('grouped pages render only their selected tab and preserve direct route tit
           assert.deepEqual(tabs.children.filter((child) => child['aria-current'] === 'page').map((child) => child.href), [`#/${id}`]);
         }
       }
-      assert.equal(loaded.length, 10);
+      assert.equal(loaded.length, 12);
       globalThis.window.location.hash = '#/admin/nickname/logs';
       await app.render();
       assert.equal(loaded.at(-1), 'nickname/logs');
@@ -255,7 +286,8 @@ test('grouped pages render only their selected tab and preserve direct route tit
       assert.equal(loaded.length, readCount);
       assert.match(app.content.textContent, new RegExp(t('forbidden')));
       assert.equal(descendants(app.content).some((child) => child.className?.includes('or-management-tabs')), false);
-      assert.deepEqual(managementTabs(MANAGEMENT_GROUPS[2], app.me).map(([id]) => id), ['admin/orders']);
+      const shopGroup = MANAGEMENT_GROUPS.find(({ title }) => title === 'shopManagement');
+      assert.deepEqual(managementTabs(shopGroup, app.me).map(([id]) => id), ['admin/orders']);
     });
   } finally {
     if (previousWindow === undefined) delete globalThis.window;

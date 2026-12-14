@@ -1,3 +1,139 @@
+.off-record .or-embed-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(300px, 0.9fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.off-record .or-embed-form {
+  min-width: 0;
+}
+
+.off-record :where(.or-embed-form, .or-embed-field-list, .or-embed-posts) > .or-card {
+  margin-bottom: 20px;
+}
+
+.off-record .or-managed-embed-preview {
+  position: sticky;
+  top: 96px;
+  min-width: 0;
+  max-height: calc(100dvh - 120px);
+  overflow: auto;
+}
+
+.off-record .or-embed-discord {
+  padding: 18px;
+  color: #dbdee1;
+  background: #313338;
+  border-radius: 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.off-record .or-embed-bot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.off-record .or-embed-discord-card {
+  padding: 14px 16px;
+  background: #2b2d31;
+  border-left: 4px solid #00e5ff;
+  border-radius: 4px;
+  display: flow-root;
+}
+
+.off-record .or-embed-content,
+.off-record .or-embed-markdown {
+  white-space: pre-wrap;
+}
+
+.off-record .or-embed-content {
+  margin-bottom: 10px;
+}
+
+.off-record .or-embed-title {
+  margin: 8px 0;
+  color: #f2f3f5;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.off-record :where(.or-embed-discord) a {
+  color: #00a8fc;
+}
+
+.off-record .or-embed-author,
+.off-record .or-embed-footer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.off-record .or-embed-footer {
+  clear: both;
+  margin-top: 12px;
+  font-size: 11px;
+  color: #b5bac1;
+}
+
+.off-record .or-embed-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.off-record .or-embed-thumbnail {
+  float: right;
+  width: 64px;
+  height: 64px;
+  margin: 0 0 8px 14px;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.off-record .or-embed-image {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  margin-top: 12px;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.off-record .or-embed-preview-fields {
+  clear: both;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.off-record .or-embed-preview-field {
+  grid-column: 1 / -1;
+}
+
+.off-record :where(.or-embed-preview-fields) > div > strong,
+.off-record :where(.or-embed-preview-fields) > div > span {
+  display: block;
+}
+
+@media (width <= 900px) {
+  .off-record .or-embed-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .off-record .or-managed-embed-preview {
+    grid-row: 1;
+    top: 76px;
+    max-height: 35dvh;
+    z-index: 2;
+  }
+}
+
 body.off-record-page {
   --background-color: #f5f6fa;
   --body-font-family: -apple-system, blinkmacsystemfont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;

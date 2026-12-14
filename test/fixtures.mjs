@@ -23,6 +23,7 @@ export const permissions = [
   'orders.manage', 'admin.view', 'audit.view',
   'rolepolicy.manage',
   'logs.manage',
+  'embeds.manage',
 ];
 export const profile = { xp: 1000, level: 5, rank: 11 };
 export const gameRecords = {
@@ -162,8 +163,65 @@ export const auditRecords = Array.from({ length: 237 }, (_, index) => {
   };
 });
 
-export function fixtureResponse(path, { method, body } = {}) {
+const savedEmbeds = [{
+  id: '1', name: '서버 안내', version: 1, updatedAt: Date.now(),
+  document: {
+    content: '', timestamp: true,
+    embed: {
+      title: '오프레코드에 오신 것을 환영해요',
+      description: '**공지와 서버 규칙**을 확인해 주세요.\n즐거운 기록을 함께 만들어 봐요.',
+      color: 0x00e5ff,
+      author: { name: '오프레코드' },
+      footer: { text: '서버 운영팀' },
+      fields: [
+        { name: '안내', value: '서버 공지', inline: true },
+        { name: '문의', value: '운영팀', inline: true },
+        { name: '규칙', value: '확인해 주세요', inline: true },
+      ],
+    },
+  },
+}];
+const embedPosts = [];
+const embedReceipts = new Map();
+
+export function fixtureResponse(path, { method = 'GET', body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
+  if (url.pathname === '/api/embeds/channels') return { items: channels };
+  const embedRoute = /^\/api\/embeds\/(templates|posts)(?:\/(\d+))?(\/retry)?$/.exec(url.pathname);
+  if (embedRoute) {
+    const [, kind, id, retry] = embedRoute;
+    const collection = kind === 'templates' ? savedEmbeds : embedPosts;
+    if (method === 'GET') {
+      if (id) return collection.find((item) => item.id === id);
+      return { items: collection.toReversed(), nextCursor: null };
+    }
+    const input = JSON.parse(body);
+    if (embedReceipts.has(input.key)) return embedReceipts.get(input.key);
+    let item = collection.find((entry) => entry.id === id);
+    if (method === 'DELETE') {
+      if (kind === 'templates' && embedPosts.some((entry) => entry.templateId === id)) throw new Error(t('embedDeleteHelp'));
+      collection.splice(collection.indexOf(item), 1);
+    } else if (method === 'POST' && !retry) {
+      item = kind === 'templates'
+        ? { id: String(Date.now()), name: input.name, document: input.document, version: 1 }
+        : {
+          id: String(Date.now()), name: input.name, templateId: input.templateId,
+          channelId: input.channelId, messageId: '123456789012345999',
+          state: 'synced', version: 1, syncedVersion: 1,
+        };
+      collection.push(item);
+    } else {
+      if (item.version !== input.version) throw new Error(t('conflict'));
+      Object.assign(item, input, { version: item.version + 1 });
+      delete item.key;
+      if (kind === 'templates') embedPosts.filter((entry) => entry.templateId === id)
+        .forEach((entry) => { entry.syncedVersion = item.version; entry.version += 1; });
+      else item.state = 'synced';
+    }
+    const result = { id: item.id, version: item.version };
+    embedReceipts.set(input.key, result);
+    return result;
+  }
   if (url.pathname === '/api/audit') {
     const param = (key) => url.searchParams.get(key);
     const filtered = auditRecords.filter((row) => {
