@@ -279,6 +279,8 @@ function embedMarkdown(value, context, quotes = true) {
   let offset = 0;
   [...source.matchAll(/(?<!\\)(?:```([\s\S]*?)(?:```|$)|(`{1,2})(?!`)[^\n]+?(?<!`)\2(?!`))/g)].forEach((match) => {
     if (match[1] === undefined) return;
+    if (quotes && (/^> +/.test(source.slice(0, match.index).split('\n').at(-1))
+      || /^>>> +/m.test(source.slice(offset, match.index)))) return;
     appendLines(source.slice(offset, match.index).replace(/^\n|\n$/g, ''));
     node.append(element('pre', {}, [element('code', {
       text: match[1].replace(/^[\w+-]+\n|^\n/, '').replace(/\n$/, ''),

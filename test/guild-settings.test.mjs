@@ -289,6 +289,23 @@ test('embed previews retain multiline emphasis and escaped delimiters without tr
   });
 });
 
+test('embed previews keep fenced code and subsequent text inside single and multiline quotes', async () => {
+  await withDom(() => {
+    const preview = embedPreview({ embed: { description:
+      '> ```js\n> # 코드 제목\n> ```\n일반 본문\n'
+      + '>>> **전체 인용**\n```txt\n## 코드 제목\n```\n마지막 인용',
+    } });
+    const quotes = descendants(preview).filter((node) => node.tagName === 'BLOCKQUOTE');
+    assert.equal(quotes.length, 2);
+    assert.equal(find(quotes[0], 'CODE').textContent, '# 코드 제목');
+    assert.equal(find(quotes[1], 'CODE').textContent, '## 코드 제목');
+    assert.match(quotes[1].textContent, /마지막 인용$/);
+    assert.equal(quotes[0].textContent.includes('일반 본문'), false);
+    assert.ok(preview.textContent.includes('일반 본문'));
+    assert.equal(descendants(preview).filter((node) => /^H[123]$/.test(node.tagName)).length, 0);
+  });
+});
+
 test('embed previews resolve colored roles and animated emoji aliases without interpreting code or link URLs', async () => {
   await withDom(() => {
     const description = '**<@&111111111111111111> :dance:** <:dance:333333333333333333> :party:'
