@@ -12,6 +12,7 @@ scrolling; narrow screens place a compact sticky preview above the editor.
 It supports author, title, links, description, color/HEX, media, footer,
 timestamp and up to 25 fields. Drafts survive reloads. Load a named template,
 overwrite it to update all linked posts, or save an independent named copy.
+Form sections place fields directly after the body, before media and footer.
 Markdown preview supports Discord's three heading levels (`#`, `##`, `###`),
 subtext (`-#`), bold, italics, underline, strike, nested emphasis, single/multiline
 quotes, nested bullet/numbered lists, clickable/keyboard-accessible spoilers,

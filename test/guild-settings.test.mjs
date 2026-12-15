@@ -47,6 +47,21 @@ async function withDom(callback) {
 const descendants = (node) => [node, ...node.children.flatMap(descendants)];
 const find = (node, tag) => descendants(node).find((child) => child.tagName === tag);
 
+test('embed builder places fields immediately after the body before media and footer', async () => {
+  await withDom(async () => {
+    const app = new Dashboard(new TestNode('div'), { draft: () => undefined });
+    app.embedTemplates = async () => [];
+    app.getEmbedMetadata = async () => ({ roles: [], emojis: [] });
+    const view = await app.embedBuilderPage();
+    const headings = descendants(find(view, 'FORM'))
+      .filter((node) => node.tagName === 'H2')
+      .map((node) => node.textContent);
+    assert.deepEqual(headings, [
+      'embedAppearance', 'embedBody', 'embedFields', 'embedMedia', 'embedFooter',
+    ].map(t));
+  });
+});
+
 async function withEmbedManager(callback) {
   const savedWindow = globalThis.window;
   try {

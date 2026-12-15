@@ -2060,6 +2060,7 @@ export class Dashboard {
         input('embedTitleUrl', initial.embed.url, { type: 'url', maxlength: 2048 }),
         input('embedDescription', initial.embed.description, { type: 'textarea', maxlength: 4096, rows: 8 }),
       ]),
+      card([heading('embedFields'), p('embedFieldHelp'), fieldList, addField]),
       card([heading('embedMedia'),
         input('embedImage', initial.embed.image?.url, { type: 'url', maxlength: 2048 }),
         input('embedThumbnail', initial.embed.thumbnail?.url, { type: 'url', maxlength: 2048 }),
@@ -2069,7 +2070,6 @@ export class Dashboard {
         input('embedFooterIcon', initial.embed.footer?.icon_url, { type: 'url', maxlength: 2048 }),
         input('embedTimestamp', initial.timestamp, { type: 'checkbox' }),
       ]),
-      card([heading('embedFields'), p('embedFieldHelp'), fieldList, addField]),
       counter, p('embedSaveHelp'),
     ]);
     (initial.embed.fields || []).forEach(appendField);
