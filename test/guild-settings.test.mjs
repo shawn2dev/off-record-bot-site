@@ -26,6 +26,7 @@ class TestNode {
   replaceChildren(...children) { this.children = children; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   reportValidity() { return true; }
+  setCustomValidity(message) { this.validationMessage = message; }
   focus() {}
   contains(node) { return this === node || this.children.some((child) => child.contains(node)); }
 }
@@ -59,6 +60,31 @@ test('embed builder places fields immediately after the body before media and fo
     assert.deepEqual(headings, [
       'embedAppearance', 'embedBody', 'embedFields', 'embedMedia', 'embedFooter',
     ].map(t));
+  });
+});
+
+test('embed inputs display application emojis while preserving the original editable draft text', async () => {
+  await withDom(async () => {
+    const source = '공지 :bot_dance: <:bot_dance:123456789012345010> `:bot_dance:`';
+    const app = new Dashboard(new TestNode('div'), {
+      draft: () => ({ name: '공지', document: { content: '', embed: { description: source }, timestamp: false } }),
+    });
+    app.embedTemplates = async () => [];
+    app.getEmbedMetadata = async () => ({
+      roles: [], emojis: [{ id: '123456789012345010', name: 'bot_dance', animated: true, source: 'application' }],
+    });
+    const view = await app.embedBuilderPage();
+    const nodes = descendants(view);
+    const textarea = nodes.find((node) => node.name === 'embedDescription');
+    assert.equal(textarea.value, source);
+    assert.equal(textarea.hidden, true);
+    const editor = nodes.find((node) => node.id === `${textarea.id}-editor`);
+    const images = descendants(editor).filter((node) => node.tagName === 'IMG');
+    assert.equal(images.length, 2);
+    assert.ok(images.every((node) => node.src.includes('.gif?')));
+    assert.deepEqual(images.map((node) => node['data-emoji-token']), [
+      ':bot_dance:', '<:bot_dance:123456789012345010>',
+    ]);
   });
 });
 

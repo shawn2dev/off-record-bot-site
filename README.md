@@ -13,6 +13,24 @@ It supports author, title, links, description, color/HEX, media, footer,
 timestamp and up to 25 fields. Drafts survive reloads. Load a named template,
 overwrite it to update all linked posts, or save an independent named copy.
 Form sections place fields directly after the body, before media and footer.
+Discord text controls display custom emojis inline while retaining the original
+text in drafts, saves and plain-text clipboard operations. The **이모지** button
+opens a shared, searchable server/application picker; **코드 보기** switches back
+to the native input for raw editing. URL, color and dashboard-only name controls
+remain plain inputs. The editor supports atomic emoji deletion, selection
+insertion, undo/redo, line breaks and Korean IME without interpreting pasted HTML.
+Validation counts the stored Discord codes, not the number of displayed images.
+
+The picker also offers **봇 이모지 업로드** to anyone with `embeds.manage`.
+Uploads create application-owned emojis, not server emojis. Names accept 2–32
+ASCII letters/digits/underscores; PNG, JPEG, GIF and WebP files must be at most
+256 KiB. Files are sent only on explicit upload and are not stored in browser
+drafts. Successful uploads are immediately available for insertion. Metadata is
+cached for one minute; the targeted list refresh preserves the current form.
+Search and paging happen locally, with at most 80 additional image buttons per
+page and direct Discord CDN images. Unknown upload outcomes are not retried
+automatically; refresh the list before trying again. Emoji deletion and renaming
+remain in the Developer Portal. Deploy the matching bot/API before this UI.
 Markdown preview supports Discord's three heading levels (`#`, `##`, `###`),
 subtext (`-#`), bold, italics, underline, strike, nested emphasis, single/multiline
 quotes, nested bullet/numbered lists, clickable/keyboard-accessible spoilers,

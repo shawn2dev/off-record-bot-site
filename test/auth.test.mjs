@@ -32,6 +32,23 @@ function harness(overrides = {}) {
   return { client, memory, storage, requests, navigations };
 }
 
+test('emoji uploads allow a 256 KiB base64 image only on the exact upload POST route', async () => {
+  const { client, requests } = harness();
+  client.token = 'test-token';
+  client.expiresAt = Date.now() + 60000;
+  const body = { key: 'emoji-key', name: 'party', image: `data:image/png;base64,${'a'.repeat(349528)}` };
+  await client.request('/api/embeds/emojis', { method: 'POST', body });
+  assert.equal(requests.length, 1);
+  for (const [path, method] of [
+    ['/api/embeds/templates', 'POST'], ['/api/embeds/emojis/forged', 'POST'],
+    ['/api/embeds/emojis', 'PUT'], ['/api/purchases', 'POST'],
+  ]) await assert.rejects(client.request(path, { method, body }), { code: 'tooLarge' });
+  await assert.rejects(client.request('/api/embeds/emojis', {
+    method: 'POST', body: { ...body, image: 'x'.repeat(360448) },
+  }), { code: 'tooLarge' });
+  assert.equal(requests.length, 1);
+});
+
 test('guild changes discard previous guild drafts and requests even for the same owner', () => {
   const { client } = harness();
   client.bindActor('owner', '111111111111111111');

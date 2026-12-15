@@ -414,6 +414,423 @@ function field(key, value, options = {}) {
 }
 field.sequence = 0;
 
+function embedEmojiTools(metadata, { upload, refresh, changed }) {
+  const editors = new Set();
+  let active;
+  let context = embedMetadataIndex(metadata);
+  let limit = 80;
+  let uploading = false;
+  let uploadKey;
+  const status = element('p', { role: 'status', 'aria-live': 'polite' });
+  const search = field('embedEmojiSearch', '', { type: 'search' });
+  const source = field('embedEmojiSource', '', {
+    type: 'select',
+    items: ['', 'guild', 'application'].map((id) => ({
+      id, label: t({ '': 'embedEmojiAll', guild: 'embedEmojiGuild', application: 'embedEmojiApplication' }[id]),
+    })),
+  });
+  const grid = element('div', { class: 'or-emoji-grid', 'aria-label': t('embedEmojiResults') });
+  const more = button('embedMore', () => { limit += 80; render(); }, 'or-secondary');
+  const dialog = element('dialog', { class: 'off-record-dialog or-emoji-dialog', 'aria-label': t('embedEmojiPick') });
+  const report = (error) => {
+    status.className = 'or-error';
+    status.textContent = error.code && t(error.code) !== error.code
+      ? t(error.code) : error.message || t('error');
+  };
+  function render() {
+    const term = search.read().trim().toLowerCase();
+    const items = metadata.emojis.filter((emoji) => (
+      (!source.read() || emoji.source === source.read())
+      && `${emoji.name} ${emoji.id}`.toLowerCase().includes(term)
+    ));
+    grid.replaceChildren(...items.slice(0, limit).map((emoji) => {
+      const code = `<${emoji.animated ? 'a' : ''}:${emoji.name}:${emoji.id}>`;
+      return element('button', {
+        type: 'button',
+        class: 'or-emoji-choice or-secondary',
+        title: `:${emoji.name}: · ${t(emoji.source === 'application' ? 'embedEmojiApplication' : 'embedEmojiGuild')}`,
+        'aria-label': `:${emoji.name}:`,
+        onclick: () => { active.insert(code); dialog.close(); },
+      }, [element('img', {
+        src: `https://cdn.discordapp.com/emojis/${emoji.id}.${emoji.animated ? 'gif' : 'png'}?size=64&quality=lossless`,
+        alt: '',
+        loading: 'lazy',
+        width: 32,
+        height: 32,
+        referrerpolicy: 'no-referrer',
+      })]);
+    }));
+    if (!items.length) grid.append(p('embedEmojiEmpty', 'or-muted'));
+    more.hidden = items.length <= limit;
+  }
+  const reload = async () => {
+    const value = await refresh();
+    metadata.emojis = value.emojis;
+    metadata.roles = value.roles;
+    context = embedMetadataIndex(metadata);
+    editors.forEach((editor) => editor.refresh());
+    render();
+    changed();
+  };
+  const reloadButton = button('embedEmojiRefresh', async () => {
+    reloadButton.disabled = true;
+    try {
+      await reload();
+      status.className = 'or-muted';
+      status.textContent = t('embedEmojiRefreshed');
+    } catch (error) { report(error); } finally { reloadButton.disabled = false; }
+  }, 'or-secondary');
+  const uploadName = field('embedEmojiName', '', {
+    required: true, maxlength: 32, pattern: '[A-Za-z0-9_]{2,32}',
+  });
+  uploadName.input.pattern = '[A-Za-z0-9_]{2,32}';
+  const file = field('embedEmojiFile', '', { type: 'file', required: true });
+  file.input.accept = 'image/png,image/jpeg,image/gif,image/webp';
+  const send = element('button', { type: 'submit', text: t('embedEmojiUpload') });
+  const uploadForm = element('form', { class: 'or-form' }, [
+    p('embedEmojiUploadHelp', 'or-muted'), uploadName.node, file.node, send,
+  ]);
+  uploadForm.addEventListener('input', (event) => {
+    event.stopPropagation();
+    uploadKey = undefined;
+  });
+  uploadForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (uploading || !uploadForm.reportValidity()) return;
+    const image = file.input.files[0];
+    if (!image || image.size === 0 || image.size > 262144
+      || !['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(image.type)) {
+      report(new Error(t('embedEmojiInvalid')));
+      return;
+    }
+    uploading = true;
+    send.disabled = true;
+    file.input.disabled = true;
+    uploadName.input.disabled = true;
+    status.className = 'or-muted';
+    status.textContent = t('embedEmojiUploading');
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error(t('embedEmojiReadFailed')));
+        reader.onabort = () => reject(new Error(t('embedEmojiReadFailed')));
+        reader.readAsDataURL(image);
+      });
+      uploadKey ||= crypto.randomUUID();
+      const emoji = await upload(uploadName.read(), data, uploadKey);
+      metadata.emojis = [...metadata.emojis.filter(({ id }) => id !== emoji.id), emoji];
+      context = embedMetadataIndex(metadata);
+      editors.forEach((editor) => editor.refresh());
+      search.input.value = emoji.name;
+      source.input.value = 'application';
+      limit = 80;
+      render();
+      changed();
+      uploadKey = undefined;
+      file.input.value = '';
+      uploadName.input.value = '';
+      status.textContent = t('embedEmojiUploaded');
+    } catch (error) {
+      report(error);
+    } finally {
+      uploading = false;
+      send.disabled = false;
+      file.input.disabled = false;
+      uploadName.input.disabled = false;
+    }
+  });
+  dialog.append(
+    element('div', { class: 'or-actions' }, [
+      heading('embedEmojiPick'),
+      button('close', () => dialog.close(), 'or-secondary'), reloadButton,
+    ]),
+    search.node,
+    source.node,
+    grid,
+    more,
+    element('details', {}, [element('summary', { text: t('embedEmojiUpload') }), uploadForm]),
+    status,
+  );
+  dialog.addEventListener('close', () => active?.focus());
+  [search.input, source.input].forEach((input) => input.addEventListener('input', () => {
+    limit = 80;
+    render();
+  }));
+  const open = (editor) => {
+    active = editor;
+    editor.remember();
+    status.textContent = '';
+    render();
+    dialog.showModal();
+    search.input.focus();
+  };
+  function decorate(control, options = {}) {
+    let composing = false;
+    let emitting = false;
+    let raw = false;
+    let bookmark = { start: control.read().length, end: control.read().length };
+    let previous;
+    const undo = [];
+    const redo = [];
+    const { input } = control;
+    const editor = element('div', {
+      id: `${input.id}-editor`,
+      class: `or-emoji-editor${options.type === 'textarea' ? ' or-emoji-multiline' : ''}`,
+      contenteditable: 'true',
+      role: 'textbox',
+      tabindex: '0',
+      'aria-label': t(input.name),
+      'aria-multiline': options.type === 'textarea' ? 'true' : 'false',
+      'aria-required': options.required ? 'true' : undefined,
+      spellcheck: 'false',
+    });
+    const validation = element('span', { class: 'or-error', id: `${input.id}-error`, 'aria-live': 'polite' });
+    editor.setAttribute('aria-describedby', validation.id);
+    const plain = (node) => {
+      if (node.nodeType === 3) return node.nodeValue;
+      if (node.dataset?.emojiToken) return node.dataset.emojiToken;
+      if (node.dataset?.emojiEnd) return '';
+      if (node.nodeName === 'BR') return '\n';
+      return [...node.childNodes].map((child, index) => (
+        `${index && ['DIV', 'P'].includes(child.nodeName) ? '\n' : ''}${plain(child)}`
+      )).join('');
+    };
+    const selection = () => {
+      if (raw) return { start: input.selectionStart, end: input.selectionEnd };
+      const selected = document.getSelection();
+      if (!selected?.rangeCount) return bookmark;
+      const range = selected.getRangeAt(0);
+      if (!editor.contains(range.startContainer)
+        || !editor.contains(range.endContainer)) return bookmark;
+      const length = (container, offset) => {
+        const prefix = document.createRange();
+        prefix.selectNodeContents(editor);
+        prefix.setEnd(container, offset);
+        return plain(prefix.cloneContents()).length;
+      };
+      return {
+        start: length(range.startContainer, range.startOffset),
+        end: length(range.endContainer, range.endOffset),
+      };
+    };
+    const restore = ({ start, end }) => {
+      bookmark = { start, end };
+      if (raw) { input.setSelectionRange(start, end); return; }
+      const point = (offset) => {
+        let remaining = offset;
+        const children = [...editor.childNodes];
+        for (let index = 0; index < children.length; index += 1) {
+          const child = children[index];
+          const { length } = plain(child);
+          if (remaining <= length) {
+            if (child.nodeType === 3) return [child, remaining];
+            return [editor, index + (remaining > length / 2 ? 1 : 0)];
+          }
+          remaining -= length;
+        }
+        return [editor, children.length];
+      };
+      const range = document.createRange();
+      range.setStart(...point(start));
+      range.setEnd(...point(end));
+      const selected = document.getSelection();
+      selected.removeAllRanges();
+      selected.addRange(range);
+    };
+    const validate = () => {
+      const tooLong = options.maxlength && input.value.length > options.maxlength;
+      const message = tooLong ? `${t('embedEmojiTooLong')} (${input.value.length} / ${options.maxlength})` : '';
+      input.setCustomValidity(message);
+      validation.textContent = message;
+      editor.setAttribute('aria-invalid', tooLong ? 'true' : 'false');
+    };
+    const paint = () => {
+      const { value } = input;
+      const nodes = [];
+      let offset = 0;
+      [...value.matchAll(embedTextTokens)].forEach((match) => {
+        const [, , animated, name, id, alias] = match;
+        if (!id && !alias) return;
+        const aliases = alias ? context.aliases.get(alias) : null;
+        const emoji = id ? context.emojis.get(id) : aliases?.length === 1 && aliases[0];
+        if (!emoji && !id) return;
+        nodes.push(document.createTextNode(value.slice(offset, match.index)));
+        nodes.push(element('img', {
+          class: 'or-emoji-token',
+          contenteditable: 'false',
+          draggable: 'false',
+          'data-emoji-token': match[0],
+          src: `https://cdn.discordapp.com/emojis/${emoji?.id || id}.${(emoji ? emoji.animated : animated) ? 'gif' : 'png'}?size=64&quality=lossless`,
+          alt: match[0],
+          title: `:${emoji?.name || name}:`,
+          referrerpolicy: 'no-referrer',
+        }));
+        offset = match.index + match[0].length;
+      });
+      nodes.push(document.createTextNode(value.slice(offset)));
+      // The final empty line needs a caret target that is not part of the saved text.
+      if (value.endsWith('\n')) nodes.push(element('br', { 'data-emoji-end': 'true' }));
+      editor.replaceChildren(...nodes);
+      validate();
+    };
+    const snapshot = () => ({ value: input.value, ...selection() });
+    const rememberUndo = (state) => {
+      if (!state || state.value === input.value) return;
+      undo.push(state);
+      if (undo.length > 100) undo.shift();
+      redo.length = 0;
+    };
+    const emit = () => {
+      emitting = true;
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+      emitting = false;
+    };
+    const apply = (state) => {
+      input.value = state.value;
+      paint();
+      restore(state);
+      emit();
+    };
+    const insert = (value) => {
+      const before = snapshot();
+      const normalized = value.replace(/\r\n?/g, '\n');
+      const textValue = options.type === 'textarea' ? normalized : normalized.replace(/\n/g, ' ');
+      input.value = before.value.slice(0, before.start)
+        + textValue + before.value.slice(before.end);
+      rememberUndo(before);
+      paint();
+      const caret = before.start + textValue.length;
+      restore({ start: caret, end: caret });
+      emit();
+    };
+    const history = (back) => {
+      const from = back ? undo : redo;
+      const to = back ? redo : undo;
+      if (!from.length) return;
+      to.push(snapshot());
+      apply(from.pop());
+    };
+    editor.addEventListener('beforeinput', (event) => {
+      if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+        event.preventDefault();
+        history(event.inputType === 'historyUndo');
+      } else if (['insertParagraph', 'insertLineBreak'].includes(event.inputType)) {
+        event.preventDefault();
+        if (options.type === 'textarea') insert('\n');
+        else input.form.requestSubmit();
+      } else if (event.inputType?.startsWith('format')) event.preventDefault();
+      else if (!composing) previous = snapshot();
+    });
+    editor.addEventListener('input', () => {
+      if (emitting) return;
+      bookmark = selection();
+      input.value = plain(editor);
+      validate();
+      if (!composing) {
+        rememberUndo(previous);
+        previous = undefined;
+        paint();
+        restore(bookmark);
+      }
+    });
+    editor.addEventListener('compositionstart', () => { previous = snapshot(); composing = true; });
+    editor.addEventListener('compositionend', () => {
+      composing = false;
+      input.value = plain(editor);
+      bookmark = selection();
+      rememberUndo(previous);
+      previous = undefined;
+      paint();
+      restore(bookmark);
+      emit();
+    });
+    editor.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey
+        && (event.key.toLowerCase() === 'z' || event.key.toLowerCase() === 'y')) {
+        event.preventDefault();
+        history(event.key.toLowerCase() === 'z' && !event.shiftKey);
+      }
+    });
+    editor.addEventListener('paste', (event) => {
+      event.preventDefault();
+      if (!event.clipboardData.types.includes('text/plain')) {
+        validation.textContent = t('embedEmojiTextOnly');
+        return;
+      }
+      insert(event.clipboardData.getData('text/plain'));
+    });
+    editor.addEventListener('drop', (event) => {
+      event.preventDefault();
+      if (!event.dataTransfer.types.includes('text/plain')) {
+        validation.textContent = t('embedEmojiTextOnly');
+        return;
+      }
+      insert(event.dataTransfer.getData('text/plain'));
+    });
+    ['copy', 'cut'].forEach((type) => editor.addEventListener(type, (event) => {
+      const { start, end } = selection();
+      if (start === end) return;
+      event.preventDefault();
+      event.clipboardData.setData('text/plain', input.value.slice(start, end));
+      if (type === 'cut') insert('');
+    }));
+    const controller = {
+      insert,
+      remember: () => { bookmark = selection(); },
+      focus: () => { (raw ? input : editor).focus(); restore(bookmark); },
+      refresh: () => {
+        if (composing) return;
+        const focused = document.activeElement === editor;
+        const position = focused ? selection() : bookmark;
+        paint();
+        if (focused) restore(position);
+      },
+      dispose: () => editors.delete(controller),
+    };
+    [editor, input].forEach((node) => ['blur', 'keyup', 'pointerup', 'select'].forEach((type) => (
+      node.addEventListener(type, controller.remember)
+    )));
+    const code = button('embedEmojiCode', () => {
+      bookmark = selection();
+      raw = !raw;
+      input.hidden = !raw;
+      editor.hidden = raw;
+      code.setAttribute('aria-pressed', String(raw));
+      controller.focus();
+    }, 'or-secondary', { 'aria-pressed': 'false' });
+    input.addEventListener('beforeinput', () => { previous = snapshot(); });
+    input.addEventListener('input', () => {
+      rememberUndo(previous);
+      previous = undefined;
+      paint();
+      bookmark = selection();
+    });
+    input.addEventListener('invalid', () => {
+      raw = true;
+      input.hidden = false;
+      editor.hidden = true;
+      code.setAttribute('aria-pressed', 'true');
+    });
+    input.hidden = true;
+    control.node.children[0].addEventListener('click', (event) => {
+      if (!raw) { event.preventDefault(); controller.focus(); }
+    });
+    control.node.append(
+      element('div', { class: 'or-emoji-toolbar' }, [
+        button('embedEmojiPick', () => open(controller), 'or-secondary'), code,
+      ]),
+      editor,
+      validation,
+    );
+    paint();
+    editors.add(controller);
+    return { ...control, emojiEditor: controller };
+  }
+  return { decorate, node: dialog };
+}
+
 const numeric = (key, value, min = 0, max = Number.MAX_SAFE_INTEGER, step = 1) => (
   field(key, value, {
     type: 'number', min, max, step, required: true,
@@ -1971,8 +2388,12 @@ export class Dashboard {
       } catch (error) { this.error(error); }
     }, 'or-secondary');
     const controls = {};
+    let emojiTools;
     const input = (key, value, options = {}) => {
-      const control = field(key, value || '', options);
+      let control = field(key, value || '', options);
+      if (['embedContent', 'embedAuthorName', 'embedTitle', 'embedDescription', 'embedFooterText'].includes(key)) {
+        control = emojiTools.decorate(control, options);
+      }
       controls[key] = control;
       return control.node;
     };
@@ -2028,15 +2449,34 @@ export class Dashboard {
         } catch (error) { this.error(error); }
       }
     };
+    emojiTools = embedEmojiTools(metadata, {
+      upload: async (emojiName, image, key) => {
+        try {
+          return await this.client.request('/api/embeds/emojis', {
+            method: 'POST', body: { key, name: emojiName, image },
+          });
+        } finally { this.embedMetadataCache = null; }
+      },
+      refresh: () => {
+        this.embedMetadataCache = null;
+        return this.getEmbedMetadata();
+      },
+      changed: () => update(false),
+    });
     function appendField(entry = {}) {
       if (fields.length >= 25) return;
       const row = {
-        name: field('embedFieldName', entry.name || '', { maxlength: 256 }),
-        value: field('embedFieldValue', entry.value || '', { type: 'textarea', maxlength: 1024, rows: 2 }),
+        name: emojiTools.decorate(field('embedFieldName', entry.name || '', { maxlength: 256 }), { maxlength: 256 }),
+        value: emojiTools.decorate(
+          field('embedFieldValue', entry.value || '', { type: 'textarea', maxlength: 1024, rows: 2 }),
+          { type: 'textarea', maxlength: 1024 },
+        ),
         inline: toggle('embedFieldInline', entry.inline ?? true),
       };
       row.node = card([row.name.node, row.value.node, row.inline.node, button('embedRemoveField', () => {
         fields.splice(fields.indexOf(row), 1);
+        row.name.emojiEditor.dispose();
+        row.value.emojiEditor.dispose();
         row.node.remove();
         addField.disabled = false;
         update();
@@ -2139,8 +2579,9 @@ export class Dashboard {
     if (saved) this.markDirty(draftId, true);
     update(false);
     return element('div', {}, [
-      card([picker.node, load]),
+      card([picker.node, load, p('embedEmojiHelp', 'or-muted')]),
       element('div', { class: 'or-embed-layout' }, [form, preview]),
+      emojiTools.node,
     ]);
   }
 

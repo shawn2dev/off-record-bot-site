@@ -196,17 +196,31 @@ const savedEmbeds = [{
 const embedPosts = [];
 const embedReceipts = new Map();
 let nextEmbedId = 1;
+const fixtureEmojis = [
+  { id: '123456789012345008', name: 'party', animated: false, source: 'guild' },
+  { id: '123456789012345009', name: 'dance', animated: true, source: 'guild' },
+  { id: '123456789012345010', name: 'bot_dance', animated: true, source: 'application' },
+];
 
 export function fixtureResponse(path, { method = 'GET', body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
   if (url.pathname === '/api/embeds/channels') return { items: channels };
   if (url.pathname === '/api/embeds/metadata') return {
     roles,
-    emojis: [
-      { id: '123456789012345008', name: 'party', animated: false },
-      { id: '123456789012345009', name: 'dance', animated: true },
-    ],
+    emojis: fixtureEmojis,
   };
+  if (url.pathname === '/api/embeds/emojis' && method === 'POST') {
+    const input = JSON.parse(body);
+    if (embedReceipts.has(input.key)) return embedReceipts.get(input.key);
+    nextEmbedId += 1;
+    const emoji = {
+      id: String(123456789012346000n + BigInt(nextEmbedId)),
+      name: input.name, animated: input.image.startsWith('data:image/gif;'), source: 'application',
+    };
+    fixtureEmojis.push(emoji);
+    embedReceipts.set(input.key, emoji);
+    return emoji;
+  }
   const embedRoute = /^\/api\/embeds\/(templates|posts)(?:\/(\d+))?(\/retry)?$/.exec(url.pathname);
   if (embedRoute) {
     const [, kind, id, retry] = embedRoute;
