@@ -14,7 +14,9 @@ class TestNode {
     this.children = [];
     this.listeners = {};
     this.value = '';
-    this.style = {};
+    this.style = { setProperty: (key, value) => { this.style[key] = value; } };
+    this.dataset = {};
+    this.classList = { add() {} };
   }
   setAttribute(key, value) { this[key] = String(value); }
   set textContent(value) { this.text = String(value); }
@@ -33,6 +35,7 @@ async function withDom(callback) {
   globalThis.Node = TestNode;
   globalThis.document = {
     documentElement: {},
+    body: new TestNode('body'),
     createElement: (tag) => new TestNode(tag),
     createTextNode: (value) => Object.assign(new TestNode(), { textContent: String(value) }),
   };
@@ -111,7 +114,7 @@ test('posted embeds edit names inline with a separate second-column link and pre
       name: 'obsolete-rename', originalName: 'post-2',
       templateId: '2', originalTemplateId: '1', version: 1,
     });
-    const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('refresh'));
+    const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('embedRefresh'));
     await refresh.listeners.click();
     const [first, second] = rows();
     assert.equal(first.children.length, 6);
@@ -151,7 +154,7 @@ test('posted embed template drafts pause polling and require reverting before st
     assert.equal(calls.length, before);
     posts[1].name = 'server-update';
     posts[1].version = 2;
-    const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('refresh'));
+    const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('embedRefresh'));
     await refresh.listeners.click();
     const stale = rows()[0];
     assert.equal(input(stale, 'embedPostName').value, 'draft-name');
@@ -173,7 +176,7 @@ test('unposted embeds keep editable names without a premature Discord viewing li
     app, view, rows, input, posts,
   }) => {
     Object.assign(posts[1], { templateId: '2', version: 2, messageId: null, state: 'pending' });
-    const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('refresh'));
+    const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('embedRefresh'));
     await refresh.listeners.click();
     const row = rows()[0];
     assert.equal(input(row, 'embedPostName').value, 'post-2');
@@ -413,7 +416,7 @@ test('brand and error-page home links open personal history while explicit shop 
   }
 });
 
-test('member navigation shows personal history, rankings and shop in order for all account types', async () => {
+test('member navigation shows separate XP history between personal records and rankings for all account types', async () => {
   await withDom(async () => {
     for (const account of [{ permissions: [] }, { permissions: ['admin.view'] }, { owner: true }]) {
       const app = {
@@ -425,9 +428,9 @@ test('member navigation shows personal history, rankings and shop in order for a
       const heading = app.nav.children.findIndex((child) => child.textContent === t('member'));
       const links = app.nav.children.slice(heading + 1);
       assert.deepEqual(links.map((child) => [child.href, child.textContent]), [
-        ['#/me', t('me')], ['#/ranking', t('ranking')], ['#/shop', t('shop')],
+        ['#/me', t('me')], ['#/ledger', t('ledgerTitle')], ['#/ranking', t('ranking')], ['#/shop', t('shop')],
       ]);
-      assert.equal(links[1]['aria-current'], 'page');
+      assert.equal(links[2]['aria-current'], 'page');
     }
   });
 });
@@ -462,7 +465,7 @@ test('server operations navigation sorts Korean titles while preserving other gr
       assert.equal(links.find((child) => child.href === '#/admin/xp')['aria-current'], 'page');
       assert.deepEqual(
         app.nav.children.slice(member + 1).map((child) => child.href),
-        ['#/me', '#/ranking', '#/shop'],
+        ['#/me', '#/ledger', '#/ranking', '#/shop'],
       );
       if (account.owner) {
         assert.equal(links.length, 11);

@@ -175,7 +175,7 @@ test('personal records retain four metrics without duplicate rank pairs and load
     instance.records = async (path) => { calls.push(path); return Object.assign(new TestNode('div'), { textContent: '구매기록' }); };
     const view = await instance.profile();
     assert.deepEqual(calls, ['/api/orders', '/api/games/records']);
-    assert.equal(view.children.length, 4);
+    assert.equal(view.children.length, 3);
     assert.equal(view.children[0].className, 'or-metrics');
     assert.deepEqual(view.children[0].children.map((card) => card.children[0].textContent),
       ['보유 경험치', '레벨', '누적 출석', '연속 출석']);

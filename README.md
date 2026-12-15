@@ -43,6 +43,35 @@ before retrying uncertain first sends and manually remove an existing untracked
 message to avoid duplicates. Arbitrary pre-existing messages cannot be imported.
 Templates still referenced by posts cannot be deleted.
 
+## Profile-inspired dashboard theme
+
+The dashboard uses the same six tiers as `/프로필`. `GET /api/me.profileTheme`
+returns the tier and representative hidden-role color using the bot's shared
+lightweight identity rules. Dashboard ownership does not imply God tier; the
+profile administrator role does. Theme metadata is calculated only on existing
+member-information reads using the cached role catalog. There is no profile
+image rendering, animation loop, extra polling, remote font or schema change.
+Tier frames/emblems remain independent of role-colored accents. Primary action
+text retains at least 4.5:1 contrast. Missing profile role configuration is logged
+and explicitly announced while the dashboard remains usable with its default
+theme; an outdated backend also displays an update-required notice.
+
+### Local design comparison
+
+Run `node test/browser-server.mjs` and open
+`http://127.0.0.1:4173/test/fixture?theme=epic#/admin` to compare six profile-inspired
+themes using actual dashboard components and fixture data. The selector covers
+Common, Uncommon, Rare, Epic, Legendary and God. An optional `accent=ffb400`
+query value previews a representative hidden-role color independently of the
+tier frame and ornament. The controls change local CSS variables only, with no
+additional API requests. All lighting is static CSS; there are no generated
+profile images, remote fonts or animation loops.
+
+The comparison controls and example identity are loaded exclusively by the local
+fixture route, not the public dashboard. They reuse the production theme helper
+and styles. Dialogs and forms share the dark theme while managed embed previews
+retain their Discord colors. Deploy the matching backend before the frontend.
+
 ## Root dashboard entry point
 
 **서버 운영 → 명령어 설정** groups **선물**, **경험치 추첨** and **카지노 금지**
@@ -583,8 +612,8 @@ node test/browser-server.mjs
 문제가 된 역할 이름과 상품 충돌/역할 삭제 여부를 구분하여 안내합니다.
 Discord 관리자 권한이나 봇보다 높은 역할 위치 자체는 관리자 설정의 차단 사유가 아닙니다.
 
-Member navigation is ordered personal history, rankings, then the experience
-shop. Only **서버 운영** menu links are sorted by their Korean labels using `ko`
+Member navigation is ordered **내 기록**, **내 경험치 기록**, rankings, then the
+experience shop. Only **서버 운영** menu links are sorted by their Korean labels using `ko`
 collation. Its owner-visible entries are consolidated from 14 to 10:
 **경험치 설정** contains attendance, activity XP and gift tabs;
 **레벨 자동화** contains nickname and level-role tabs;
@@ -650,6 +679,24 @@ one-line table with 50/100 rows per page, replacing rather than appending pages.
 Each actor shows both the cached guild nickname and original Discord ID;
 system/unknown actors are explicit. The detail dialog preserves full JSON and
 original IDs rather than substituting member names into stored fields.
+
+**내 경험치 기록** (`#/ledger`) is a separate member-space page, not an expandable
+panel in **내 기록**. It uses the same table, filter layout, 50/100-row replacement
+paging, detail dialog, date validation, stale-response protection and retry
+behavior as management audit. Its applicable filters are search, transaction
+kind and inclusive start/end dates. Detailed personal transactions are retained
+for 30 days; older monthly kind/count/net totals appear in a separate table and
+are not included in filtered counts. Every query and kind selector is scoped to
+the authenticated user and current guild, including older reset generations.
+The endpoint adds count and kind queries to its existing indexed member read;
+there is no new polling or history retention change.
+
+Each page has one heading **새로고침** action. Unlike a browser reload, it renews
+member data, permissions and the current view without restarting the session,
+and retains applied in-memory filters and stored drafts with unsaved-change
+confirmation. Redundant summary/status-panel refresh buttons are removed.
+**게시물 새로고침** remains in embed management: it updates just the posted-message
+list without rebuilding the posting form or discarding its inputs.
 
 Search defaults to 30 days, with a 180-day selector. Explicit start/end dates
 override the default range; paging and retries retain exactly the applied range.

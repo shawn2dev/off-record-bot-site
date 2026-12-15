@@ -485,7 +485,9 @@ test('completed session restoration permits an immediate page reload without a l
     state: null, replaceState: () => {},
   });
   await h.client.initialize();
-  await Dashboard.prototype.loadMember.call({ client: h.client, navigation: () => {} });
+  await Dashboard.prototype.loadMember.call({
+    client: h.client, navigation: () => {}, applyProfileTheme: () => {},
+  });
   const reloaded = harness({ storage: h.storage });
   assert.deepEqual(await reloaded.client.initialize(), { redirecting: true });
   assert.equal(reloaded.navigations.length, 1);
@@ -971,6 +973,7 @@ test('restoration silently preserves the current view, identity and drafts while
 test('a refused restore still shows the genuine expired-session login UI and clears the busy state', async () => {
   await withAuthDom(async () => {
     const app = authApp({ startLogin: async () => false });
+    app.applyProfileTheme = () => {};
     app.me = { user: { id: '123456789012345678' } };
     await app.signIn(true);
     assert.equal(app.authNavigating, false);

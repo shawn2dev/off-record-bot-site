@@ -1,0 +1,49 @@
+body.or-profile-theme .off-record .or-preview-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 20px 38px 0;
+  padding: 16px;
+  border: 1px solid var(--or-theme-edge);
+  border-radius: 12px;
+  background: var(--or-theme-panel);
+}
+
+body.or-profile-theme .off-record .or-preview-controls > div {
+  flex: 1;
+  min-width: min(100%, 260px);
+}
+
+body.or-profile-theme .off-record .or-preview-controls small {
+  display: block;
+  color: var(--or-muted);
+}
+
+body.or-profile-theme .off-record .or-preview-controls select {
+  width: auto;
+}
+
+body.or-profile-theme .off-record .or-preview-role-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+body.or-profile-theme .off-record .or-preview-role-color input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+}
+
+body.or-profile-theme .off-record .or-preview-role-color input[type="color"] {
+  width: 44px;
+  padding: 4px;
+}
+
+@media (width <= 680px) {
+  body.or-profile-theme .off-record .or-preview-controls {
+    margin: 16px 16px 0;
+  }
+}

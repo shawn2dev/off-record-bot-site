@@ -5,7 +5,7 @@ export const OWNER_PERMISSIONS = ['access.manage', 'guild.manage', 'rolepolicy.m
 
 // routes
 export const ROUTES = [
-  ['me', 'me'], ['ranking', 'ranking'], ['shop', 'shop'],
+  ['me', 'me'], ['ledger', 'ledgerTitle'], ['ranking', 'ranking'], ['shop', 'shop'],
   ['admin', 'summary', 'admin.view'], ['admin/attendance', 'attendance', 'attendance.manage'],
   ['admin/activity', 'activity', 'activity.manage'],
   ['admin/forumrewards', 'forumrewards', 'forumrewards.manage'],
@@ -25,6 +25,85 @@ export const ROUTES = [
   ['owner/rolepolicy', 'rolePolicy', 'rolepolicy.manage'],
   ['owner/hosting', 'hosting', 'hosting.manage'],
 ];
+
+export const PROFILE_THEMES = Object.freeze([
+  {
+    id: 'common', color: '#9ba5b6', edge: '#929daf', second: '#b7c1d0', aura: 0.02,
+  },
+  {
+    id: 'uncommon', color: '#53c8a9', edge: '#7de2be', second: '#b8f5d7', aura: 0.06,
+  },
+  {
+    id: 'rare', color: '#55adf5', edge: '#68cfff', second: '#c4eaff', aura: 0.1,
+  },
+  {
+    id: 'epic', color: '#b189f5', edge: '#c49bff', second: '#f0d7ff', aura: 0.14,
+  },
+  {
+    id: 'legendary', color: '#e9b24c', edge: '#f2c56b', second: '#fff2bd', aura: 0.18,
+  },
+  {
+    id: 'god', color: '#e2c8ff', edge: '#fff1be', second: '#c9e6ff', aura: 0.24,
+  },
+].map((tier) => Object.freeze({ ...tier, name: t(`profileTier_${tier.id}`) })));
+
+export function profileTheme(id, roleColor = null) {
+  const tier = PROFILE_THEMES.find((item) => item.id === id);
+  if (!tier) throw new Error(t('profileThemeInvalid'));
+  if (roleColor !== null && !/^#[a-f0-9]{6}$/i.test(roleColor)) {
+    throw new Error(t('profileColorInvalid'));
+  }
+  const accent = roleColor || tier.color;
+  const channels = accent.slice(1).match(/../g).map((channel) => parseInt(channel, 16));
+  const luminance = channels.reduce((sum, channel, index) => {
+    const value = channel / 255;
+    return sum + (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+      * [0.2126, 0.7152, 0.0722][index];
+  }, 0);
+  return {
+    ...tier,
+    variables: {
+      '--or-theme-accent': accent,
+      '--or-theme-accent-ink': luminance > 0.179 ? '#000000' : '#ffffff',
+      '--or-theme-edge': tier.edge,
+      '--or-theme-second': tier.second,
+      '--or-theme-aura': String(tier.aura),
+      '--or-theme-corner': id === 'common' ? '8px' : '16px',
+    },
+  };
+}
+
+export function ledgerKind(kind) {
+  return t({
+    migration: 'migrationCredit',
+    'migration.reset': 'migrationReset',
+    'migration.balances': 'migrationBalances',
+    'migration.resume': 'migrationResume',
+    opening: 'migrationCredit',
+    casino_release: 'casinoReleaseLedger',
+    message: 'ledgerMessage',
+    voice: 'ledgerVoice',
+    attendance: 'ledgerAttendance',
+    adjust: 'ledgerAdjust',
+    bet: 'ledgerBet',
+    payout: 'ledgerPayout',
+    purchase: 'ledgerPurchase',
+    refund: 'ledgerRefund',
+    refund_forfeited: 'purchaseRefundForfeited',
+    bonus: 'ledgerBonus',
+    game_bet: 'ledgerBet',
+    game_payout: 'ledgerPayout',
+    gift_send: 'ledgerGiftSend',
+    gift_receive: 'ledgerGiftReceive',
+    raffle_reserve: 'ledgerRaffleReserve',
+    raffle: 'ledgerRaffle',
+    forum_reward: 'ledgerForumReward',
+    forum_revoke: 'ledgerForumRevoke',
+    reset: 'ledgerReset',
+    legacy: 'ledgerLegacy',
+    rounding: 'ledgerRounding',
+  }[kind] || kind);
+}
 
 export const MANAGEMENT_GROUPS = [
   {

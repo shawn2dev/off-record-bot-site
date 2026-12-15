@@ -6,7 +6,7 @@ import {
   shortDescription, nextProductSortOrder, canonical, gamePreview, basicOutcomes, validateGame,
   adminRolesFromPermissions, memberDisplayName, memberPresentation, SLOT_SYMBOLS,
   validActivitySettings, validLevelRoleSettings, xpForLevel, levelForXp,
-  managementGroup, managementTabs,
+  managementGroup, managementTabs, PROFILE_THEMES, profileTheme, ledgerKind,
 } from './off-record-core.js';
 import {
   t, number, xpNumber, date,
@@ -848,6 +848,10 @@ export class Dashboard {
     this.notice = element('div', { class: 'or-notice', role: 'status', 'aria-live': 'polite' });
     this.pendingArea = element('div', { class: 'or-pending' });
     this.content = element('div', { id: 'or-content', class: 'or-content', tabindex: '-1' });
+    this.tierName = element('strong');
+    this.tierDetails = element('small');
+    this.accountTier = element('span', { class: 'or-profile-tier', hidden: true });
+    this.themeNotice = element('p', { class: 'or-notice or-error', role: 'status', hidden: true });
     this.root.replaceChildren(
       element('a', {
         class: 'or-skip',
@@ -861,14 +865,39 @@ export class Dashboard {
           element('span', {}, [element('strong', { text: t('brand') }), element('small', { text: t('subtitle') })]),
         ]),
         menuButton, this.nav,
-        element('div', { class: 'or-sidebar-note', text: t('dashboard') }),
+        element('div', { class: 'or-sidebar-note' }, [
+          element('span', { class: 'or-profile-tier-mark', 'aria-hidden': 'true' }),
+          element('div', {}, [this.tierName, this.tierDetails]),
+        ]),
       ]),
       element('div', { class: 'or-workspace' }, [
-        element('header', { class: 'or-topbar' }, [p('dashboard'), this.botWarning, this.account]),
-        this.notice, this.pendingArea, this.content,
+        element('header', { class: 'or-topbar' }, [p('dashboard'), this.accountTier, this.botWarning, this.account]),
+        this.themeNotice, this.notice, this.pendingArea, this.content,
       ]),
     );
+    this.applyProfileTheme(null);
     this.navigation();
+  }
+
+  applyProfileTheme(metadata) {
+    const theme = profileTheme(
+      metadata && !metadata.error ? metadata.tier : 'common',
+      metadata && !metadata.error ? metadata.roleColor : null,
+    );
+    document.body.classList.add('or-profile-theme');
+    document.body.dataset.profileTier = theme.id;
+    Object.entries(theme.variables).forEach(([key, value]) => (
+      document.body.style.setProperty(key, value)
+    ));
+    this.tierName.textContent = theme.id.toUpperCase();
+    const position = PROFILE_THEMES.findIndex(({ id }) => id === theme.id) + 1;
+    this.tierDetails.textContent = `${String(position).padStart(2, '0')} / 06 · ${t('profileTheme')}`;
+    this.accountTier.textContent = theme.name;
+    this.accountTier.title = metadata?.roleName || t('profileTheme');
+    this.accountTier.hidden = !this.me;
+    this.themeNotice.hidden = metadata !== undefined && !metadata?.error;
+    this.themeNotice.textContent = this.themeNotice.hidden ? ''
+      : t(metadata?.error ? 'profileThemeUnavailable' : 'profileThemeUpdateRequired');
   }
 
   navigation() {
@@ -933,6 +962,7 @@ export class Dashboard {
     this.generation += 1;
     this.authNavigating = false;
     this.me = null;
+    this.applyProfileTheme(null);
     this.pendingView = null;
     this.dirtyForms.clear();
     this.navigation();
@@ -1004,6 +1034,7 @@ export class Dashboard {
 
   async loadMember() {
     this.me = await this.client.request('/api/me');
+    this.applyProfileTheme(this.me.profileTheme);
     if (this.client.bindActor(this.me.user.id, this.me.guildId, this.me.dataEpoch)) {
       this.memberNames = {};
       this.roles = null;
@@ -1240,7 +1271,7 @@ export class Dashboard {
             await this.loadMember();
             await this.render();
           } catch (error) { this.error(error); }
-        }, 'or-secondary'),
+        }, 'or-secondary', { title: t('refreshHelp') }),
       ]),
       ...(group ? [managementTabBar(group, this.me, route[0])] : []),
     ];
@@ -1253,6 +1284,7 @@ export class Dashboard {
       if (id === 'shop') view = await this.shop();
       else if (id === 'ranking') view = await this.rankings();
       else if (id === 'me') view = await this.profile();
+      else if (id === 'ledger') view = await this.auditPage(true);
       else if (id === 'admin') view = await this.summary();
       else if (id === 'admin/products') view = await this.products();
       else if (id === 'admin/orders') view = await this.orderPage();
@@ -1446,16 +1478,8 @@ export class Dashboard {
       this.records('/api/orders', 'purchaseHistory'),
       this.personalGameRecords(),
     ]);
-    const ledger = element('div');
-    const loadLedger = button('viewLedger', async () => {
-      loadLedger.disabled = true;
-      try {
-        ledger.replaceChildren(await this.records('/api/ledger', 'ledgerTitle'));
-      } catch (error) { this.error(error); } finally { loadLedger.disabled = false; }
-    }, 'or-secondary');
-    ledger.append(loadLedger);
     return element('div', {}, [
-      this.metrics(), gameRecords, ledger, orders,
+      this.metrics(), gameRecords, orders,
     ]);
   }
 
@@ -1470,31 +1494,45 @@ export class Dashboard {
     return gameRecordsView(data);
   }
 
-  async auditPage() {
+  async auditPage(personalLedger = false) {
     const app = this;
-    const saved = this.auditFilters || {};
+    const filterKey = personalLedger ? 'ledgerFilters' : 'auditFilters';
+    const path = personalLedger ? '/api/ledger' : '/api/audit';
+    const title = personalLedger ? 'ledgerTitle' : 'audit';
+    const loadFailed = personalLedger ? 'ledgerLoadFailed' : 'auditLoadFailed';
+    const updateRequired = personalLedger ? 'ledgerUpdateRequired' : 'auditUpdateRequired';
+    const columns = personalLedger ? ['id', 'createdAt', 'kind', 'amountXp', 'balanceAfter', 'recordDetails']
+      : ['id', 'createdAt', 'auditLevel', 'action', 'auditActor', 'auditSummary', 'recordDetails'];
+    const saved = this[filterKey] || {};
     const sources = ['audit', 'interaction', 'api', 'gateway', 'game', 'pvp', 'nickname',
       'levelrole', 'order', 'raffle', 'log', 'runtime'];
     const controls = {
       window: field('auditWindow', saved.window || '30', {
         type: 'select',
-        items: ['30', '180'].map((id) => ({ id, label: t(`auditDays${id}`) })),
+        items: (personalLedger ? ['30'] : ['30', '180']).map((id) => ({ id, label: t(`auditDays${id}`) })),
       }),
       q: field('auditSearch', saved.q || '', { maxlength: 200 }),
-      level: field('auditLevel', saved.level || 'all', {
-        type: 'select',
-        items: ['all', 'problems', 'error', 'warning', 'notice', 'info']
-          .map((id) => ({ id, label: t(`auditLevel_${id}`) })),
+      ...(personalLedger ? {
+        kind: field('kind', saved.kind || '', {
+          type: 'select',
+          items: [{ id: '', label: t('auditAll') }, ...(saved.kind ? [{ id: saved.kind, label: ledgerKind(saved.kind) }] : [])],
+        }),
+      } : {
+        level: field('auditLevel', saved.level || 'all', {
+          type: 'select',
+          items: ['all', 'problems', 'error', 'warning', 'notice', 'info']
+            .map((id) => ({ id, label: t(`auditLevel_${id}`) })),
+        }),
+        source: field('auditSource', saved.source || 'all', {
+          type: 'select',
+          items: [{ id: 'all', label: t('auditAll') }, ...sources.map((id) => ({ id, label: t(`auditSource_${id}`) }))],
+        }),
+        action: field('action', saved.action || '', {
+          type: 'select',
+          items: [{ id: '', label: t('auditAll') }, ...(saved.action ? [{ id: saved.action, label: saved.action }] : [])],
+        }),
+        actorId: field('auditActor', saved.actorId || '', { maxlength: 20, label: t('auditActorFilter') }),
       }),
-      source: field('auditSource', saved.source || 'all', {
-        type: 'select',
-        items: [{ id: 'all', label: t('auditAll') }, ...sources.map((id) => ({ id, label: t(`auditSource_${id}`) }))],
-      }),
-      action: field('action', saved.action || '', {
-        type: 'select',
-        items: [{ id: '', label: t('auditAll') }, ...(saved.action ? [{ id: saved.action, label: saved.action }] : [])],
-      }),
-      actorId: field('auditActor', saved.actorId || '', { maxlength: 20, label: t('auditActorFilter') }),
       from: field('auditFrom', saved.from || '', { type: 'datetime-local', step: 1 }),
       to: field('auditTo', saved.to || '', { type: 'datetime-local', step: 1 }),
       limit: field('auditPageSize', saved.limit || '50', {
@@ -1502,13 +1540,15 @@ export class Dashboard {
         items: ['50', '100'].map((id) => ({ id, label: `${id}${t('auditRows')}` })),
       }),
     };
-    controls.actorId.input.setAttribute('pattern', '(system|[0-9]{17,20})');
-    controls.actorId.input.setAttribute('title', t('auditActorHelp'));
-    controls.q.input.setAttribute('placeholder', t('auditSearchPlaceholder'));
+    if (controls.actorId) {
+      controls.actorId.input.setAttribute('pattern', '(system|[0-9]{17,20})');
+      controls.actorId.input.setAttribute('title', t('auditActorHelp'));
+    }
+    controls.q.input.setAttribute('placeholder', t(personalLedger ? 'ledgerSearchPlaceholder' : 'auditSearchPlaceholder'));
     const tbody = element('tbody');
     const table = element('table', { class: 'or-audit-table' }, [
-      element('caption', { class: 'or-sr-only', text: t('audit') }),
-      element('thead', {}, [element('tr', {}, ['id', 'createdAt', 'auditLevel', 'action', 'auditActor', 'auditSummary', 'recordDetails']
+      element('caption', { class: 'or-sr-only', text: t(title) }),
+      element('thead', {}, [element('tr', {}, columns
         .map((key) => element('th', { scope: 'col', text: t(key) })))]),
       tbody,
     ]);
@@ -1528,14 +1568,29 @@ export class Dashboard {
     const previous = button('auditPrevious', () => load(cursors[pageIndex - 1], pageIndex - 1), 'or-secondary');
     const next = button('auditNext', () => load(nextCursor, pageIndex + 1), 'or-secondary');
     const retry = button('retry', () => load(lastAttempt.cursor, lastAttempt.index), 'or-secondary', { hidden: true });
-    const problems = button('auditProblems', () => {
+    const problems = personalLedger ? null : button('auditProblems', () => {
       controls.level.input.value = controls.level.read() === 'problems' ? 'all' : 'problems';
       return apply();
     }, 'or-secondary', { 'aria-pressed': saved.level === 'problems' ? 'true' : 'false' });
     const view = card([
-      p('auditHelp', 'or-muted'),
+      p(personalLedger ? 'ledgerHelp' : 'auditHelp', 'or-muted'),
     ], 'or-audit');
     const row = (item) => {
+      if (personalLedger) {
+        return element('tr', { 'data-ledger-id': item.id }, [
+          element('td', { class: 'or-audit-id', text: item.id }),
+          element('td', {}, [element('time', {
+            datetime: new Date(item.createdAt).toISOString(),
+            text: date(item.createdAt),
+          })]),
+          element('td', { class: 'or-audit-action', title: item.kind, text: ledgerKind(item.kind) }),
+          element('td', { text: `${xpNumber(item.deltaMilli / 1000)} ${t('xpUnit')}` }),
+          element('td', { text: `${xpNumber(item.balanceAfterMilli / 1000)} ${t('xpUnit')}` }),
+          element('td', {}, [button('auditOpenDetails', () => Dashboard.auditDetails(item, true), 'or-secondary', {
+            'aria-label': `${t('recordDetails')} #${item.id}`,
+          })]),
+        ]);
+      }
       const diagnostic = item.action.startsWith('diagnostic.');
       const detail = item.details || {};
       const summary = diagnostic
@@ -1593,30 +1648,55 @@ export class Dashboard {
           query.set('from', defaultFrom);
         }
         if (cursor) query.set('before', cursor);
-        const data = await app.client.request(`/api/audit?${query}`);
+        const data = await app.client.request(`${path}?${query}`);
         if (requestRevision !== revision || generation !== app.generation) return;
-        if (!Array.isArray(data.items) || !Array.isArray(data.actions) || !Number.isSafeInteger(data.total)) throw new Error(t('auditUpdateRequired'));
-        archived.replaceChildren(
-          p('auditArchiveHelp'),
-          ...(data.archived || []).map((item) => element('p', {
-            text: `${item.month}: ${number(item.count)}${t('auditRows')}`,
-          })),
-        );
+        if (!Array.isArray(data.items) || !Array.isArray(personalLedger ? data.kinds : data.actions)
+          || !Number.isSafeInteger(data.total) || data.total < 0
+          || (personalLedger && data.items.some((item) => !Number.isSafeInteger(item.deltaMilli)
+            || !Number.isSafeInteger(item.balanceAfterMilli) || item.balanceAfterMilli < 0))) {
+          throw new Error(t(updateRequired));
+        }
+        if (personalLedger) {
+          archived.replaceChildren(
+            heading('ledgerArchive', 3),
+            p('ledgerArchiveHelp'),
+            element('div', {
+              class: 'or-audit-scroll', tabindex: 0, role: 'region', 'aria-label': t('ledgerArchive'),
+            }, [
+              element('table', { class: 'or-audit-table' }, [
+                element('thead', {}, [element('tr', {}, ['ledgerSummaryMonth', 'ledgerSummaryKind', 'ledgerSummaryCount', 'ledgerSummaryDelta']
+                  .map((key) => element('th', { scope: 'col', text: t(key) })))]),
+                element('tbody', {}, (data.summaries || []).map((item) => element('tr', {}, [
+                  element('td', { text: item.month }), element('td', { text: ledgerKind(item.kind) }),
+                  element('td', { text: number(item.count) }), element('td', { text: `${xpNumber(item.deltaXp)} ${t('xpUnit')}` }),
+                ]))),
+              ]),
+            ]),
+          );
+        } else {
+          archived.replaceChildren(
+            p('auditArchiveHelp'),
+            ...(data.archived || []).map((item) => element('p', {
+              text: `${item.month}: ${number(item.count)}${t('auditRows')}`,
+            })),
+          );
+        }
         pageIndex = index;
         cursors[index] = cursor;
         nextCursor = data.nextCursor;
         tbody.replaceChildren(...data.items.map(row));
         if (!data.items.length) {
           tbody.append(element('tr', {}, [
-            element('td', { colspan: 7, class: 'or-audit-empty', text: t('empty') }),
+            element('td', { colspan: columns.length, class: 'or-audit-empty', text: t('empty') }),
           ]));
         }
-        const selectedAction = controls.action.read();
-        controls.action.input.replaceChildren(
+        const kindControl = personalLedger ? controls.kind : controls.action;
+        const selectedAction = kindControl.read();
+        kindControl.input.replaceChildren(
           element('option', { value: '', text: t('auditAll') }),
-          ...data.actions.map((action) => element('option', { value: action, text: action })),
+          ...(personalLedger ? data.kinds : data.actions).map((action) => element('option', { value: action, text: personalLedger ? ledgerKind(action) : action })),
         );
-        controls.action.input.value = selectedAction;
+        kindControl.input.value = selectedAction;
         previous.disabled = index === 0;
         next.disabled = !nextCursor;
         pageText.textContent = `${number(index + 1)} ${t('auditPage')}`;
@@ -1625,11 +1705,11 @@ export class Dashboard {
         if (requestRevision !== revision || generation !== app.generation) return;
         if (initial) throw error;
         if (error.status === 401) {
-          app.error(error, '/api/audit');
+          app.error(error, path);
           return;
         }
-        status.textContent = t('auditLoadFailed');
-        errorBox.textContent = error.message || t('auditLoadFailed');
+        status.textContent = t(loadFailed);
+        errorBox.textContent = error.message || t(loadFailed);
         errorBox.hidden = false;
         retry.hidden = false;
       } finally {
@@ -1647,8 +1727,8 @@ export class Dashboard {
       }
       applied = filters;
       defaultFrom = new Date(Date.now() - Number(filters.window || '30') * 86400000).toISOString();
-      app.auditFilters = { ...applied };
-      problems.setAttribute('aria-pressed', applied.level === 'problems' ? 'true' : 'false');
+      app[filterKey] = { ...applied };
+      problems?.setAttribute('aria-pressed', applied.level === 'problems' ? 'true' : 'false');
       cursors = [null];
       await load(null, 0);
     }
@@ -1678,18 +1758,21 @@ export class Dashboard {
     view.append(form, errorBox, element('div', { class: 'or-audit-toolbar' }, [
       status, element('div', { class: 'or-actions' }, [previous, pageText, next, retry]),
     ]), element('div', {
-      class: 'or-audit-scroll', tabindex: 0, role: 'region', 'aria-label': t('audit'),
+      class: 'or-audit-scroll', tabindex: 0, role: 'region', 'aria-label': t(title),
     }, [table]));
     view.append(archived);
     await load(null, 0, true);
     return view;
   }
 
-  static auditDetails(item) {
+  static auditDetails(item, personalLedger = false) {
     const previousFocus = document.activeElement;
     const dialog = element('dialog', { class: 'off-record-dialog or-audit-dialog', 'aria-labelledby': 'or-audit-detail-title' }, [
       element('h2', { id: 'or-audit-detail-title', text: `${t('recordDetails')} #${item.id}` }),
-      pairs([
+      pairs(personalLedger ? [
+        ['kind', ledgerKind(item.kind)], ['amountXp', `${xpNumber(item.deltaMilli / 1000)} ${t('xpUnit')}`],
+        ['balanceAfter', `${xpNumber(item.balanceAfterMilli / 1000)} ${t('xpUnit')}`], ['createdAt', date(item.createdAt)],
+      ] : [
         ['actorId', item.actorDisplayName || (item.actorId === 'system' ? t('auditSystem') : t('auditUnknownMember'))],
         ['auditActorId', item.actorId], ['action', item.action],
         ['auditLevel', t(`auditLevel_${item.level}`)], ['createdAt', date(item.createdAt)],
@@ -1709,33 +1792,6 @@ export class Dashboard {
     const data = await this.client.request(path);
     const personalPurchase = !management && path === '/api/orders';
     const list = element('div', { class: 'or-records' });
-    const kindLabel = (kind) => t({
-      migration: 'migrationCredit',
-      'migration.reset': 'migrationReset',
-      'migration.balances': 'migrationBalances',
-      'migration.resume': 'migrationResume',
-      casino_release: 'casinoReleaseLedger',
-      message: 'ledgerMessage',
-      voice: 'ledgerVoice',
-      attendance: 'ledgerAttendance',
-      adjust: 'ledgerAdjust',
-      bet: 'ledgerBet',
-      payout: 'ledgerPayout',
-      purchase: 'ledgerPurchase',
-      refund: 'ledgerRefund',
-      bonus: 'ledgerBonus',
-      game_bet: 'ledgerBet',
-      game_payout: 'ledgerPayout',
-      gift_send: 'ledgerGiftSend',
-      gift_receive: 'ledgerGiftReceive',
-      raffle_reserve: 'ledgerRaffleReserve',
-      raffle: 'ledgerRaffle',
-      forum_reward: 'ledgerForumReward',
-      forum_revoke: 'ledgerForumRevoke',
-      reset: 'ledgerReset',
-      legacy: 'ledgerLegacy',
-      rounding: 'ledgerRounding',
-    }[kind] || kind);
     const append = (items) => {
       items.forEach((item) => {
         const state = item.status || item.state;
@@ -1756,7 +1812,7 @@ export class Dashboard {
           ['createdAt', item.createdAt ? date(item.createdAt) : undefined],
         ] : [
           ['id', item.id], ['name', item.title || item.product?.title || item.productTitle || item.displayName],
-          ['kind', kindLabel(kind)],
+          ['kind', ledgerKind(kind)],
           ['status', translatedStatus(item.status || item.state)],
           ['amountXp', amount === undefined ? undefined : xpNumber(amount)],
           ['balanceAfter', balance === undefined ? undefined : xpNumber(balance)],
@@ -1794,7 +1850,7 @@ export class Dashboard {
       view.append(p('historyHelp'), heading('ledgerArchive', 3));
       (data.summaries || []).forEach((item) => view.append(pairs([
         ['ledgerSummaryMonth', item.month],
-        ['ledgerSummaryKind', kindLabel(item.kind)],
+        ['ledgerSummaryKind', ledgerKind(item.kind)],
         ['ledgerSummaryCount', number(item.count)],
         ['ledgerSummaryDelta', `${xpNumber(item.deltaXp)} ${t('xpUnit')}`],
       ])));
@@ -1840,6 +1896,7 @@ export class Dashboard {
     return this.summaryView(normalized, metrics);
   }
 
+  // eslint-disable-next-line class-methods-use-this
   summaryView(data, metrics) {
     if (data.shopSpentXp !== undefined
       && (typeof data.shopSpentXp !== 'number'
@@ -1864,7 +1921,7 @@ export class Dashboard {
           class: 'or-stat', text: (key.endsWith('Xp') ? xpNumber : number)(data[key]),
         })])
       ))),
-      values.length ? null : p('empty'), button('refresh', () => this.render(), 'or-secondary'),
+      values.length ? null : p('empty'),
       metrics.includes('shopSpentXp') && data.shopSpentXp === undefined
         ? p('shopSpentUpdateRequired', 'or-error') : null,
       data.averageBalanceXp === undefined || data.medianBalanceXp === undefined
@@ -2316,7 +2373,7 @@ export class Dashboard {
       card([heading('embedPost'), p('embedPostHelp'), p('embedNameHelp'), create]),
       card([
         heading('embedPostedMessages'), p('embedManagerHelp'),
-        button('refresh', () => refresh(true), 'or-secondary'), list, more,
+        button('embedRefresh', () => refresh(true), 'or-secondary'), list, more,
       ]),
     ]);
   }
@@ -3388,7 +3445,6 @@ export class Dashboard {
           date(item.revokedAt || item.awardedAt),
         ].filter(Boolean).join(' · '),
       }))) : p('forumNoRecent', 'or-muted'),
-      button('refresh', () => this.render(), 'or-secondary'),
     ]);
   }
 
@@ -3412,7 +3468,6 @@ export class Dashboard {
           if (result) await this.render();
         } catch (error) { this.error(error); }
       }),
-      button('refresh', () => this.render(), 'or-secondary'),
     ]);
   }
 
@@ -3446,7 +3501,6 @@ export class Dashboard {
       can(this.me, 'access.manage')
         ? element('a', { href: '#/admin/access', text: t('access') }) : null,
       p('casinoBansSnapshot', 'or-muted'),
-      button('refresh', () => this.render(), 'or-secondary'),
       list,
       data.items.length ? null : p('casinoBansEmpty', 'or-muted'),
     ]);

@@ -10,6 +10,10 @@ class TestNode {
     this.children = [];
     this.listeners = {};
     this.savedValue = '';
+    this.dataset = {};
+    this.classes = new Set();
+    this.classList = { add: (...values) => values.forEach((value) => this.classes.add(value)) };
+    this.style = { setProperty: (key, value) => { this.style[key] = value; } };
   }
 
   setAttribute(key, value) { this[key] = key === 'selected' ? true : String(value); }
@@ -73,6 +77,33 @@ async function withDom(run) {
   }
 }
 
+test('actual member theme keeps tier ornaments independent and explicitly reports unavailable metadata', async () => {
+  await withDom(async (app) => {
+    app.me = member;
+    ['tierName', 'tierDetails', 'accountTier', 'themeNotice'].forEach((key) => {
+      app[key] = document.createElement('span');
+    });
+    const apply = (metadata) => Dashboard.prototype.applyProfileTheme.call(app, metadata);
+    apply(member.profileTheme);
+    assert.equal(document.body.dataset.profileTier, 'epic');
+    assert.equal(document.body.style['--or-theme-accent'], '#ffb400');
+    assert.equal(document.body.style['--or-theme-edge'], '#c49bff');
+    assert.equal(app.accountTier.textContent, t('profileTier_epic'));
+    assert.equal(app.themeNotice.hidden, true);
+    apply({ error: 'PROFILE_ROLES_MISSING' });
+    assert.equal(document.body.dataset.profileTier, 'common');
+    assert.equal(app.themeNotice.hidden, false);
+    assert.equal(app.themeNotice.textContent, t('profileThemeUnavailable'));
+    apply(undefined);
+    assert.equal(app.themeNotice.textContent, t('profileThemeUpdateRequired'));
+    app.me = null;
+    apply(null);
+    assert.equal(app.accountTier.hidden, true);
+    assert.equal(app.themeNotice.hidden, true);
+    assert.throws(() => apply({ tier: 'owner' }), { message: t('profileThemeInvalid') });
+  });
+});
+
 test('audit table shows 50 compact summaries, nickname plus ID, and original detail IDs on demand', async () => {
   await withDom(async (app, calls) => {
     const view = await Dashboard.prototype.auditPage.call(app);
@@ -132,25 +163,79 @@ test('personal ledger renders monthly kind/count/net totals and normalizes milli
   });
 });
 
-test('personal history loads ledger only on demand and leaves failed reads retryable', async () => {
+test('personal records no longer load or embed XP history', async () => {
   await withDom(async (app, calls) => {
-    const errors = [];
-    let fail = true;
-    app.error = (error) => errors.push(error);
     app.metrics = () => document.createElement('section');
     app.personalGameRecords = async () => document.createElement('section');
     app.records = async (path) => {
       calls.push(path);
-      if (path === '/api/ledger' && fail) throw new Error('temporary read failure');
       return document.createElement('section');
     };
     const view = await Dashboard.prototype.profile.call(app);
     assert.deepEqual(calls, ['/api/orders']);
-    await click(view, 'viewLedger');
-    assert.equal(errors.length, 1);
-    fail = false;
-    await click(view, 'viewLedger');
-    assert.deepEqual(calls, ['/api/orders', '/api/ledger', '/api/ledger']);
+    assert.equal(byTag(view, 'BUTTON').length, 0);
+  });
+});
+
+test('member XP history reuses audit paging, filters, detail dialogs and separate archived totals', async () => {
+  await withDom(async (app, calls) => {
+    const ledgerRows = (view) => byTag(view, 'TBODY')[0].children.filter((row) => row['data-ledger-id']);
+    const view = await Dashboard.prototype.auditPage.call(app, true);
+    assert.equal(ledgerRows(view).length, 50);
+    assert.equal(ledgerRows(view)[0]['data-ledger-id'], '137');
+    assert.ok(ledgerRows(view)[0].textContent.includes('1,000 xp'));
+    assert.ok(view.textContent.includes('2026-10'));
+    assert.equal(byTag(view, 'TH').slice(0, 6).map((node) => node.textContent).join('|'),
+      ['id', 'createdAt', 'kind', 'amountXp', 'balanceAfter', 'recordDetails'].map(t).join('|'));
+    await click(view, 'auditOpenDetails');
+    const dialog = document.body.children.at(-1);
+    assert.ok(dialog.textContent.includes(t('ledgerMessage')));
+    assert.ok(byTag(dialog, 'PRE')[0].textContent.includes('"deltaMilli": 2500'));
+    await click(dialog, 'close');
+    await click(view, 'auditNext');
+    assert.equal(ledgerRows(view)[0]['data-ledger-id'], '87');
+    await click(view, 'auditPrevious');
+    assert.equal(ledgerRows(view)[0]['data-ledger-id'], '137');
+    control(view, 'auditPageSize').value = '100';
+    await submit(view);
+    assert.equal(ledgerRows(view).length, 100);
+    control(view, 'kind').value = 'purchase';
+    await submit(view);
+    assert.ok(ledgerRows(view).every((row) => row.textContent.includes(t('ledgerPurchase'))));
+    assert.equal(app.ledgerFilters.kind, 'purchase');
+    assert.equal(app.auditFilters, undefined);
+    assert.equal(new URL(calls.at(-1), 'https://test.invalid').searchParams.has('before'), false);
+    await click(view, 'auditReset');
+    assert.equal(ledgerRows(view).length, 50);
+    assert.equal(control(view, 'kind').value, '');
+    assert.equal(control(view, 'auditPageSize').value, '50');
+  });
+});
+
+test('member XP history keeps failed filters retryable and rejects unsupported APIs and invalid balances', async () => {
+  await withDom(async (app, calls) => {
+    const view = await Dashboard.prototype.auditPage.call(app, true);
+    let failed = true;
+    app.client.request = async (path) => {
+      calls.push(path);
+      if (failed) throw new Error('temporary ledger failure');
+      return fixtureResponse(path);
+    };
+    control(view, 'auditSearch').value = '137';
+    await submit(view);
+    assert.equal(byTag(view, 'TBODY')[0].children.length, 0);
+    assert.equal(control(view, 'auditSearch').value, '137');
+    const attempted = calls.at(-1);
+    failed = false;
+    await click(view, 'retry');
+    assert.equal(calls.at(-1), attempted);
+    assert.equal(byTag(view, 'TBODY')[0].children.length, 1);
+    app.client.request = async () => ({ items: [] });
+    await assert.rejects(Dashboard.prototype.auditPage.call(app, true), { message: t('ledgerUpdateRequired') });
+    app.client.request = async () => ({
+      items: [{ deltaMilli: 1000, balanceAfterMilli: -1 }], total: 1, kinds: ['adjust'],
+    });
+    await assert.rejects(Dashboard.prototype.auditPage.call(app, true), { message: t('ledgerUpdateRequired') });
   });
 });
 

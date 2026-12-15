@@ -15,7 +15,7 @@ const server = createServer(async (request, response) => {
     }
     if (url.pathname === '/test/fixture') {
       response.setHeader('Content-Type', 'text/html; charset=utf-8');
-      response.end(`<!doctype html><html lang="ko"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles/styles.css"><link rel="stylesheet" href="/widgets/off-record/off-record.css"></head><body class="appear off-record-page"><main><div class="off-record"><div class="off-record-root"></div></div></main><script type="module">
+      response.end(`<!doctype html><html lang="ko"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles/styles.css"><link rel="stylesheet" href="/widgets/off-record/off-record.css">${url.searchParams.has('theme') ? '<link rel="stylesheet" href="/test/profile-theme-preview.css">' : ''}</head><body class="appear off-record-page"><main><div class="off-record"><div class="off-record-root"></div></div></main><script type="module">
         import { mountDashboard } from '/scripts/off-record-dashboard.js';
         import { OffRecordClient } from '/scripts/off-record-auth.js';
         import { fixtureResponse } from '/test/fixtures.mjs';
@@ -28,6 +28,10 @@ const server = createServer(async (request, response) => {
         }});
         client.initialize=async()=>{client.token='fixture-only';client.expiresAt=Date.now()+300000;return {}};
         window.fixtureApp=await mountDashboard(document.querySelector('.off-record'),{client});
+        if (new URL(window.location.href).searchParams.has('theme')) {
+          const { mountThemePreview } = await import('/test/profile-theme-preview.js');
+          mountThemePreview(window.fixtureApp);
+        }
       </script></body></html>`);
       return;
     }

@@ -39,6 +39,7 @@ export const member = {
   guildId: '858648961811873824',
   user: { id: '123456789012345678', displayName: '기록하는 사람' },
   owner: true, permissions, permissionCatalog: permissions, profile,
+  profileTheme: { tier: 'epic', roleColor: '#ffb400', roleName: '대표 히든역할' },
   bot: { paused: false, version: 0, changedAt: 0, changing: false },
   attendance: { total: 24, streak: 8, totalRank: 7, streakRank: 3 },
 };
@@ -163,6 +164,17 @@ export const auditRecords = Array.from({ length: 237 }, (_, index) => {
   };
 });
 
+export const ledgerRecords = Array.from({ length: 137 }, (_, index) => {
+  const id = 137 - index;
+  const kind = ['message', 'voice', 'purchase', 'adjust'][index % 4];
+  const deltaMilli = kind === 'purchase' ? -100000 : 2500;
+  return {
+    id, kind, deltaMilli, balanceAfterMilli: 1000000, balanceAfter: 1000000,
+    resetVersion: 0, createdAt: Date.now() - index * 60000,
+    details: { kind, deltaMilli, expectedResetVersion: null, expectedGeneration: null },
+  };
+});
+
 const savedEmbeds = [{
   id: '1', name: '서버 안내', version: 1, updatedAt: Date.now(),
   document: {
@@ -251,6 +263,25 @@ export function fixtureResponse(path, { method = 'GET', body } = {}) {
       limit,
       nextCursor: page.length > limit ? items.at(-1).id : null,
       actions: [...new Set(auditRecords.map((row) => row.action))].sort(),
+    };
+  }
+  if (url.pathname === '/api/ledger') {
+    const param = (key) => url.searchParams.get(key);
+    const filtered = ledgerRecords.filter((row) => {
+      if (param('kind') && row.kind !== param('kind')) return false;
+      if (param('q') && ![row.id, row.kind, row.deltaMilli / 1000, JSON.stringify(row.details)].join(' ').toLowerCase().includes(param('q').toLowerCase())) return false;
+      if (param('from') && row.createdAt < Date.parse(param('from'))) return false;
+      if (param('to') && row.createdAt > Date.parse(param('to'))) return false;
+      return true;
+    });
+    const limit = Number(param('limit') || 50);
+    const page = filtered.filter((row) => !param('before') || row.id < Number(param('before')));
+    const items = page.slice(0, limit);
+    return {
+      items, total: filtered.length,
+      nextCursor: page.length > limit ? items.at(-1).id : null,
+      kinds: [...new Set(ledgerRecords.map(({ kind }) => kind))].sort(),
+      summaries: [{ month: '2026-10', kind: 'purchase', count: 3, deltaXp: -300 }],
     };
   }
   if (url.pathname === '/api/settings/levelroles' && method === 'PUT') {
