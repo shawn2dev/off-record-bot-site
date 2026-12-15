@@ -88,13 +88,14 @@ test('embed inputs display application emojis while preserving the original edit
   });
 });
 
-async function withEmojiPicker(callback) {
+async function withEmojiPicker(callback, names) {
   await withDom(async () => {
     document.getSelection = () => null;
+    const labels = names ?? Array.from({ length: 95 }, (_, index) => String(index).padStart(2, '0'));
     const emojis = ['guild', 'application'].flatMap((source, group) => (
-      Array.from({ length: 95 }, (_, index) => ({
+      labels.map((name, index) => ({
         id: `${group + 1}2345678901234${String(index).padStart(4, '0')}`,
-        name: `${source}_${index}`,
+        name: `${source}_${name}`,
         source,
         animated: false,
       }))
@@ -151,6 +152,27 @@ test('emoji scrolling appends all batches without replacing choices and lists bo
   });
 });
 
+test('emoji names sort alphabetically ignoring case within bot-first, source-filtered and search lists', async () => {
+  await withEmojiPicker(({ grid, source, search }) => {
+    const names = ['Alpha', 'alpha', 'beta', 'zulu'];
+    const labels = (id, values = names) => values.map((name) => `:${id}_${name}:`);
+    const choices = () => grid.children.map((node) => node['aria-label']);
+    assert.deepEqual(choices(), [...labels('application'), ...labels('guild')]);
+    ['application', 'guild'].forEach((id) => {
+      source.value = id;
+      source.listeners.input();
+      assert.deepEqual(choices(), labels(id));
+    });
+    source.value = '';
+    source.listeners.input();
+    search.value = 'AL';
+    search.listeners.input();
+    assert.deepEqual(choices(), [
+      ...labels('application', ['Alpha', 'alpha']), ...labels('guild', ['Alpha', 'alpha']),
+    ]);
+  }, ['zulu', 'beta', 'Alpha', 'alpha']);
+});
+
 test('emoji search, source changes and reopening reset scroll loading and handle no matches', async () => {
   await withEmojiPicker(({
     grid, open, scroll, search, source, emojis,
@@ -172,7 +194,7 @@ test('emoji search, source changes and reopening reset scroll loading and handle
     assert.equal(grid.children.length, 95);
     search.value = emojis[0].id;
     search.listeners.input();
-    assert.deepEqual(grid.children.map((node) => node['aria-label']), [':guild_0:']);
+    assert.deepEqual(grid.children.map((node) => node['aria-label']), [':guild_00:']);
     search.value = 'missing-emoji';
     search.listeners.input();
     scroll(680);

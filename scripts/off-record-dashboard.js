@@ -416,6 +416,7 @@ field.sequence = 0;
 
 function embedEmojiTools(metadata, { upload, refresh, changed }) {
   const editors = new Set();
+  const nameOrder = new Intl.Collator('en', { sensitivity: 'base' });
   let active;
   let context = embedMetadataIndex(metadata);
   let matches = [];
@@ -460,7 +461,10 @@ function embedEmojiTools(metadata, { upload, refresh, changed }) {
     matches = metadata.emojis.filter((emoji) => (
       (!source.read() || emoji.source === source.read())
       && `${emoji.name} ${emoji.id}`.toLowerCase().includes(term)
-    )).sort((a, b) => Number(b.source === 'application') - Number(a.source === 'application'));
+    )).sort((a, b) => (
+      Number(b.source === 'application') - Number(a.source === 'application')
+      || nameOrder.compare(a.name, b.name)
+    ));
     grid.replaceChildren();
     append();
     if (!matches.length) grid.append(p('embedEmojiEmpty', 'or-muted'));
