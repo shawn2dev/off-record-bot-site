@@ -215,6 +215,80 @@ const embedMetadata = {
   ],
 };
 
+test('embed previews render Discord headings, subtext, quotes and nested lists only at valid line starts', async () => {
+  await withDom(() => {
+    const description = '# 제목\n## 부제목\n### 작은 제목\n-# 작은 설명\n'
+      + '앞 # 일반 텍스트\n#### 미지원 제목\n\\# 이스케이프\n#공백 없음\n'
+      + '> **인용**\n> __다음 줄__\n- 항목\n  * 하위 항목\n일반\n3. 세 번째\n'
+      + '>>> 여러 줄\n두 번째 줄\n**마지막 줄**';
+    const source = { content: '# 메시지 제목', embed: { description } };
+    const before = structuredClone(source);
+    const nodes = descendants(embedPreview(source));
+    assert.deepEqual(nodes.filter((node) => /^H[123]$/.test(node.tagName))
+      .map((node) => node.textContent), ['메시지 제목', '제목', '부제목', '작은 제목']);
+    assert.equal(find(nodes.find((node) => node.className === 'or-embed-description'), 'SMALL').textContent, '작은 설명');
+    const quotes = nodes.filter((node) => node.tagName === 'BLOCKQUOTE');
+    assert.deepEqual(quotes.map((node) => node.textContent), ['인용\n다음 줄', '여러 줄\n두 번째 줄\n마지막 줄']);
+    const lists = nodes.filter((node) => node.tagName === 'UL');
+    assert.equal(lists.length, 2);
+    assert.equal(lists[0].children[0].children[1], lists[1]);
+    assert.match(nodes[0].textContent, /인용\n다음 줄항목하위 항목일반/);
+    assert.equal(find(embedPreview(source), 'OL').children[0].value, '3');
+    assert.match(nodes.find((node) => node.className === 'or-embed-description').textContent,
+      /앞 # 일반 텍스트\n#### 미지원 제목\n# 이스케이프\n#공백 없음/);
+    assert.deepEqual(source, before);
+  });
+});
+
+test('embed previews combine emphasis, underline, strike, spoilers, links, roles and emoji while preserving code and escapes', async () => {
+  await withDom(() => {
+    const description = '__**굵게 *기울임***__ ~~취소~~ ***둘 다*** _기울임_ '
+      + '||**비밀** :dance:|| [**링크**](https://example.com/:dance:) '
+      + '**<@&111111111111111111> :party:** \\*\\*그대로\\*\\* '
+      + '`**코드** :dance:`\n```js\n# 코드 제목\n**코드** :dance:\n```';
+    const nodes = descendants(embedPreview({ embed: { description } }, embedMetadata));
+    const underline = nodes.find((node) => node.tagName === 'U');
+    assert.equal(find(underline, 'STRONG').textContent, '굵게 기울임');
+    assert.equal(find(underline, 'EM').textContent, '기울임');
+    assert.ok(nodes.some((node) => node.tagName === 'S' && node.textContent === '취소'));
+    assert.ok(nodes.some((node) => node.tagName === 'EM' && node.textContent === '둘 다'));
+    assert.equal(nodes.filter((node) => node.className === 'or-embed-custom-emoji').length, 2);
+    assert.equal(nodes.filter((node) => node.className === 'or-embed-role').length, 1);
+    assert.equal(find(embedPreview({ embed: { description } }, embedMetadata), 'A').textContent, '링크');
+    assert.ok(nodes.some((node) => node.tagName === 'CODE' && node.textContent === '**코드** :dance:'));
+    assert.ok(nodes.some((node) => node.tagName === 'CODE' && node.textContent === '# 코드 제목\n**코드** :dance:'));
+    assert.equal(nodes.filter((node) => /^H[123]$/.test(node.tagName)).length, 0);
+    assert.ok(nodes[0].textContent.includes('**그대로**'));
+    assert.equal(nodes.some((node) => ['STRONG', 'EM'].includes(node.tagName)
+      && node.textContent === '그대로'), false);
+    const spoiler = nodes.find((node) => node.className === 'or-embed-spoiler');
+    assert.equal(spoiler['aria-expanded'], 'false');
+    spoiler.listeners.click();
+    assert.equal(spoiler['aria-expanded'], 'true');
+    assert.equal(spoiler.children[0]['aria-hidden'], 'false');
+    spoiler.listeners.keydown({ key: ' ', preventDefault() {} });
+    assert.equal(spoiler['aria-expanded'], 'false');
+  });
+});
+
+test('embed previews retain multiline emphasis and escaped delimiters without treating code spans as fenced blocks', async () => {
+  await withDom(() => {
+    const preview = embedPreview({ embed: {
+      description: '**첫 줄\n둘째 줄**\n___밑줄과 기울임___\n**별표\\** 포함**\n'
+        + '` ```코드``` **그대로** `\n** 미완성\n##공백 없음',
+      fields: [{ name: '**이름**', value: '> ~~필드 인용~~', inline: false }],
+    } });
+    const nodes = descendants(preview);
+    assert.ok(nodes.some((node) => node.tagName === 'STRONG' && node.textContent === '첫 줄\n둘째 줄'));
+    assert.ok(nodes.some((node) => node.tagName === 'STRONG' && node.textContent === '별표** 포함'));
+    assert.ok(nodes.some((node) => node.tagName === 'U' && find(node, 'EM')?.textContent === '밑줄과 기울임'));
+    assert.equal(nodes.filter((node) => node.tagName === 'PRE').length, 0);
+    assert.equal(find(preview, 'CODE').textContent, ' ```코드``` **그대로** ');
+    assert.match(preview.textContent, /\*\* 미완성\n##공백 없음/);
+    assert.equal(find(find(preview, 'BLOCKQUOTE'), 'S').textContent, '필드 인용');
+  });
+});
+
 test('embed previews resolve colored roles and animated emoji aliases without interpreting code or link URLs', async () => {
   await withDom(() => {
     const description = '**<@&111111111111111111> :dance:** <:dance:333333333333333333> :party:'

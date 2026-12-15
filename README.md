@@ -12,8 +12,13 @@ scrolling; narrow screens place a compact sticky preview above the editor.
 It supports author, title, links, description, color/HEX, media, footer,
 timestamp and up to 25 fields. Drafts survive reloads. Load a named template,
 overwrite it to update all linked posts, or save an independent named copy.
-Markdown preview is approximate and images load directly from supplied HTTPS
-URLs without referrers; input does not call the bot API.
+Markdown preview supports Discord's three heading levels (`#`, `##`, `###`),
+subtext (`-#`), bold, italics, underline, strike, nested emphasis, single/multiline
+quotes, nested bullet/numbered lists, clickable/keyboard-accessible spoilers,
+masked links and code spans/blocks. Block markers require a line-start space;
+escaped markers and fenced code stay literal. Images load directly from supplied
+HTTPS URLs without referrers; input does not call the bot API. Typography is
+Discord-like, without language-specific code syntax highlighting.
 Role mentions (`<@&ID>`) display guild role names and colors. Guild custom
 emojis accept `:name:`, `<:name:ID>` and `<a:name:ID>`; animation is inferred
 from guild metadata, including when the `a` prefix is missing. Known aliases
@@ -491,6 +496,12 @@ The dashboard subtitle emphasizes escapism and dopamine rather than accumulating
 records: **일탈과 도파민, 삶의 비공식적인 순간들**. The subtitle is rendered at
 9px on a single untruncated line, with room for the full text and a fixed-size logo.
 Server totals use `GET /api/admin/summary` with existing `admin.view` authorization.
+The overview places **상점에 사용한 경험치** (`shopSpentXp`) immediately after
+**전체 보유 경험치**, replacing the **대기 주문** card. Shop spending is lifetime
+guild order charges minus actual credited refunds, including already-charged
+pending orders and departed members. It uses the standard whole-XP rounding;
+zero remains visible, missing backend support shows an update-required notice,
+and invalid totals surface an error. Deploy the matching backend first.
 The overview also displays **평균 경험치** and **중앙값 경험치** from that response.
 They summarize current active-member balances, including zero-XP members and
 excluding departed members. For an even member count, the median is the mean of

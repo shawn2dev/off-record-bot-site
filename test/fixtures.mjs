@@ -431,6 +431,7 @@ export function fixtureResponse(path, { method = 'GET', body } = {}) {
   if (url.pathname === '/api/admin/summary') {
     return {
       members: 120, balanceMilli: 123000000, averageBalanceXp: 1025, medianBalanceXp: 750,
+      shopSpentXp: 12500,
       orders: { pending: 2 }, nickname: { queued: 8 }, gameRecords,
     };
   }

@@ -114,6 +114,7 @@ test('summary displays mean and median XP from the authenticated API alongside e
       requests.push(path);
       return {
         members: 4, balanceMilli: 106000, averageBalanceXp: 26.5, medianBalanceXp: 2.5,
+        shopSpentXp: 12.625,
         orders: { pending: 2 }, nickname: { queued: 3 }, gameRecords,
       };
     } };
@@ -122,13 +123,32 @@ test('summary displays mean and median XP from the authenticated API alongside e
     assert.match(view.textContent, /평균 경험치27/);
     assert.match(view.textContent, /중앙값 경험치3/);
     assert.match(view.textContent, /전체 보유 경험치106/);
-    assert.match(view.textContent, /대기 주문2/);
+    assert.deepEqual(view.children[0].children.map((node) => node.textContent),
+      ['서버원4', '전체 보유 경험치106', '상점에 사용한 경험치13', '평균 경험치27', '중앙값 경험치3', '작업 수3']);
+    assert.doesNotMatch(view.textContent, /대기 주문/);
     assert.match(view.textContent, /서버 전체 게임 전적/);
     assert.doesNotMatch(view.textContent, new RegExp(t('balanceStatsUpdateRequired')));
     const empty = instance.summaryView({ averageBalanceXp: 0, medianBalanceXp: 0, gameRecords },
       ['averageBalanceXp', 'medianBalanceXp']);
     assert.match(empty.textContent, /평균 경험치0/);
     assert.match(empty.textContent, /중앙값 경험치0/);
+  });
+});
+
+test('shop spending shows zero, reports missing backend support and rejects invalid totals', async () => {
+  await withDom(async () => {
+    const instance = app();
+    const base = { averageBalanceXp: 0, medianBalanceXp: 0, gameRecords };
+    const view = instance.summaryView({ ...base, shopSpentXp: 0 }, ['shopSpentXp']);
+    assert.match(view.textContent, /상점에 사용한 경험치0/);
+    assert.doesNotMatch(view.textContent, new RegExp(t('shopSpentUpdateRequired')));
+    const missing = instance.summaryView(base, ['shopSpentXp']);
+    assert.match(missing.textContent, new RegExp(t('shopSpentUpdateRequired')));
+    assert.doesNotMatch(missing.textContent, /상점에 사용한 경험치0/);
+    for (const value of [null, '100', Number.NaN, Infinity, -1]) {
+      assert.throws(() => instance.summaryView({ ...base, shopSpentXp: value }, ['shopSpentXp']),
+        new RegExp(t('shopSpentInvalid')));
+    }
   });
 });
 

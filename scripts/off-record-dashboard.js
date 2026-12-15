@@ -132,30 +132,160 @@ function embedText(value, context) {
   return node;
 }
 
-function embedMarkdown(value, context) {
+function embedInline(value, context) {
   const node = element('span', { class: 'or-embed-markdown' });
-  const tokens = /```([\s\S]*?)(?:```|$)|(\*\*([^*\n]+)\*\*|__([^_\n]+)__|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))/g;
+  const source = String(value || '');
+  const formats = [
+    [/^(\*\*\*)(?=\S)((?:\\[\s\S]|[^\\])+?)(?<=\S)\1/, ['strong', 'em']],
+    [/^(___)(?=\S)((?:\\[\s\S]|[^\\])+?)(?<=\S)\1/, ['u', 'em']],
+    [/^(\*\*)(?=\S)((?:\\[\s\S]|[^\\])+?)(?<=\S)\1(?!\*)/, ['strong']],
+    [/^(__)(?=\S)((?:\\[\s\S]|[^\\])+?)(?<=\S)\1(?!_)/, ['u']],
+    [/^(\*)(?=\S)((?:\\[\s\S]|[^\\])+?)(?<=\S)\1(?!\*)/, ['em']],
+    [/^(_)(?=\S)((?:\\[\s\S]|[^\\])+?)(?<=\S)\1(?!_)/, ['em']],
+    [/^(~~)(?=\S)((?:\\[\s\S]|[^\\])+?)(?<=\S)\1/, ['s']],
+    [/^(\|\|)(?=\S)((?:\\[\s\S]|[^\\])+?)(?<=\S)\1/, ['spoiler']],
+  ];
   let offset = 0;
-  [...String(value || '').matchAll(tokens)].forEach((match) => {
-    node.append(embedText(value.slice(offset, match.index), context));
-    if (match[1] !== undefined) node.append(element('pre', {}, [element('code', { text: match[1] })]));
-    else if (match[7]) {
-      const href = embedUrl(match[8]);
-      node.append(href
-        ? element('a', {
-          href, target: '_blank', rel: 'noopener noreferrer',
-        }, [embedText(match[7], context)])
-        : document.createTextNode(match[0]));
+  let literal = '';
+  const flush = () => {
+    if (literal) node.append(embedText(literal, context));
+    literal = '';
+  };
+  while (offset < source.length) {
+    const rest = source.slice(offset);
+    const escaped = /^\\([\\`*_~|[\]()<>#>:+-])/.exec(rest);
+    const code = /^(`{1,2})(?!`)([^\n]+?)(?<!`)\1(?!`)/.exec(rest);
+    const link = /^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/.exec(rest);
+    const atom = /^(?:<@&\d{17,20}>|<a?:[\p{L}\p{N}_]+:\d{17,20}>|:[\p{L}\p{N}_]{2,32}:|<?https?:\/\/[^\s<>]+>?)/u.exec(rest);
+    let format;
+    const rule = !escaped && !code && !link && !atom
+      ? formats.find(([pattern]) => { format = pattern.exec(rest); return format; }) : null;
+    const match = escaped || code || link || atom || format;
+    if (!match) {
+      literal += rest[0];
+      offset += 1;
     } else {
-      const tags = ['strong', 'u', 's', 'code'];
-      const tag = tags[match.slice(3, 7).findIndex(Boolean)];
-      const textValue = match[3] || match[4] || match[5] || match[6];
-      node.append(tag === 'code' ? element(tag, { text: textValue })
-        : element(tag, {}, [embedText(textValue, context)]));
+      flush();
+      if (escaped) node.append(document.createTextNode(escaped[1]));
+      else if (code) node.append(element('code', { text: code[2] }));
+      else if (link || /^<?https?:\/\//.test(atom?.[0] || '')) {
+        const label = link?.[1] || atom[0].replace(/^<|>$/g, '');
+        const href = embedUrl(link?.[2] || label);
+        node.append(href ? element('a', {
+          href, target: '_blank', rel: 'noopener noreferrer',
+        }, [link ? embedInline(label, context) : document.createTextNode(label)])
+          : document.createTextNode(match[0]));
+      } else if (atom) node.append(embedText(atom[0], context));
+      else if (rule[1][0] === 'spoiler') {
+        let revealed = false;
+        const child = embedInline(format[2], context);
+        child.setAttribute('aria-hidden', true);
+        const spoiler = element('span', {
+          class: 'or-embed-spoiler',
+          role: 'button',
+          tabindex: 0,
+          'aria-label': t('embedSpoiler'),
+          'aria-expanded': 'false',
+        }, [child]);
+        const toggle = () => {
+          revealed = !revealed;
+          spoiler.className = `or-embed-spoiler${revealed ? ' or-embed-spoiler-revealed' : ''}`;
+          spoiler.setAttribute('aria-expanded', revealed);
+          child.setAttribute('aria-hidden', !revealed);
+        };
+        spoiler.addEventListener('click', toggle);
+        spoiler.addEventListener('keydown', (event) => {
+          if (['Enter', ' '].includes(event.key)) { event.preventDefault(); toggle(); }
+        });
+        node.append(spoiler);
+      } else {
+        node.append(rule[1].reduceRight(
+          (child, tag) => element(tag, {}, [child]),
+          embedInline(format[2], context),
+        ));
+      }
+      offset += match[0].length;
     }
+  }
+  flush();
+  return node;
+}
+
+function embedMarkdown(value, context, quotes = true) {
+  const node = element('div', { class: 'or-embed-markdown or-embed-markdown-block' });
+  const appendLines = (valuePart) => {
+    if (!valuePart) return;
+    const lines = valuePart.split('\n');
+    let lists = [];
+    let index = 0;
+    while (index < lines.length) {
+      const line = lines[index];
+      const title = /^(#{1,3}|-#) +(.+)$/.exec(line);
+      const quote = quotes && /^(>>>|>) +(.*)$/.exec(line);
+      const item = /^( *)([-*]|\d+\.) +(.+)$/.exec(line);
+      if (quote) {
+        lists = [];
+        const quoted = [quote[2]];
+        index += 1;
+        while (index < lines.length && (quote[1] === '>>>' || /^> /.test(lines[index]))) {
+          quoted.push(quote[1] === '>>>' ? lines[index] : lines[index].replace(/^> +/, ''));
+          index += 1;
+        }
+        node.append(element('blockquote', {}, [embedMarkdown(quoted.join('\n'), context, false)]));
+      } else if (item) {
+        const indent = Math.floor(item[1].length / 2);
+        const tag = /^\d/.test(item[2]) ? 'ol' : 'ul';
+        while (lists.length && lists.at(-1).indent > indent) lists.pop();
+        if (lists.at(-1)?.indent === indent && lists.at(-1).tag !== tag) lists.pop();
+        if (!lists.length || lists.at(-1).indent < indent) {
+          const list = element(tag);
+          (lists.at(-1)?.last || node).append(list);
+          lists.push({ indent, tag, list });
+        }
+        const current = lists.at(-1);
+        current.last = element(
+          'li',
+          tag === 'ol' ? { value: parseInt(item[2], 10) } : {},
+          [embedInline(item[3], context)],
+        );
+        current.list.append(current.last);
+      } else {
+        lists = [];
+        if (title) {
+          node.append(element(
+            title[1] === '-#' ? 'small' : `h${title[1].length}`,
+            { class: title[1] === '-#' ? 'or-embed-subtext' : 'or-embed-heading' },
+            [embedInline(title[2], context)],
+          ));
+        } else {
+          const paragraph = [line];
+          while (index + 1 < lines.length
+            && !/^(?:#{1,3}|-#|[-*]|\d+\.) +|^ +(?:[-*]|\d+\.) +/.test(lines[index + 1])
+            && !(quotes && /^(>>>|>) +/.test(lines[index + 1]))) {
+            paragraph.push(lines[index + 1]);
+            index += 1;
+          }
+          node.append(element(
+            'div',
+            { class: 'or-embed-line' },
+            [embedInline(paragraph.join('\n'), context)],
+          ));
+        }
+      }
+      if (!quote) index += 1;
+    }
+  };
+  const source = String(value || '').replace(/\r\n?/g, '\n');
+  let offset = 0;
+  [...source.matchAll(/(?<!\\)(?:```([\s\S]*?)(?:```|$)|(`{1,2})(?!`)[^\n]+?(?<!`)\2(?!`))/g)].forEach((match) => {
+    if (match[1] === undefined) return;
+    appendLines(source.slice(offset, match.index).replace(/^\n|\n$/g, ''));
+    node.append(element('pre', {}, [element('code', {
+      text: match[1].replace(/^[\w+-]+\n|^\n/, '').replace(/\n$/, ''),
+    })]));
     offset = match.index + match[0].length;
   });
-  node.append(embedText(String(value || '').slice(offset), context));
+  appendLines(offset ? source.slice(offset).replace(/^\n/, '') : source);
   return node;
 }
 
@@ -1695,16 +1825,13 @@ export class Dashboard {
   async summary() {
     const data = await this.client.request('/api/admin/summary');
     const metrics = [
-      'memberCount', 'totalBalanceXp', 'averageBalanceXp', 'medianBalanceXp',
-      'pendingCount', 'jobCount',
+      'memberCount', 'totalBalanceXp', 'shopSpentXp', 'averageBalanceXp', 'medianBalanceXp',
+      'jobCount',
     ];
     const normalized = {
       ...data,
       memberCount: data.memberCount ?? data.members,
       totalBalanceXp: data.totalBalanceXp ?? (Number(data.balanceMilli) / 1000),
-      pendingCount: data.pendingCount ?? Object.entries(data.orders || {})
-        .filter(([state]) => !['completed', 'refunded'].includes(state))
-        .reduce((sum, [, count]) => sum + count, 0),
       jobCount: data.jobCount
         ?? Object.values(data.nickname || {}).reduce((sum, count) => sum + count, 0),
     };
@@ -1712,6 +1839,11 @@ export class Dashboard {
   }
 
   summaryView(data, metrics) {
+    if (data.shopSpentXp !== undefined
+      && (typeof data.shopSpentXp !== 'number'
+        || !Number.isFinite(data.shopSpentXp) || data.shopSpentXp < 0)) {
+      throw new Error(t('shopSpentInvalid'));
+    }
     if (data.activityRecords && ['messages', 'voiceMs', 'earnedXp', 'participants']
       .some((key) => !Number.isFinite(data.activityRecords[key])
         || data.activityRecords[key] < 0)) {
@@ -1731,6 +1863,8 @@ export class Dashboard {
         })])
       ))),
       values.length ? null : p('empty'), button('refresh', () => this.render(), 'or-secondary'),
+      metrics.includes('shopSpentXp') && data.shopSpentXp === undefined
+        ? p('shopSpentUpdateRequired', 'or-error') : null,
       data.averageBalanceXp === undefined || data.medianBalanceXp === undefined
         ? p('balanceStatsUpdateRequired', 'or-error') : null,
       data.gameRecords === undefined
