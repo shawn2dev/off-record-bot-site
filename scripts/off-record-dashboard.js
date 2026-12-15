@@ -779,7 +779,12 @@ function embedEmojiTools(metadata, { upload, refresh, changed }) {
     const controller = {
       insert,
       remember: () => { bookmark = selection(); },
-      focus: () => { (raw ? input : editor).focus(); restore(bookmark); },
+      focus: () => {
+        const target = raw ? input : editor;
+        if (!target.isConnected) return;
+        target.focus();
+        restore(bookmark);
+      },
       refresh: () => {
         if (composing) return;
         const focused = document.activeElement === editor;
