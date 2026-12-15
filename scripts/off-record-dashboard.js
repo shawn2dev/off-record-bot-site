@@ -420,6 +420,7 @@ function embedEmojiTools(metadata, { upload, refresh, changed }) {
   let active;
   let context = embedMetadataIndex(metadata);
   let matches = [];
+  let rendered = 0;
   let uploading = false;
   let uploadKey;
   const status = element('p', { role: 'status', 'aria-live': 'polite' });
@@ -438,12 +439,16 @@ function embedEmojiTools(metadata, { upload, refresh, changed }) {
       ? t(error.code) : error.message || t('error');
   };
   function append() {
-    grid.append(...matches.slice(grid.children.length, grid.children.length + 80).map((emoji) => {
+    const batch = matches.slice(rendered, rendered + 80);
+    grid.append(...batch.flatMap((emoji, index) => {
       const code = `<${emoji.animated ? 'a' : ''}:${emoji.name}:${emoji.id}>`;
-      return element('button', {
+      const application = emoji.source === 'application';
+      const sourceLabel = t(application ? 'embedEmojiApplication' : 'embedEmojiGuild');
+      const previous = matches[rendered + index - 1];
+      const choice = element('button', {
         type: 'button',
         class: 'or-emoji-choice or-secondary',
-        title: `:${emoji.name}: · ${t(emoji.source === 'application' ? 'embedEmojiApplication' : 'embedEmojiGuild')}`,
+        title: `:${emoji.name}: · ${sourceLabel}`,
         'aria-label': `:${emoji.name}:`,
         onclick: () => { active.insert(code); dialog.close(); },
       }, [element('img', {
@@ -454,7 +459,11 @@ function embedEmojiTools(metadata, { upload, refresh, changed }) {
         height: 32,
         referrerpolicy: 'no-referrer',
       })]);
+      return !previous || (previous.source === 'application') !== application
+        ? [element('h3', { class: 'or-emoji-group-heading', text: sourceLabel }), choice]
+        : [choice];
     }));
+    rendered += batch.length;
   }
   function render() {
     const term = search.read().trim().toLowerCase();
@@ -465,6 +474,7 @@ function embedEmojiTools(metadata, { upload, refresh, changed }) {
       Number(b.source === 'application') - Number(a.source === 'application')
       || nameOrder.compare(a.name, b.name)
     ));
+    rendered = 0;
     grid.replaceChildren();
     append();
     if (!matches.length) grid.append(p('embedEmojiEmpty', 'or-muted'));

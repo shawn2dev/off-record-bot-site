@@ -29,9 +29,12 @@ drafts. Successful uploads are immediately available for insertion. Metadata is
 cached for one minute; the targeted list refresh preserves the current form.
 Search and automatic scroll loading happen locally, with at most 80 additional
 image buttons near the end of the list and direct Discord CDN images. The all-source
-view lists bot/application emojis before server emojis, sorting names alphabetically
-without case sensitivity within each source. Search/source changes and reopening the picker reset the list
-to the top. Unknown upload outcomes are not retried
+view separates bot/application and server emojis with full-width source headings
+and dividers, listing bot emojis first and sorting names alphabetically without
+case sensitivity within each source. Headings do not consume the 80-choice scroll
+batch or repeat when a group continues into the next batch. Search/source changes
+and reopening the picker reset the list to the top. Empty sources are omitted.
+Unknown upload outcomes are not retried
 automatically; refresh the list before trying again. Emoji deletion and renaming
 remain in the Developer Portal. Deploy the matching bot/API before this UI.
 Markdown preview supports Discord's three heading levels (`#`, `##`, `###`),

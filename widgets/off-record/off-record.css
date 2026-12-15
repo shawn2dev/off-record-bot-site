@@ -1663,6 +1663,18 @@ body.off-record-page main > .section > div {
   margin-bottom: 16px;
 }
 
+.off-record .or-emoji-group-heading {
+  grid-column: 1 / -1;
+  margin: 16px 0 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--or-border);
+  font-size: 14px;
+}
+
+.off-record .or-emoji-group-heading:first-child {
+  margin-top: 0;
+}
+
 .off-record .or-emoji-choice {
   display: grid;
   place-items: center;

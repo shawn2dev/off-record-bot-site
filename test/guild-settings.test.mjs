@@ -122,6 +122,8 @@ async function withEmojiPicker(callback, names) {
       open,
       scroll,
       emojis: original,
+      choices: () => grid.children.filter((node) => node.tagName === 'BUTTON'),
+      groups: () => grid.children.filter((node) => node.tagName === 'H3').map((node) => node.textContent),
       search: nodes.find((node) => node.name === 'embedEmojiSearch'),
       source: nodes.find((node) => node.name === 'embedEmojiSource'),
     });
@@ -130,44 +132,64 @@ async function withEmojiPicker(callback, names) {
   });
 }
 
-test('emoji scrolling appends all batches without replacing choices and lists bot emojis first', async () => {
+test('emoji scrolling adds source headings once across batches without replacing choices', async () => {
   await withEmojiPicker(({
-    grid, nodes, scroll, emojis,
+    grid, nodes, scroll, emojis, choices, groups,
   }) => {
     assert.equal(nodes.some((node) => node.tagName === 'BUTTON' && node.textContent === t('embedMore')), false);
-    assert.equal(grid.children.length, 80);
-    const first = grid.children[0];
+    assert.equal(choices().length, 80);
+    assert.deepEqual(groups(), [t('embedEmojiApplication')]);
+    const first = choices()[0];
     scroll(400);
-    assert.equal(grid.children.length, 80);
+    assert.equal(choices().length, 80);
     scroll(680);
-    assert.equal(grid.children.length, 160);
-    assert.equal(grid.children[0], first);
+    assert.equal(choices().length, 160);
+    assert.equal(choices()[0], first);
     assert.equal(grid.scrollTop, 680);
     scroll(680);
-    assert.equal(grid.children.length, 190);
+    assert.equal(choices().length, 190);
     scroll(680);
-    assert.equal(grid.children.length, 190);
+    assert.equal(choices().length, 190);
+    assert.deepEqual(groups(), [t('embedEmojiApplication'), t('embedEmojiGuild')]);
+    const boundary = grid.children.findIndex((node) => node.tagName === 'H3' && node.textContent === t('embedEmojiGuild'));
+    assert.equal(grid.children[boundary - 1], choices()[94]);
+    assert.equal(grid.children[boundary + 1], choices()[95]);
     const expected = [...emojis.slice(95), ...emojis.slice(0, 95)];
-    assert.deepEqual(grid.children.map((node) => node['aria-label']), expected.map((emoji) => `:${emoji.name}:`));
+    assert.deepEqual(choices().map((node) => node['aria-label']), expected.map((emoji) => `:${emoji.name}:`));
   });
 });
 
+test('emoji source headings do not consume choices when a source starts a new scroll batch', async () => {
+  await withEmojiPicker(({
+    grid, scroll, choices, groups,
+  }) => {
+    assert.equal(choices().length, 80);
+    assert.deepEqual(groups(), [t('embedEmojiApplication')]);
+    scroll(680);
+    assert.equal(choices().length, 160);
+    assert.deepEqual(groups(), [t('embedEmojiApplication'), t('embedEmojiGuild')]);
+    assert.equal(grid.children[81].textContent, t('embedEmojiGuild'));
+    assert.equal(choices()[80]['aria-label'], ':guild_00:');
+    assert.equal(choices()[159]['aria-label'], ':guild_79:');
+  }, Array.from({ length: 80 }, (_, index) => String(index).padStart(2, '0')));
+});
+
 test('emoji names sort alphabetically ignoring case within bot-first, source-filtered and search lists', async () => {
-  await withEmojiPicker(({ grid, source, search }) => {
+  await withEmojiPicker(({ choices, source, search }) => {
     const names = ['Alpha', 'alpha', 'beta', 'zulu'];
     const labels = (id, values = names) => values.map((name) => `:${id}_${name}:`);
-    const choices = () => grid.children.map((node) => node['aria-label']);
-    assert.deepEqual(choices(), [...labels('application'), ...labels('guild')]);
+    const namesInOrder = () => choices().map((node) => node['aria-label']);
+    assert.deepEqual(namesInOrder(), [...labels('application'), ...labels('guild')]);
     ['application', 'guild'].forEach((id) => {
       source.value = id;
       source.listeners.input();
-      assert.deepEqual(choices(), labels(id));
+      assert.deepEqual(namesInOrder(), labels(id));
     });
     source.value = '';
     source.listeners.input();
     search.value = 'AL';
     search.listeners.input();
-    assert.deepEqual(choices(), [
+    assert.deepEqual(namesInOrder(), [
       ...labels('application', ['Alpha', 'alpha']), ...labels('guild', ['Alpha', 'alpha']),
     ]);
   }, ['zulu', 'beta', 'Alpha', 'alpha']);
@@ -175,35 +197,39 @@ test('emoji names sort alphabetically ignoring case within bot-first, source-fil
 
 test('emoji search, source changes and reopening reset scroll loading and handle no matches', async () => {
   await withEmojiPicker(({
-    grid, open, scroll, search, source, emojis,
+    grid, open, scroll, search, source, emojis, choices, groups,
   }) => {
     scroll(680);
     source.value = 'guild';
     source.listeners.input();
-    assert.equal(grid.children.length, 80);
+    assert.equal(choices().length, 80);
+    assert.deepEqual(groups(), [t('embedEmojiGuild')]);
     assert.equal(grid.scrollTop, 0);
     scroll(680);
-    assert.deepEqual(grid.children.map((node) => node['aria-label']), emojis.slice(0, 95).map((emoji) => `:${emoji.name}:`));
+    assert.deepEqual(choices().map((node) => node['aria-label']), emojis.slice(0, 95).map((emoji) => `:${emoji.name}:`));
     source.value = '';
     source.listeners.input();
     search.value = 'APPLICATION_';
     search.listeners.input();
-    assert.equal(grid.children.length, 80);
+    assert.equal(choices().length, 80);
+    assert.deepEqual(groups(), [t('embedEmojiApplication')]);
     assert.equal(grid.scrollTop, 0);
     scroll(680);
-    assert.equal(grid.children.length, 95);
+    assert.equal(choices().length, 95);
     search.value = emojis[0].id;
     search.listeners.input();
-    assert.deepEqual(grid.children.map((node) => node['aria-label']), [':guild_00:']);
+    assert.deepEqual(choices().map((node) => node['aria-label']), [':guild_00:']);
     search.value = 'missing-emoji';
     search.listeners.input();
     scroll(680);
     assert.equal(grid.textContent, t('embedEmojiEmpty'));
+    assert.deepEqual(groups(), []);
     search.value = '';
     search.listeners.input();
     scroll(680);
     open.listeners.click();
-    assert.equal(grid.children.length, 80);
+    assert.equal(choices().length, 80);
+    assert.deepEqual(groups(), [t('embedEmojiApplication')]);
     assert.equal(grid.scrollTop, 0);
   });
 });
