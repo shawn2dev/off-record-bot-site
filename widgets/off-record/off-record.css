@@ -54,6 +54,20 @@
   margin-bottom: 10px;
 }
 
+.off-record .or-embed-custom-emoji {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  vertical-align: -4px;
+}
+
+.off-record .or-embed-role {
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: #dee0fc;
+  background: rgb(148 156 247 / 18%);
+}
+
 .off-record .or-embed-title {
   margin: 8px 0;
   color: #f2f3f5;
@@ -1083,7 +1097,7 @@ body.off-record-page main > .section > div {
 }
 
 .off-record .or-embed-post-table {
-  min-width: 860px;
+  min-width: 980px;
 }
 
 .off-record .or-embed-post-table td {
@@ -1101,11 +1115,15 @@ body.off-record-page main > .section > div {
 }
 
 .off-record .or-embed-post-table td:where(:first-child),
-.off-record .or-embed-post-table td:where(:nth-child(3)) {
+.off-record .or-embed-post-table td:where(:nth-child(4)) {
   min-width: 140px;
 }
 
-.off-record .or-embed-post-table td:where(:nth-child(4)) {
+.off-record .or-embed-post-table td:where(:nth-child(2)) {
+  min-width: 48px;
+}
+
+.off-record .or-embed-post-table td:where(:nth-child(5)) {
   min-width: 150px;
 }
 

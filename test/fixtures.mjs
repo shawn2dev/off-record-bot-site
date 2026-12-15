@@ -43,7 +43,7 @@ export const member = {
   attendance: { total: 24, streak: 8, totalRank: 7, streakRank: 3 },
 };
 export const roles = [
-  { id: '123456789012345001', name: '보라빛 기록', position: 2, manageable: true },
+  { id: '123456789012345001', name: '보라빛 기록', color: 0x9b59b6, position: 2, manageable: true },
   { id: '123456789012345002', name: '서버 관리자', position: 5, manageable: true, dangerous: true },
   { id: '123456789012345003', name: '통합 역할', position: 3, manageable: false, managed: true },
   { id: '123456789012345004', name: '새 상품 역할', position: 1, manageable: true },
@@ -188,6 +188,13 @@ let nextEmbedId = 1;
 export function fixtureResponse(path, { method = 'GET', body } = {}) {
   const url = new URL(path, 'https://api.offrecord.test');
   if (url.pathname === '/api/embeds/channels') return { items: channels };
+  if (url.pathname === '/api/embeds/metadata') return {
+    roles,
+    emojis: [
+      { id: '123456789012345008', name: 'party', animated: false },
+      { id: '123456789012345009', name: 'dance', animated: true },
+    ],
+  };
   const embedRoute = /^\/api\/embeds\/(templates|posts)(?:\/(\d+))?(\/retry)?$/.exec(url.pathname);
   if (embedRoute) {
     const [, kind, id, retry] = embedRoute;

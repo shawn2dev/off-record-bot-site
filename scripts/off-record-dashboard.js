@@ -55,32 +55,113 @@ function embedUrl(value) {
   } catch { return null; }
 }
 
-function embedMarkdown(value) {
+const embedTextTokens = /(?<!\\)(?:```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)|\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>]+|<@&(\d{17,20})>|<(a?):([\p{L}\p{N}_]+):(\d{17,20})>|:([\p{L}\p{N}_]{2,32}):)/gu;
+
+function embedMetadataIndex({ roles = [], emojis = [] } = {}) {
+  const aliases = new Map();
+  emojis.forEach((emoji) => {
+    aliases.set(emoji.name, [...(aliases.get(emoji.name) || []), emoji]);
+  });
+  return {
+    roles: new Map(roles.map((role) => [role.id, role])),
+    emojis: new Map(emojis.map((emoji) => [emoji.id, emoji])),
+    aliases,
+  };
+}
+
+export function resolveEmbedDocument(documentValue, metadata = {}, strict = true) {
+  const context = embedMetadataIndex(metadata);
+  const resolve = (value) => value.replace(
+    embedTextTokens,
+    (match, roleId, animated, name, id, alias) => {
+      if (!id && !alias) return match;
+      const aliases = alias ? context.aliases.get(alias) : null;
+      if (aliases?.length > 1 && strict) throw new Error(t('embedEmojiAmbiguous'));
+      const emoji = id ? context.emojis.get(id) : aliases?.length === 1 && aliases[0];
+      return emoji ? `<${emoji.animated ? 'a' : ''}:${emoji.name}:${emoji.id}>` : match;
+    },
+  );
+  const embed = { ...documentValue.embed };
+  ['title', 'description'].forEach((key) => {
+    if (embed[key] !== undefined) embed[key] = resolve(embed[key]);
+  });
+  [['author', 'name'], ['footer', 'text']].forEach(([key, label]) => {
+    if (embed[key]) embed[key] = { ...embed[key], [label]: resolve(embed[key][label]) };
+  });
+  if (embed.fields) {
+    embed.fields = embed.fields.map((entry) => ({
+      ...entry, name: resolve(entry.name), value: resolve(entry.value),
+    }));
+  }
+  return { ...documentValue, content: resolve(documentValue.content || ''), embed };
+}
+
+function embedText(value, context) {
   const node = element('span', { class: 'or-embed-markdown' });
-  const tokens = /(\*\*([^*\n]+)\*\*|__([^_\n]+)__|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))/g;
+  const source = String(value || '');
   let offset = 0;
-  [...String(value || '').matchAll(tokens)].forEach((match) => {
-    node.append(document.createTextNode(value.slice(offset, match.index)));
-    if (match[6]) {
-      const href = embedUrl(match[7]);
-      node.append(href
-        ? element('a', {
-          href, target: '_blank', rel: 'noopener noreferrer', text: match[6],
-        })
-        : document.createTextNode(match[0]));
-    } else {
-      const tags = ['strong', 'u', 's', 'code'];
-      const tag = tags[match.slice(2, 6).findIndex(Boolean)];
-      node.append(element(tag, { text: match[2] || match[3] || match[4] || match[5] }));
-    }
+  [...source.matchAll(embedTextTokens)].forEach((match) => {
+    node.append(document.createTextNode(source.slice(offset, match.index)));
+    const [, roleId, animated, name, id, alias] = match;
+    if (roleId) {
+      const role = context.roles.get(roleId);
+      const mention = element('span', {
+        class: 'or-embed-role',
+        text: role ? `@${role.name}` : match[0],
+        title: role ? undefined : t('embedRoleUnknown'),
+      });
+      if (Number.isInteger(role?.color) && role.color > 0 && role.color <= 0xffffff) {
+        mention.style.color = `#${role.color.toString(16).padStart(6, '0')}`;
+      }
+      node.append(mention);
+    } else if (id || alias) {
+      const aliases = alias ? context.aliases.get(alias) : null;
+      const emoji = id ? context.emojis.get(id) : aliases?.length === 1 && aliases[0];
+      const emojiId = emoji?.id || id;
+      node.append(emojiId ? element('img', {
+        class: 'or-embed-custom-emoji',
+        src: `https://cdn.discordapp.com/emojis/${emojiId}.${(emoji ? emoji.animated : animated) ? 'gif' : 'png'}?size=64&quality=lossless`,
+        alt: `:${emoji?.name || name}:`,
+        title: `:${emoji?.name || name}:`,
+        referrerpolicy: 'no-referrer',
+      }) : document.createTextNode(match[0]));
+    } else node.append(document.createTextNode(match[0]));
     offset = match.index + match[0].length;
   });
-  node.append(document.createTextNode(String(value || '').slice(offset)));
+  node.append(document.createTextNode(source.slice(offset)));
   return node;
 }
 
-export function embedPreview(documentValue) {
+function embedMarkdown(value, context) {
+  const node = element('span', { class: 'or-embed-markdown' });
+  const tokens = /```([\s\S]*?)(?:```|$)|(\*\*([^*\n]+)\*\*|__([^_\n]+)__|~~([^~\n]+)~~|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))/g;
+  let offset = 0;
+  [...String(value || '').matchAll(tokens)].forEach((match) => {
+    node.append(embedText(value.slice(offset, match.index), context));
+    if (match[1] !== undefined) node.append(element('pre', {}, [element('code', { text: match[1] })]));
+    else if (match[7]) {
+      const href = embedUrl(match[8]);
+      node.append(href
+        ? element('a', {
+          href, target: '_blank', rel: 'noopener noreferrer',
+        }, [embedText(match[7], context)])
+        : document.createTextNode(match[0]));
+    } else {
+      const tags = ['strong', 'u', 's', 'code'];
+      const tag = tags[match.slice(3, 7).findIndex(Boolean)];
+      const textValue = match[3] || match[4] || match[5] || match[6];
+      node.append(tag === 'code' ? element(tag, { text: textValue })
+        : element(tag, {}, [embedText(textValue, context)]));
+    }
+    offset = match.index + match[0].length;
+  });
+  node.append(embedText(String(value || '').slice(offset), context));
+  return node;
+}
+
+export function embedPreview(documentValue, metadata = {}) {
   const { embed = {}, content = '', timestamp = false } = documentValue;
+  const context = embedMetadataIndex(metadata);
   const image = (url, className) => {
     const src = embedUrl(url);
     return src ? element('img', {
@@ -91,25 +172,27 @@ export function embedPreview(documentValue) {
     const href = embedUrl(url);
     return element(href ? 'a' : tag, {
       ...(href ? { href, target: '_blank', rel: 'noopener noreferrer' } : {}),
-      text: value,
-    });
+    }, [embedText(value, context)]);
   };
   const fields = element('div', { class: 'or-embed-preview-fields' }, (embed.fields || [])
     .filter((entry) => entry.name || entry.value).map((entry) => element('div', {
       class: entry.inline ? 'or-embed-preview-inline' : 'or-embed-preview-field',
-    }, [element('strong', {}, [embedMarkdown(entry.name)]), embedMarkdown(entry.value)])));
+    }, [element('strong', {}, [embedMarkdown(entry.name, context)]), embedMarkdown(entry.value, context)])));
   const body = element('div', { class: 'or-embed-discord-card' }, [
     image(embed.thumbnail?.url, 'or-embed-thumbnail'),
     embed.author?.name ? element('div', { class: 'or-embed-author' }, [
       image(embed.author.icon_url, 'or-embed-icon'), linked(embed.author.name, embed.author.url),
     ]) : null,
     embed.title ? element('div', { class: 'or-embed-title' }, [linked(embed.title, embed.url)]) : null,
-    embed.description ? element('div', { class: 'or-embed-description' }, [embedMarkdown(embed.description)]) : null,
+    embed.description ? element('div', { class: 'or-embed-description' }, [embedMarkdown(embed.description, context)]) : null,
     fields,
     image(embed.image?.url, 'or-embed-image'),
     embed.footer?.text || timestamp ? element('div', { class: 'or-embed-footer' }, [
       image(embed.footer?.icon_url, 'or-embed-icon'),
-      element('span', { text: [embed.footer?.text, timestamp ? date(Date.now()) : ''].filter(Boolean).join(' · ') }),
+      element('span', {}, [
+        embedText(embed.footer?.text, context),
+        timestamp ? `${embed.footer?.text ? ' · ' : ''}${date(Date.now())}` : null,
+      ]),
     ]) : null,
   ]);
   body.style.borderLeftColor = `#${(embed.color ?? 0x00e5ff).toString(16).padStart(6, '0')}`;
@@ -119,7 +202,7 @@ export function embedPreview(documentValue) {
       element('strong', { text: t('brand') }),
       element('span', { class: 'or-badge', text: t('embedBot') }),
     ]),
-    content ? element('div', { class: 'or-embed-content' }, [embedMarkdown(content)]) : null,
+    content ? element('div', { class: 'or-embed-content' }, [embedMarkdown(content, context)]) : null,
     body,
   ]);
 }
@@ -1676,7 +1759,9 @@ export class Dashboard {
   }
 
   async embedBuilderPage() {
-    const templates = await this.embedTemplates();
+    const [templates, metadata] = await Promise.all([
+      this.embedTemplates(), this.getEmbedMetadata(),
+    ]);
     const draftId = 'embed:builder';
     const saved = this.client.draft(draftId);
     const selected = this.embedSelection || saved?.selection;
@@ -1736,8 +1821,8 @@ export class Dashboard {
     };
     const update = (remember = true) => {
       const documentValue = read();
-      previewBody.replaceChildren(embedPreview(documentValue));
-      const { embed } = documentValue;
+      previewBody.replaceChildren(embedPreview(documentValue, metadata));
+      const { embed } = resolveEmbedDocument(documentValue, metadata, false);
       const length = (embed.title?.length || 0) + (embed.description?.length || 0)
         + (embed.author?.name?.length || 0) + (embed.footer?.text?.length || 0)
         + embed.fields.reduce((sum, entry) => sum + entry.name.length + entry.value.length, 0);
@@ -1801,13 +1886,21 @@ export class Dashboard {
     const save = async (overwrite) => {
       if (!form.reportValidity() || this.busy) return;
       const documentValue = read();
-      const { embed } = documentValue;
+      let resolved;
+      try {
+        resolved = resolveEmbedDocument(documentValue, metadata);
+      } catch (error) { this.error(error); return; }
+      const { embed } = resolved;
       const total = (embed.title?.length || 0) + (embed.description?.length || 0)
         + (embed.author?.name?.length || 0) + (embed.footer?.text?.length || 0)
         + embed.fields.reduce((sum, entry) => sum + entry.name.length + entry.value.length, 0);
       const incomplete = embed.fields.some((entry) => !entry.name.trim() || !entry.value.trim());
-      if (total > 6000 || incomplete || (!total && !embed.image && !embed.thumbnail)) {
-        this.error(new Error(t('embedInvalid')));
+      const tooLong = resolved.content.length > 2000
+        || embed.title?.length > 256 || embed.description?.length > 4096
+        || embed.author?.name?.length > 256 || embed.footer?.text?.length > 2048
+        || embed.fields.some((entry) => entry.name.length > 256 || entry.value.length > 1024);
+      if (total > 6000 || tooLong || incomplete || (!total && !embed.image && !embed.thumbnail)) {
+        this.error(new Error(t('embedResolvedInvalid')));
         return;
       }
       try {
@@ -1858,6 +1951,14 @@ export class Dashboard {
       card([picker.node, load]),
       element('div', { class: 'or-embed-layout' }, [form, preview]),
     ]);
+  }
+
+  async getEmbedMetadata() {
+    if (this.embedMetadataCache?.guildId === this.me.guildId
+      && this.embedMetadataCache.expiresAt > Date.now()) return this.embedMetadataCache.value;
+    const value = await this.client.request('/api/embeds/metadata');
+    this.embedMetadataCache = { guildId: this.me.guildId, expiresAt: Date.now() + 60000, value };
+    return value;
   }
 
   async embedManagerPage() {
@@ -1923,12 +2024,18 @@ export class Dashboard {
     };
     const postRow = (item) => {
       const draftId = `embed:post:${item.id}`;
-      const draft = this.client.draft(draftId);
-      const saved = draft?.templateId !== draft?.originalTemplateId ? draft : null;
+      const saved = this.client.draft(draftId);
       const original = {
+        name: saved?.originalName ?? item.name,
         templateId: saved?.originalTemplateId ?? item.templateId,
         version: saved?.version ?? item.version,
       };
+      const chosenName = field('embedPostName', saved?.name ?? item.name, {
+        required: true,
+        maxlength: 80,
+        disabled: item.deleting,
+        label: `${t('embedPostName')}: ${item.name}`,
+      });
       const chosenTemplate = field('embedTemplate', saved?.templateId ?? item.templateId, {
         type: 'select',
         items: choices,
@@ -1939,8 +2046,10 @@ export class Dashboard {
       const form = element('form', {
         id: `or-embed-post-${generation}-${item.id}`, class: 'or-actions or-embed-row-actions',
       });
-      chosenTemplate.input.setAttribute('form', form.id);
-      chosenTemplate.node.children[0].className = 'or-sr-only';
+      [chosenName, chosenTemplate].forEach((control) => {
+        control.input.setAttribute('form', form.id);
+        control.node.children[0].className = 'or-sr-only';
+      });
       const save = button('embedSavePost', () => {}, '', { type: 'submit' });
       const reset = button('embedResetPost', () => {
         try {
@@ -1956,13 +2065,14 @@ export class Dashboard {
       form.append(save, button('embedRemovePost', () => change(item, 'delete'), 'or-danger'), reset);
       if (retry) form.append(retry);
       const row = element('tr', {}, [
+        element('td', {}, [chosenName.node]),
         element('td', {}, [element(item.messageId ? 'a' : 'span', {
           ...(item.messageId ? {
             href: `https://discord.com/channels/${this.me.guildId}/${item.channelId}/${item.messageId}`,
             target: '_blank',
             rel: 'noopener noreferrer',
           } : {}),
-          text: item.name,
+          text: item.messageId ? t('embedViewPost') : '—',
         })]),
         element('td', {}, [chosenTemplate.node]),
         element('td', { text: `#${channels.items.find((entry) => entry.id === item.channelId)?.name || item.channelId}` }),
@@ -1974,13 +2084,17 @@ export class Dashboard {
             }[item.state] || 'embedQueued')),
           }),
           unsaved, conflict,
-          item.error ? p(item.error === 'EMBED_UNCERTAIN' ? 'embedRetryHelp' : 'embedDeliveryError', 'or-error') : null,
+          item.error ? p({
+            EMBED_UNCERTAIN: 'embedRetryHelp',
+            INVALID_EMBED: 'embedResolvedInvalid',
+            EMBED_METADATA_FAILED: 'embedMetadataFailed',
+          }[item.error] || 'embedDeliveryError', 'or-error') : null,
         ]),
         element('td', {}, [form]),
       ]);
       const update = (remember = true) => {
-        const values = { templateId: chosenTemplate.read() };
-        const changed = values.templateId !== original.templateId;
+        const values = { name: chosenName.read(), templateId: chosenTemplate.read() };
+        const changed = values.name !== original.name || values.templateId !== original.templateId;
         const stale = changed && original.version !== item.version;
         this.markDirty(draftId, changed);
         save.disabled = !changed || stale || item.deleting;
@@ -1994,6 +2108,7 @@ export class Dashboard {
               this.client.draft(draftId, {
                 ...values,
                 version: original.version,
+                originalName: original.name,
                 originalTemplateId: original.templateId,
               });
             } else this.client.clearDraft(draftId);
@@ -2008,7 +2123,7 @@ export class Dashboard {
         let result;
         try {
           result = await change({ ...item, version: original.version }, 'edit', {
-            name: item.name, templateId: chosenTemplate.read(),
+            name: chosenName.read(), templateId: chosenTemplate.read(),
           });
         } finally { if (!result) update(false); }
       });
@@ -2019,10 +2134,10 @@ export class Dashboard {
       list.replaceChildren(element('table', { class: 'or-embed-post-table' }, [
         element('caption', { class: 'or-sr-only', text: t('embedPostedMessages') }),
         element('thead', {}, [element('tr', {}, [
-          'embedPostName', 'embedTemplate', 'embedChannel', 'status', 'embedPostActions',
+          'embedPostName', 'embedPostLink', 'embedTemplate', 'embedChannel', 'status', 'embedPostActions',
         ].map((key) => element('th', { scope: 'col', text: t(key) })))]),
         element('tbody', {}, loaded.length ? loaded.map(postRow) : [
-          element('tr', {}, [element('td', { colspan: 5 }, [p('empty')])]),
+          element('tr', {}, [element('td', { colspan: 6 }, [p('empty')])]),
         ]),
       ]));
     }
@@ -2235,6 +2350,7 @@ export class Dashboard {
     this.client.resetForGuildChange();
     this.generation += 1;
     this.roles = null;
+    this.embedMetadataCache = null;
     this.memberNames = {};
     this.notice.replaceChildren();
     this.shopCategory = '';

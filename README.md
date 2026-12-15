@@ -14,13 +14,21 @@ timestamp and up to 25 fields. Drafts survive reloads. Load a named template,
 overwrite it to update all linked posts, or save an independent named copy.
 Markdown preview is approximate and images load directly from supplied HTTPS
 URLs without referrers; input does not call the bot API.
+Role mentions (`<@&ID>`) display guild role names and colors. Guild custom
+emojis accept `:name:`, `<:name:ID>` and `<a:name:ID>`; animation is inferred
+from guild metadata, including when the `a` prefix is missing. Known aliases
+are expanded only for preview and delivery, preserving the saved author input.
+Code spans/blocks, URL destinations and unknown aliases remain unchanged.
+Duplicate guild emoji names require an explicit ID. Resolved strings must still
+fit Discord's per-field and aggregate limits. Preview metadata is cached for
+one minute per guild, never requested per keystroke.
 
 Post management publishes a chosen template to an available text/announcement
-channel and assigns an internal name not shown in Discord. Posted names link
-directly to their Discord messages; queued posts without a message ID display
-plain names. The vertically centered posted-message table edits linked templates
-inline, with save/delete actions at the right edge. Names, channels and delivery
-status are read-only; there is no search field or message ID column. Row drafts
+channel and assigns an internal name not shown in Discord. The vertically centered
+posted-message table edits names and linked templates inline, with save/delete
+actions at the right edge. A separate second-column link labeled `보기` opens the
+Discord message once its ID is available. Channels and delivery status are
+read-only; there is no search field or message ID column. Row drafts
 survive reloads; revert discards a draft. Version conflicts never
 silently overwrite newer changes. Failed posts retain explicit retry controls.
 The list refreshes every five seconds only while visible, on this route and

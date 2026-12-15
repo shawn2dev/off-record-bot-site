@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Dashboard, embedPreview } from '../scripts/off-record-dashboard.js';
+import { Dashboard, embedPreview, resolveEmbedDocument } from '../scripts/off-record-dashboard.js';
 import {
   can, routeFor, adminRolesFromPermissions, ROUTES, MANAGEMENT_GROUPS, managementTabs,
 } from '../scripts/off-record-core.js';
@@ -103,7 +103,7 @@ async function withEmbedManager(callback) {
   } finally { globalThis.window = savedWindow; }
 }
 
-test('posted embed names link to Discord while inline template edits preserve names and other drafts', async () => {
+test('posted embeds edit names inline with a separate second-column link and preserve other drafts', async () => {
   await withEmbedManager(async ({
     app, view, rows, input, drafts, mutations,
   }) => {
@@ -114,22 +114,26 @@ test('posted embed names link to Discord while inline template edits preserve na
     const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('refresh'));
     await refresh.listeners.click();
     const [first, second] = rows();
-    assert.equal(first.children.length, 5);
-    assert.equal(find(first, 'A').textContent, 'post-2');
+    assert.equal(first.children.length, 6);
+    assert.equal(find(first.children[1], 'A').textContent, '보기');
     assert.equal(find(first, 'A').href, 'https://discord.com/channels/guild/channel/message-2');
-    assert.equal(input(first, 'embedPostName'), undefined);
-    assert.equal(descendants(view).some((node) => node.tagName === 'INPUT'), false);
+    assert.equal(descendants(view).some((node) => node.name === 'embedMessageId'), false);
+    input(first, 'embedPostName').value = 'renamed-post';
+    first.listeners.input();
+    input(second, 'embedPostName').value = 'other-draft';
     input(second, 'embedTemplate').value = '2';
     second.listeners.input();
     const form = find(first, 'FORM');
+    assert.equal(input(first, 'embedPostName').form, form.id);
     assert.equal(input(first, 'embedTemplate').form, form.id);
     await form.listeners.submit({ preventDefault() {} });
     assert.deepEqual(mutations, [{
-      path: '/api/embeds/posts/2', body: { version: 1, name: 'post-2', templateId: '2' },
+      path: '/api/embeds/posts/2', body: { version: 1, name: 'renamed-post', templateId: '2' },
     }]);
     assert.equal(drafts.has('embed:post:2'), false);
     assert.equal(app.dirtyForms.has('embed:post:2'), false);
     assert.equal(drafts.get('embed:post:1').templateId, '2');
+    assert.equal(drafts.get('embed:post:1').name, 'other-draft');
     assert.equal(app.dirtyForms.has('embed:post:1'), true);
   });
 });
@@ -139,6 +143,7 @@ test('posted embed template drafts pause polling and require reverting before st
     app, view, rows, input, posts, calls, mutations, timers,
   }) => {
     const row = rows()[0];
+    input(row, 'embedPostName').value = 'draft-name';
     input(row, 'embedTemplate').value = '2';
     row.listeners.input();
     const before = calls.length;
@@ -149,7 +154,7 @@ test('posted embed template drafts pause polling and require reverting before st
     const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('refresh'));
     await refresh.listeners.click();
     const stale = rows()[0];
-    assert.equal(find(stale, 'A').textContent, 'server-update');
+    assert.equal(input(stale, 'embedPostName').value, 'draft-name');
     assert.equal(input(stale, 'embedTemplate').value, '2');
     const form = find(stale, 'FORM');
     const save = form.children.find((node) => node.textContent === t('embedSavePost'));
@@ -157,25 +162,22 @@ test('posted embed template drafts pause polling and require reverting before st
     await form.listeners.submit({ preventDefault() {} });
     assert.equal(mutations.length, 0);
     form.children.find((node) => node.textContent === t('embedResetPost')).listeners.click();
+    assert.equal(input(rows()[0], 'embedPostName').value, 'server-update');
     assert.equal(input(rows()[0], 'embedTemplate').value, '1');
     assert.equal(app.dirtyForms.has('embed:post:2'), false);
   });
 });
 
-test('unposted embed names remain plain text and obsolete name-only drafts do not replace current templates', async () => {
+test('unposted embeds keep editable names without a premature Discord viewing link', async () => {
   await withEmbedManager(async ({
-    app, view, rows, input, posts, drafts,
+    app, view, rows, input, posts,
   }) => {
-    drafts.set('embed:post:2', {
-      name: 'obsolete-rename', originalName: 'post-2',
-      templateId: '1', originalTemplateId: '1', version: 1,
-    });
     Object.assign(posts[1], { templateId: '2', version: 2, messageId: null, state: 'pending' });
     const refresh = descendants(view).find((node) => node.tagName === 'BUTTON' && node.textContent === t('refresh'));
     await refresh.listeners.click();
     const row = rows()[0];
-    assert.equal(row.children[0].textContent, 'post-2');
-    assert.equal(find(row.children[0], 'A'), undefined);
+    assert.equal(input(row, 'embedPostName').value, 'post-2');
+    assert.equal(find(row.children[1], 'A'), undefined);
     assert.equal(input(row, 'embedTemplate').value, '2');
     assert.equal(app.dirtyForms.has('embed:post:2'), false);
   });
@@ -192,6 +194,7 @@ test('embed previews keep unsafe URLs and markup inert while displaying inline f
         fields: [{ name: '필드', value: '내용', inline: true }],
       },
     });
+
     const nodes = descendants(preview);
     assert.equal(nodes.some((node) => ['SCRIPT', 'A', 'SVG'].includes(node.tagName)), false);
     assert.ok(preview.textContent.includes('<script>alert(1)</script>'));
@@ -203,6 +206,64 @@ test('embed previews keep unsafe URLs and markup inert while displaying inline f
     assert.equal(images[0].referrerpolicy, 'no-referrer');
   });
 });
+
+const embedMetadata = {
+  roles: [{ id: '111111111111111111', name: '운영진', color: 0x9b59b6 }],
+  emojis: [
+    { id: '222222222222222222', name: 'party', animated: false },
+    { id: '333333333333333333', name: 'dance', animated: true },
+  ],
+};
+
+test('embed previews resolve colored roles and animated emoji aliases without interpreting code or link URLs', async () => {
+  await withDom(() => {
+    const description = '**<@&111111111111111111> :dance:** <:dance:333333333333333333> :party:'
+      + ' `<@&111111111111111111> :dance:` [링크](https://example.com/:dance:)'
+      + '\n```:dance: <@&111111111111111111>```';
+    const preview = embedPreview({ embed: { description } }, embedMetadata);
+    const nodes = descendants(preview);
+    const mentions = nodes.filter((node) => node.className === 'or-embed-role');
+    assert.equal(mentions.length, 1);
+    assert.equal(mentions[0].textContent, '@운영진');
+    assert.equal(mentions[0].style.color, '#9b59b6');
+    const images = nodes.filter((node) => node.className === 'or-embed-custom-emoji');
+    assert.equal(images.length, 3);
+    assert.equal(images.filter((node) => node.src.includes('.gif?')).length, 2);
+    assert.equal(find(preview, 'A').href, 'https://example.com/:dance:');
+    assert.equal(nodes.filter((node) => node.tagName === 'CODE').length, 2);
+    assert.ok(nodes.some((node) => node.tagName === 'CODE' && node.textContent.includes(':dance:')));
+  });
+});
+
+test('embed mentions render in every text area and emoji resolution preserves author input and URLs', async () => {
+  await withDom(() => {
+    const value = '<@&111111111111111111> :party:';
+    const documentValue = {
+      content: value, timestamp: false,
+      embed: {
+        title: value, description: value, author: { name: value },
+        footer: { text: value }, fields: [{ name: value, value, inline: true }],
+        image: { url: 'https://example.com/:party:' },
+      },
+    };
+    const before = structuredClone(documentValue);
+    const nodes = descendants(embedPreview(documentValue, embedMetadata));
+    assert.equal(nodes.filter((node) => node.className === 'or-embed-role').length, 7);
+    assert.equal(nodes.filter((node) => node.className === 'or-embed-custom-emoji').length, 7);
+    const resolved = resolveEmbedDocument(documentValue, embedMetadata);
+    assert.equal(resolved.content, '<@&111111111111111111> <:party:222222222222222222>');
+    assert.equal(resolved.embed.image.url, documentValue.embed.image.url);
+    assert.deepEqual(documentValue, before);
+    assert.equal(resolveEmbedDocument({
+      ...documentValue, content: ':missing: `<:dance:333333333333333333>`',
+    }, embedMetadata).content, ':missing: `<:dance:333333333333333333>`');
+    assert.throws(() => resolveEmbedDocument(documentValue, {
+      ...embedMetadata,
+      emojis: [...embedMetadata.emojis, { id: '444444444444444444', name: 'party', animated: true }],
+    }), /같은 이름/);
+  });
+});
+
 const makeApp = () => {
   const calls = [];
   const mutations = [];
