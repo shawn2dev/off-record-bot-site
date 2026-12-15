@@ -27,8 +27,11 @@ ASCII letters/digits/underscores; PNG, JPEG, GIF and WebP files must be at most
 256 KiB. Files are sent only on explicit upload and are not stored in browser
 drafts. Successful uploads are immediately available for insertion. Metadata is
 cached for one minute; the targeted list refresh preserves the current form.
-Search and paging happen locally, with at most 80 additional image buttons per
-page and direct Discord CDN images. Unknown upload outcomes are not retried
+Search and automatic scroll loading happen locally, with at most 80 additional
+image buttons near the end of the list and direct Discord CDN images. The all-source
+view lists bot/application emojis before server emojis, preserving their order
+within each source. Search/source changes and reopening the picker reset the list
+to the top. Unknown upload outcomes are not retried
 automatically; refresh the list before trying again. Emoji deletion and renaming
 remain in the Developer Portal. Deploy the matching bot/API before this UI.
 Markdown preview supports Discord's three heading levels (`#`, `##`, `###`),

@@ -418,32 +418,26 @@ function embedEmojiTools(metadata, { upload, refresh, changed }) {
   const editors = new Set();
   let active;
   let context = embedMetadataIndex(metadata);
-  let limit = 80;
+  let matches = [];
   let uploading = false;
   let uploadKey;
   const status = element('p', { role: 'status', 'aria-live': 'polite' });
   const search = field('embedEmojiSearch', '', { type: 'search' });
   const source = field('embedEmojiSource', '', {
     type: 'select',
-    items: ['', 'guild', 'application'].map((id) => ({
+    items: ['', 'application', 'guild'].map((id) => ({
       id, label: t({ '': 'embedEmojiAll', guild: 'embedEmojiGuild', application: 'embedEmojiApplication' }[id]),
     })),
   });
   const grid = element('div', { class: 'or-emoji-grid', 'aria-label': t('embedEmojiResults') });
-  const more = button('embedMore', () => { limit += 80; render(); }, 'or-secondary');
   const dialog = element('dialog', { class: 'off-record-dialog or-emoji-dialog', 'aria-label': t('embedEmojiPick') });
   const report = (error) => {
     status.className = 'or-error';
     status.textContent = error.code && t(error.code) !== error.code
       ? t(error.code) : error.message || t('error');
   };
-  function render() {
-    const term = search.read().trim().toLowerCase();
-    const items = metadata.emojis.filter((emoji) => (
-      (!source.read() || emoji.source === source.read())
-      && `${emoji.name} ${emoji.id}`.toLowerCase().includes(term)
-    ));
-    grid.replaceChildren(...items.slice(0, limit).map((emoji) => {
+  function append() {
+    grid.append(...matches.slice(grid.children.length, grid.children.length + 80).map((emoji) => {
       const code = `<${emoji.animated ? 'a' : ''}:${emoji.name}:${emoji.id}>`;
       return element('button', {
         type: 'button',
@@ -460,9 +454,21 @@ function embedEmojiTools(metadata, { upload, refresh, changed }) {
         referrerpolicy: 'no-referrer',
       })]);
     }));
-    if (!items.length) grid.append(p('embedEmojiEmpty', 'or-muted'));
-    more.hidden = items.length <= limit;
   }
+  function render() {
+    const term = search.read().trim().toLowerCase();
+    matches = metadata.emojis.filter((emoji) => (
+      (!source.read() || emoji.source === source.read())
+      && `${emoji.name} ${emoji.id}`.toLowerCase().includes(term)
+    )).sort((a, b) => Number(b.source === 'application') - Number(a.source === 'application'));
+    grid.replaceChildren();
+    append();
+    if (!matches.length) grid.append(p('embedEmojiEmpty', 'or-muted'));
+    grid.scrollTop = 0;
+  }
+  grid.addEventListener('scroll', () => {
+    if (grid.scrollHeight - grid.scrollTop - grid.clientHeight <= 96) append();
+  });
   const reload = async () => {
     const value = await refresh();
     metadata.emojis = value.emojis;
@@ -524,7 +530,6 @@ function embedEmojiTools(metadata, { upload, refresh, changed }) {
       editors.forEach((editor) => editor.refresh());
       search.input.value = emoji.name;
       source.input.value = 'application';
-      limit = 80;
       render();
       changed();
       uploadKey = undefined;
@@ -548,21 +553,18 @@ function embedEmojiTools(metadata, { upload, refresh, changed }) {
     search.node,
     source.node,
     grid,
-    more,
     element('details', {}, [element('summary', { text: t('embedEmojiUpload') }), uploadForm]),
     status,
   );
   dialog.addEventListener('close', () => active?.focus());
-  [search.input, source.input].forEach((input) => input.addEventListener('input', () => {
-    limit = 80;
-    render();
-  }));
+  [search.input, source.input].forEach((input) => input.addEventListener('input', render));
   const open = (editor) => {
     active = editor;
     editor.remember();
     status.textContent = '';
     render();
     dialog.showModal();
+    grid.scrollTop = 0;
     search.input.focus();
   };
   function decorate(control, options = {}) {

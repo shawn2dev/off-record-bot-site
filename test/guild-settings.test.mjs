@@ -88,6 +88,104 @@ test('embed inputs display application emojis while preserving the original edit
   });
 });
 
+async function withEmojiPicker(callback) {
+  await withDom(async () => {
+    document.getSelection = () => null;
+    const emojis = ['guild', 'application'].flatMap((source, group) => (
+      Array.from({ length: 95 }, (_, index) => ({
+        id: `${group + 1}2345678901234${String(index).padStart(4, '0')}`,
+        name: `${source}_${index}`,
+        source,
+        animated: false,
+      }))
+    ));
+    const original = structuredClone(emojis);
+    let reads = 0;
+    const app = new Dashboard(new TestNode('div'), { draft: () => undefined });
+    app.embedTemplates = async () => [];
+    app.getEmbedMetadata = async () => { reads += 1; return { roles: [], emojis }; };
+    const view = await app.embedBuilderPage();
+    const nodes = descendants(view);
+    const dialog = find(view, 'DIALOG');
+    dialog.showModal = () => {};
+    const open = nodes.find((node) => node.tagName === 'BUTTON' && node.textContent === t('embedEmojiPick'));
+    open.listeners.click();
+    const grid = nodes.find((node) => node.className === 'or-emoji-grid');
+    const scroll = (top) => {
+      Object.assign(grid, { scrollHeight: 1000, clientHeight: 300, scrollTop: top });
+      grid.listeners.scroll();
+    };
+    await callback({
+      grid,
+      nodes,
+      open,
+      scroll,
+      emojis: original,
+      search: nodes.find((node) => node.name === 'embedEmojiSearch'),
+      source: nodes.find((node) => node.name === 'embedEmojiSource'),
+    });
+    assert.equal(reads, 1);
+    assert.deepEqual(emojis, original);
+  });
+}
+
+test('emoji scrolling appends all batches without replacing choices and lists bot emojis first', async () => {
+  await withEmojiPicker(({
+    grid, nodes, scroll, emojis,
+  }) => {
+    assert.equal(nodes.some((node) => node.tagName === 'BUTTON' && node.textContent === t('embedMore')), false);
+    assert.equal(grid.children.length, 80);
+    const first = grid.children[0];
+    scroll(400);
+    assert.equal(grid.children.length, 80);
+    scroll(680);
+    assert.equal(grid.children.length, 160);
+    assert.equal(grid.children[0], first);
+    assert.equal(grid.scrollTop, 680);
+    scroll(680);
+    assert.equal(grid.children.length, 190);
+    scroll(680);
+    assert.equal(grid.children.length, 190);
+    const expected = [...emojis.slice(95), ...emojis.slice(0, 95)];
+    assert.deepEqual(grid.children.map((node) => node['aria-label']), expected.map((emoji) => `:${emoji.name}:`));
+  });
+});
+
+test('emoji search, source changes and reopening reset scroll loading and handle no matches', async () => {
+  await withEmojiPicker(({
+    grid, open, scroll, search, source, emojis,
+  }) => {
+    scroll(680);
+    source.value = 'guild';
+    source.listeners.input();
+    assert.equal(grid.children.length, 80);
+    assert.equal(grid.scrollTop, 0);
+    scroll(680);
+    assert.deepEqual(grid.children.map((node) => node['aria-label']), emojis.slice(0, 95).map((emoji) => `:${emoji.name}:`));
+    source.value = '';
+    source.listeners.input();
+    search.value = 'APPLICATION_';
+    search.listeners.input();
+    assert.equal(grid.children.length, 80);
+    assert.equal(grid.scrollTop, 0);
+    scroll(680);
+    assert.equal(grid.children.length, 95);
+    search.value = emojis[0].id;
+    search.listeners.input();
+    assert.deepEqual(grid.children.map((node) => node['aria-label']), [':guild_0:']);
+    search.value = 'missing-emoji';
+    search.listeners.input();
+    scroll(680);
+    assert.equal(grid.textContent, t('embedEmojiEmpty'));
+    search.value = '';
+    search.listeners.input();
+    scroll(680);
+    open.listeners.click();
+    assert.equal(grid.children.length, 80);
+    assert.equal(grid.scrollTop, 0);
+  });
+});
+
 async function withEmbedManager(callback) {
   const savedWindow = globalThis.window;
   try {
