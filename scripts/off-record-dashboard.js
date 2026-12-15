@@ -6,7 +6,7 @@ import {
   shortDescription, nextProductSortOrder, canonical, gamePreview, basicOutcomes, validateGame,
   adminRolesFromPermissions, memberDisplayName, memberPresentation, SLOT_SYMBOLS,
   validActivitySettings, validLevelRoleSettings, xpForLevel, levelForXp,
-  managementGroup, managementTabs, PROFILE_THEMES, profileTheme, ledgerKind,
+  managementGroup, managementTabs, profileTheme, ledgerKind,
 } from './off-record-core.js';
 import {
   t, number, xpNumber, date,
@@ -849,7 +849,7 @@ export class Dashboard {
     this.pendingArea = element('div', { class: 'or-pending' });
     this.content = element('div', { id: 'or-content', class: 'or-content', tabindex: '-1' });
     this.tierName = element('strong');
-    this.tierDetails = element('small');
+    this.tierMark = element('span', { class: 'or-profile-tier-mark', 'aria-hidden': 'true' });
     this.accountTier = element('span', { class: 'or-profile-tier', hidden: true });
     this.themeNotice = element('p', { class: 'or-notice or-error', role: 'status', hidden: true });
     this.root.replaceChildren(
@@ -866,8 +866,7 @@ export class Dashboard {
         ]),
         menuButton, this.nav,
         element('div', { class: 'or-sidebar-note' }, [
-          element('span', { class: 'or-profile-tier-mark', 'aria-hidden': 'true' }),
-          element('div', {}, [this.tierName, this.tierDetails]),
+          this.tierMark, this.tierName,
         ]),
       ]),
       element('div', { class: 'or-workspace' }, [
@@ -890,8 +889,7 @@ export class Dashboard {
       document.body.style.setProperty(key, value)
     ));
     this.tierName.textContent = theme.id.toUpperCase();
-    const position = PROFILE_THEMES.findIndex(({ id }) => id === theme.id) + 1;
-    this.tierDetails.textContent = `${String(position).padStart(2, '0')} / 06 · ${t('profileTheme')}`;
+    this.tierMark.innerHTML = theme.emblem;
     this.accountTier.textContent = theme.name;
     this.accountTier.title = metadata?.roleName || t('profileTheme');
     this.accountTier.hidden = !this.me;

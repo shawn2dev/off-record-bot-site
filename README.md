@@ -56,6 +56,17 @@ text retains at least 4.5:1 contrast. Missing profile role configuration is logg
 and explicitly announced while the dashboard remains usable with its default
 theme; an outdated backend also displays an update-required notice.
 
+The sidebar displays the canonical `/프로필` SVG emblem above a centered,
+single-line English tier name. Emblems are 96px wide, with trimmed vertical SVG
+whitespace and a 6px layout gap above the name. The name scales down with its
+container width without wrapping or truncation. The top badge uses **일반**,
+**고급**, **희귀**, **서사**, **전설**, **신화**. There is no sidebar tier counter
+or theme caption. `scripts/off-record-profile-emblems.js` is generated from the
+bot's profile renderer with `npm run dashboard:build -- --generate-profile-emblems`
+in the backend repository; normal builds reject stale generated icons. The
+checked-in module supports the local frontend without a build step. Icons are
+static browser SVGs, requiring no Oracle API calls or server-side rendering.
+
 ### Local design comparison
 
 Run `node test/browser-server.mjs` and open

@@ -80,7 +80,7 @@ async function withDom(run) {
 test('actual member theme keeps tier ornaments independent and explicitly reports unavailable metadata', async () => {
   await withDom(async (app) => {
     app.me = member;
-    ['tierName', 'tierDetails', 'accountTier', 'themeNotice'].forEach((key) => {
+    ['tierName', 'tierMark', 'accountTier', 'themeNotice'].forEach((key) => {
       app[key] = document.createElement('span');
     });
     const apply = (metadata) => Dashboard.prototype.applyProfileTheme.call(app, metadata);
@@ -89,7 +89,15 @@ test('actual member theme keeps tier ornaments independent and explicitly report
     assert.equal(document.body.style['--or-theme-accent'], '#ffb400');
     assert.equal(document.body.style['--or-theme-edge'], '#c49bff');
     assert.equal(app.accountTier.textContent, t('profileTier_epic'));
+    assert.equal(app.tierName.textContent, 'EPIC');
+    assert.ok(app.tierMark.innerHTML.includes('<polygon'));
     assert.equal(app.themeNotice.hidden, true);
+    ['common', 'uncommon', 'rare', 'epic', 'legendary', 'god'].forEach((tier, index) => {
+      apply({ tier, roleColor: null });
+      assert.equal(app.accountTier.textContent, ['일반', '고급', '희귀', '서사', '전설', '신화'][index]);
+      assert.equal(app.tierName.textContent, tier.toUpperCase());
+      assert.ok(app.tierMark.innerHTML.startsWith('<svg '));
+    });
     apply({ error: 'PROFILE_ROLES_MISSING' });
     assert.equal(document.body.dataset.profileTier, 'common');
     assert.equal(app.themeNotice.hidden, false);

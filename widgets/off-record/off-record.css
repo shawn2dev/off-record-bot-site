@@ -1864,59 +1864,39 @@ body.or-profile-theme .off-record .or-profile-tier {
 
 body.or-profile-theme .off-record .or-sidebar-note {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
   padding: 24px 12px 8px;
+  text-align: center;
+  container-type: inline-size;
 }
 
 body.or-profile-theme .off-record .or-sidebar-note strong {
   display: block;
   color: var(--or-theme-edge);
   font-family: "Iowan Old Style", palatino, serif;
-  font-size: 21px;
+  max-width: 100%;
+  font-size: min(24px, 13cqi);
+  line-height: 1.2;
   letter-spacing: 1px;
-}
-
-body.or-profile-theme .off-record .or-sidebar-note small {
-  color: var(--or-muted);
-  font-size: 10px;
+  white-space: nowrap;
 }
 
 body.or-profile-theme .off-record .or-profile-tier-mark {
-  display: grid;
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
-  border: 1px solid var(--or-theme-edge);
-  border-radius: 50%;
-  box-shadow: 0 0 22px color-mix(in srgb, var(--or-theme-edge) 24%, transparent);
-  place-items: center;
+  display: block;
+  flex: 0 0 auto;
+  width: 96px;
+  max-width: 100%;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--or-theme-edge) 24%, transparent));
 }
 
-body.or-profile-theme .off-record .or-profile-tier-mark::before {
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--or-theme-second);
-  transform: rotate(45deg);
-  content: "";
-}
-
-body.or-profile-theme[data-profile-tier="common"] .off-record .or-profile-tier-mark {
-  border-radius: 8px;
-  box-shadow: none;
-}
-
-body.or-profile-theme[data-profile-tier="rare"] .off-record .or-profile-tier-mark {
-  outline: 1px solid color-mix(in srgb, var(--or-theme-second) 60%, transparent);
-  outline-offset: 3px;
-}
-
-body.or-profile-theme:is([data-profile-tier="epic"], [data-profile-tier="legendary"], [data-profile-tier="god"])
-  .off-record .or-profile-tier-mark::before {
-  border: none;
-  background: linear-gradient(135deg, var(--or-theme-second), var(--or-theme-edge));
-  clip-path: polygon(50% 0, 64% 30%, 100% 25%, 78% 50%, 100% 75%, 64% 70%, 50% 100%, 36% 70%, 0 75%, 22% 50%, 0 25%, 36% 30%);
-  transform: none;
+body.or-profile-theme .off-record .or-profile-tier-mark svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 body.or-profile-theme:is([data-profile-tier="legendary"], [data-profile-tier="god"]) .off-record .or-content::before {
@@ -1932,6 +1912,17 @@ body.or-profile-theme[data-profile-tier="god"] .off-record .or-content::before {
   border-color: var(--or-theme-edge);
   outline: 1px solid color-mix(in srgb, var(--or-theme-second) 36%, transparent);
   outline-offset: 5px;
+}
+
+@media (width <= 760px) {
+  body.or-profile-theme .off-record .or-sidebar-note {
+    display: none;
+  }
+
+  body.or-profile-theme .off-record .or-menu-open .or-sidebar-note {
+    display: flex;
+    flex-basis: 100%;
+  }
 }
 
 @media (width <= 680px) {

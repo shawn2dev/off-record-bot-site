@@ -1,5 +1,6 @@
 /* global BigInt */
 import { t } from './off-record-locale.js';
+import PROFILE_EMBLEMS from './off-record-profile-emblems.js';
 
 export const OWNER_PERMISSIONS = ['access.manage', 'guild.manage', 'rolepolicy.manage', 'hosting.manage'];
 
@@ -62,6 +63,7 @@ export function profileTheme(id, roleColor = null) {
   }, 0);
   return {
     ...tier,
+    emblem: PROFILE_EMBLEMS[id],
     variables: {
       '--or-theme-accent': accent,
       '--or-theme-accent-ink': luminance > 0.179 ? '#000000' : '#ffffff',
