@@ -20,6 +20,14 @@ The bot permanently records one reward per guild/member, even across retries,
 configuration changes or leaving/rejoining. A deliberate full experience reset
 also clears these claims. The confirmation summary does not display answer keys.
 
+Log settings include a separate quiz reward channel. Between reward roles and
+questions, a default-collapsed **reward payout list** uses the audit-table layout.
+It fetches up to 50 immutable claim snapshots only when expanded, with
+previous/next pages, refresh and visible retryable errors, but no filters.
+Role-only payouts and disabled quizzes retain their history; role columns show
+the recorded reward entitlement, whose asynchronous delivery may still be queued.
+Viewing or paging the list does not change settings or drafts.
+
 ## Embed builder and manager
 
 Server management now includes an embed page with builder (`#/admin/embeds`)

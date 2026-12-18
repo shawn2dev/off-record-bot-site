@@ -77,6 +77,91 @@ async function withDom(run) {
   }
 }
 
+test('quiz reward history starts collapsed, loads lazily and pages audit-style snapshots without filters', async () => {
+  await withDom(async (app, calls) => {
+    const roleId = '333333333333333333';
+    const userId = '222222222222222222';
+    const reward = {
+      id: 2,
+      userId,
+      displayName: '퀴즈 회원',
+      amountXp: 100,
+      rewardRoleIds: [roleId, '999999999999999999'],
+      createdAt: 1800000000000,
+    };
+    app.client.request = async (path) => {
+      calls.push(path);
+      return path.includes('before=2')
+        ? {
+          items: [{
+            ...reward, id: 1, amountXp: 0, rewardRoleIds: [],
+          }],
+          nextCursor: null,
+        }
+        : { items: [reward], nextCursor: 2 };
+    };
+    const view = Dashboard.prototype.quizRewardHistory.call(app, [{ id: roleId, name: '보상 역할' }]);
+    assert.equal(view.tagName, 'DETAILS');
+    assert.ok(!view.open);
+    assert.deepEqual(calls, []);
+    assert.equal(byTag(view, 'INPUT').length, 0);
+    assert.equal(byTag(view, 'SELECT').length, 0);
+    assert.equal(byTag(view, 'BUTTON').every((node) => node.type === 'button'), true);
+    view.open = true;
+    await view.listeners.toggle();
+    assert.deepEqual(calls, ['/api/quiz/rewards?limit=50']);
+    assert.equal(byTag(view, 'TABLE')[0].className, 'or-audit-table');
+    assert.equal(byTag(view, 'TH').length, 5);
+    assert.ok(view.textContent.includes('보상 역할, 999999999999999999'));
+    assert.ok(view.textContent.includes(userId));
+    assert.ok(view.textContent.includes('퀴즈 회원'));
+    assert.ok(view.textContent.includes('100 xp'));
+    view.open = false;
+    await view.listeners.toggle();
+    view.open = true;
+    await view.listeners.toggle();
+    assert.equal(calls.length, 1);
+    await click(view, 'auditNext');
+    assert.equal(calls.at(-1), '/api/quiz/rewards?limit=50&before=2');
+    assert.equal(byTag(view, 'TBODY')[0].children[0]['data-quiz-reward-id'], '1');
+    assert.ok(view.textContent.includes('0 xp'));
+    assert.ok(byTag(view, 'BUTTON').find((node) => node.textContent === t('auditNext')).disabled);
+    await click(view, 'auditPrevious');
+    assert.equal(calls.at(-1), '/api/quiz/rewards?limit=50');
+    await click(view, 'refresh');
+    assert.equal(calls.length, 4);
+
+  });
+});
+
+test('quiz reward history reports failures, retries empty pages and ignores stale route responses', async () => {
+  await withDom(async (app, calls) => {
+    let response = () => { throw new Error('읽기 실패'); };
+    app.client.request = async (path) => { calls.push(path); return response(); };
+    const view = Dashboard.prototype.quizRewardHistory.call(app, []);
+    view.open = true;
+    await view.listeners.toggle();
+    assert.ok(view.textContent.includes('읽기 실패'));
+    assert.equal(byTag(view, 'BUTTON').find((node) => node.textContent === t('retry')).hidden, false);
+    response = () => ({ items: [], nextCursor: null });
+    await click(view, 'retry');
+    assert.equal(calls.length, 2);
+    assert.ok(view.textContent.includes(t('empty')));
+    assert.equal(byTag(view, 'BUTTON').find((node) => node.textContent === t('retry')).hidden, true);
+    response = () => ({ items: [{ id: 1 }], nextCursor: null });
+    await click(view, 'refresh');
+    assert.ok(view.textContent.includes(t('quizRewardHistoryInvalid')));
+    let release;
+    response = () => new Promise((resolve) => { release = resolve; });
+    const pending = click(view, 'retry');
+    const previousRows = byTag(view, 'TBODY')[0].textContent;
+    app.generation += 1;
+    release({ items: [], nextCursor: null });
+    await pending;
+    assert.equal(byTag(view, 'TBODY')[0].textContent, previousRows);
+  });
+});
+
 test('actual member theme keeps tier ornaments independent and explicitly reports unavailable metadata', async () => {
   await withDom(async (app) => {
     app.me = member;

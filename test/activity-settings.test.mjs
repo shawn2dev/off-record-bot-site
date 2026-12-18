@@ -106,7 +106,14 @@ test('quiz settings edit ordered questions, hint controls and once-only rewards 
       rewardRoleIds: [],
       questions: [{ prompt: '질문', answer: '답', hint: '힌트' }],
     };
-    const editor = Dashboard.quizFields(value, []);
+    const history = document.createElement('details');
+    const editor = Dashboard.quizFields(value, [], history);
+    const roleIndex = editor.nodes.findIndex((node) => node.textContent.includes(t('quizRewardRoles')));
+    const questionIndex = editor.nodes.findIndex((node) => descendants(node)
+      .some((child) => child.name === 'quiz-prompt-1'));
+    assert.ok(roleIndex >= 0);
+    assert.ok(editor.nodes.indexOf(history) > roleIndex);
+    assert.ok(editor.nodes.indexOf(history) < questionIndex);
     assert.deepEqual(editor.read(), value);
     editor.validate(editor.read());
     const nodes = () => editor.nodes.flatMap(descendants);

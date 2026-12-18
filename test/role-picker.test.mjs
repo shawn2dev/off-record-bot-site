@@ -146,12 +146,19 @@ test('log settings show channel/category names, allow shared channels and disabl
       { id: '123456789012346001', name: '▸역할구매로그', categoryName: '서버 기록', sendable: true },
       { id: '123456789012346002', name: '권한 없음', categoryName: null, sendable: false },
     ];
-    const value = { purchase: channels[0].id, raffle: channels[0].id, gift: null, xp: null, forum: null };
+    const value = {
+      purchase: channels[0].id,
+      raffle: channels[0].id,
+      gift: null,
+      xp: null,
+      forum: null,
+      quiz: channels[0].id,
+    };
     const editor = Dashboard.logFields(value, channels);
     assert.deepEqual(editor.read(), value);
     editor.validate(editor.read());
     const selects = descendants(editor.nodes).filter((node) => node.tagName === 'SELECT');
-    assert.equal(selects.length, 5);
+    assert.equal(selects.length, 6);
     assert.ok(selects.every((select) => select.options[1].textContent === '서버 기록 · #▸역할구매로그'));
     assert.ok(selects.every((select) => select.options[2].disabled === ''));
     assert.ok(editor.preview(value).some((node) => node.textContent.includes('▸역할구매로그')));

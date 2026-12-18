@@ -16,7 +16,7 @@ export { levelForXp } from './off-record-core.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const logLabels = {
-  purchase: 'purchaseLog', raffle: 'raffleLog', gift: 'giftLog', xp: 'xpLog', forum: 'forumLog',
+  purchase: 'purchaseLog', raffle: 'raffleLog', gift: 'giftLog', xp: 'xpLog', forum: 'forumLog', quiz: 'quizLog',
 };
 const text = (value) => (value === undefined || value === null ? '—' : String(value));
 
@@ -1991,7 +1991,7 @@ export class Dashboard {
     const status = element('p', { class: 'or-audit-status', role: 'status', 'aria-live': 'polite' });
     const archived = element('div', { class: 'or-muted' });
     const errorBox = element('p', { class: 'or-error', role: 'alert', hidden: true });
-    const pageText = element('span', { class: 'or-audit-page-number' });
+    const pageText = element('span', { class: 'or-muted' });
     let applied = { ...saved, limit: saved.limit || '50' };
     let defaultFrom = new Date(Date.now() - Number(saved.window || '30') * 86400000).toISOString();
     let cursors = [null];
@@ -3320,13 +3320,14 @@ export class Dashboard {
       throw new Error(t('activityTipsUpdateRequired'));
     }
     const roles = section === 'activity' ? await this.getRoles() : sectionRoles;
+    const quizRewards = section === 'quiz' ? this.quizRewardHistory(roles) : null;
     const view = element('div');
     if (record && (section !== 'raffle' || can(this.me, 'raffle.manage'))) {
       const builders = {
         activity: (value, baseline) => Dashboard.activityFields(value, baseline, roles),
         levelroles: (value) => Dashboard.levelRoleFields(value, roles),
         forumrewards: (value) => Dashboard.forumRewardFields(value, roles, forums.items),
-        quiz: (value) => Dashboard.quizFields(value, roles),
+        quiz: (value) => Dashboard.quizFields(value, roles, quizRewards),
         access: (value) => this.accessFields(value, roles),
         games: (value) => Dashboard.gameFields(value, roles),
         logs: (value) => Dashboard.logFields(value, channels.items),
@@ -3729,7 +3730,111 @@ export class Dashboard {
     };
   }
 
-  static quizFields(value, roles) {
+  quizRewardHistory(roles) {
+    const app = this;
+    const { generation } = this;
+    const path = '/api/quiz/rewards';
+    const columns = ['id', 'createdAt', 'quizRewardMember', 'amountXp', 'quizRewardRoles'];
+    const tbody = element('tbody');
+    const table = element('table', { class: 'or-audit-table' }, [
+      element('caption', { class: 'or-sr-only', text: t('quizRewardHistory') }),
+      element('thead', {}, [element('tr', {}, columns.map((key) => element('th', { scope: 'col', text: t(key) })))]),
+      tbody,
+    ]);
+    const status = element('p', { class: 'or-audit-status', role: 'status', 'aria-live': 'polite' });
+    const errorBox = element('p', { class: 'or-error', role: 'alert', hidden: true });
+    const pageText = element('span', { class: 'or-audit-page-number' });
+    const cursors = [null];
+    let pageIndex = 0;
+    let nextCursor = null;
+    let loaded = false;
+    let loading = false;
+    let lastAttempt = { cursor: null, index: 0 };
+    const previous = button('auditPrevious', () => load(cursors[pageIndex - 1], pageIndex - 1), 'or-secondary', { disabled: true });
+    const next = button('auditNext', () => load(nextCursor, pageIndex + 1), 'or-secondary', { disabled: true });
+    const refresh = button('refresh', () => load(null, 0), 'or-secondary');
+    const retry = button('retry', () => load(lastAttempt.cursor, lastAttempt.index), 'or-secondary', { hidden: true });
+    const view = element('details', { class: 'or-card or-audit' }, [
+      element('summary', { text: t('quizRewardHistory') }),
+      p('quizRewardHistoryHelp', 'or-muted'),
+      errorBox,
+      element('div', { class: 'or-audit-toolbar' }, [
+        status, element('div', { class: 'or-actions' }, [previous, pageText, next, refresh, retry]),
+      ]),
+      element('div', {
+        class: 'or-audit-scroll', tabindex: 0, role: 'region', 'aria-label': t('quizRewardHistory'),
+      }, [table]),
+    ]);
+    async function load(cursor, index) {
+      if (loading) return;
+      loading = true;
+      lastAttempt = { cursor, index };
+      previous.disabled = true; next.disabled = true; refresh.disabled = true;
+      errorBox.hidden = true; retry.hidden = true;
+      status.textContent = t('loading');
+      table.setAttribute('aria-busy', 'true');
+      try {
+        const query = new URLSearchParams({ limit: '50' });
+        if (cursor) query.set('before', cursor);
+        const data = await app.client.request(`${path}?${query}`);
+        if (generation !== app.generation) return;
+        if (!Array.isArray(data.items)
+          || !(data.nextCursor === null
+            || (Number.isSafeInteger(data.nextCursor) && data.nextCursor > 0))
+          || data.items.some((item) => !Number.isSafeInteger(item.id) || item.id < 1
+            || typeof item.userId !== 'string' || !/^\d{17,20}$/.test(item.userId)
+            || !Number.isSafeInteger(item.amountXp) || item.amountXp < 0
+            || !Number.isSafeInteger(item.createdAt)
+            || !Number.isFinite(new Date(item.createdAt).getTime())
+            || !Array.isArray(item.rewardRoleIds)
+            || item.rewardRoleIds.some((id) => typeof id !== 'string' || !/^\d{17,20}$/.test(id)))) {
+          throw new Error(t('quizRewardHistoryInvalid'));
+        }
+        tbody.replaceChildren(...data.items.map((item) => element('tr', { 'data-quiz-reward-id': item.id }, [
+          element('td', { class: 'or-audit-id', text: item.id }),
+          element('td', {}, [element('time', { datetime: new Date(item.createdAt).toISOString(), text: date(item.createdAt) })]),
+          element('td', {}, [element('span', { class: 'or-audit-actor', title: item.userId }, [
+            element('span', { class: 'or-audit-name', text: memberDisplayName(item) }),
+            element('code', { text: item.userId }),
+          ])]),
+          element('td', { text: `${xpNumber(item.amountXp)} ${t('xpUnit')}` }),
+          element('td', { class: 'or-audit-summary', text: item.rewardRoleIds.map((id) => roles.find((role) => role.id === id)?.name || id).join(', ') || '—' }),
+        ])));
+        if (!data.items.length) {
+          tbody.append(element('tr', {}, [
+            element('td', { colspan: columns.length, class: 'or-audit-empty', text: t('empty') }),
+          ]));
+        }
+        pageIndex = index;
+        cursors[index] = cursor;
+        nextCursor = data.nextCursor;
+        pageText.textContent = `${number(index + 1)} ${t('auditPage')}`;
+        status.textContent = `${t('auditShowing')} ${number(data.items.length)}${t('auditRows')}`;
+        loaded = true;
+      } catch (error) {
+        if (generation !== app.generation) return;
+        if (error.status === 401) { app.error(error, path); return; }
+        status.textContent = t('quizRewardHistoryLoadFailed');
+        errorBox.textContent = error.message || t('quizRewardHistoryLoadFailed');
+        errorBox.hidden = false;
+        retry.hidden = false;
+      } finally {
+        loading = false;
+        if (generation === app.generation) {
+          table.setAttribute('aria-busy', 'false');
+          previous.disabled = pageIndex === 0;
+          next.disabled = !nextCursor;
+          refresh.disabled = false;
+        }
+      }
+    }
+    view.addEventListener('toggle', async () => {
+      if (view.open && !loaded) await load(null, 0);
+    });
+    return view;
+  }
+
+  static quizFields(value, roles, rewardHistory = null) {
     const enabled = toggle('enabled', value.enabled);
     const hintLimit = numeric('quizHintLimit', value.hintLimit, 0, 20);
     const duration = numeric('quizHintDuration', value.hintDurationSeconds, 1, 120);
@@ -3779,7 +3884,8 @@ export class Dashboard {
       draftLayout: `quiz-v1:${value.questions.length}`,
       nodes: [
         p('quizHelp'), p('quizRewardHelp'), p('quizHintHelp'), enabled.node, hintLimit.node, duration.node,
-        xp.node, rewardRoles.node, p('quizRoleHelp', 'or-muted'), list, add,
+        xp.node, rewardRoles.node, p('quizRoleHelp', 'or-muted'),
+        ...(rewardHistory ? [rewardHistory] : []), list, add,
       ],
       read: () => ({
         enabled: enabled.read(),
