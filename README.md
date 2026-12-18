@@ -14,13 +14,21 @@ image. URLs must point to publicly accessible images and count toward the same
 24,000-byte configuration limit. Files are not uploaded or fetched by the bot.
 Existing image-free settings and drafts remain compatible; obsolete positional
 draft fields are ignored when restoring the updated editor layout.
+An **Ending** section after the questions configures a title-free completion
+embed with up to 4,096 body characters and an optional image URL. At least text
+or an image is required. Existing settings and drafts inherit a default ending
+without rewriting saved configuration; ending URLs share question-image rules.
+Each question permits the initial answer plus two retries. Wrong answers show
+a quoted retry notice under the same question. A third wrong answer replaces the
+question with a fixed failure message, removes images and controls, and awards
+nothing. Correct answers reset the retry allowance for the next question.
 Disabling hides `/퀴즈` from the guild command list; enabling restores it.
 The bot synchronizes after saving and on restart, retrying Discord API failures.
 Client-side command caches may briefly lag; disabled commands remain blocked
 internally even if an old command is still visible.
 
-Deploy with the schema-21 bot/API and re-register guild slash commands before use.
-Quizzes start disabled. Discord uses public questions, results and disappearing
+Deploy with the schema-22 bot/API and re-register guild slash commands before use.
+Quizzes start disabled. Discord uses public questions, endings and disappearing
 hints with owner-bound controls and private answer modals. Starts are limited to
 once per three minutes per guild/member, surviving restarts; rejected starts
 privately show the remaining time without resetting the cooldown or active quiz.

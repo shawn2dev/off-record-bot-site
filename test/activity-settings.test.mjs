@@ -104,6 +104,7 @@ test('quiz settings edit ordered questions, hint controls and once-only rewards 
       hintDurationSeconds: 10,
       rewardXp: 100,
       rewardRoleIds: [],
+      ending: { content: t('quizEndingDefault') },
       questions: [{ prompt: '질문', answer: '답', hint: '힌트' }],
     };
     const history = document.createElement('details');
@@ -156,6 +157,7 @@ test('quiz image URLs round-trip independently, support removal and enforce URL 
   await withDom(() => {
     const value = {
       enabled: true, hintLimit: 3, hintDurationSeconds: 10, rewardXp: 0, rewardRoleIds: [],
+      ending: { content: t('quizEndingDefault') },
       questions: [
         { prompt: '첫 문제', answer: '첫 답', hint: '' },
         { prompt: '다음 문제', answer: '다음 답', hint: '' },
@@ -217,10 +219,12 @@ test('legacy quiz drafts retain structured edits without restoring obsolete posi
   await withDom(() => {
     const initial = {
       enabled: true, hintLimit: 3, hintDurationSeconds: 10, rewardXp: 0, rewardRoleIds: [],
+      ending: { content: t('quizEndingDefault') },
       questions: [{ prompt: '저장된 문제', answer: '정답', hint: '' }],
     };
     const draft = structuredClone(initial);
     draft.questions[0].prompt = '수정 중인 문제';
+    delete draft.ending;
     let saved = {
       version: 2, value: draft, layout: 'quiz-v1:1',
       rawValues: Array(12).fill('obsolete positional value'),
@@ -235,7 +239,41 @@ test('legacy quiz drafts retain structured edits without restoring obsolete posi
       app, 'quiz', { version: 2, value: initial }, (value) => Dashboard.quizFields(value, []),
     );
     panel.querySelector('form').dispatchEvent(new Event('input'));
-    assert.deepEqual(saved.value, draft);
+    assert.deepEqual(saved.value, { ...draft, ending: initial.ending });
+  });
+});
+
+test('quiz endings edit title-free body and optional image without changing answers and reject empty or oversized endings', async () => {
+  await withDom(() => {
+    const value = {
+      enabled: true, hintLimit: 3, hintDurationSeconds: 10, rewardXp: 0, rewardRoleIds: [],
+      questions: [{ prompt: '문제', answer: '정답', hint: '' }],
+      ending: { content: t('quizEndingDefault') },
+    };
+    const editor = Dashboard.quizFields(value, []);
+    const fields = inputs(editor);
+    const content = fields.get('quiz-ending-content');
+    const image = fields.get('quiz-ending-image');
+    content.value = '수고했어요!\n다음에 또 만나요.';
+    image.value = 'https://images.example.test/ending.png';
+    editor.validate(editor.read());
+    assert.deepEqual(editor.read().ending, { content: content.value, imageUrl: image.value });
+    assert.deepEqual(editor.read().questions, value.questions);
+    assert.deepEqual(Dashboard.quizFields(editor.read(), []).read(), editor.read());
+    assert.ok(editor.nodes.at(-1).textContent.includes(t('quizEnding')));
+    content.value = '';
+    editor.validate(editor.read());
+    image.value = '';
+    assert.throws(() => editor.validate(editor.read()), /quizInvalid/);
+    content.value = 'x'.repeat(4096);
+    editor.validate(editor.read());
+    content.value += 'x';
+    assert.throws(() => editor.validate(editor.read()), /quizInvalid/);
+    content.value = '완료';
+    image.value = 'javascript:alert(1)';
+    assert.throws(() => editor.validate(editor.read()), /quizInvalid/);
+    image.value = '';
+    assert.deepEqual(editor.read().ending, { content: '완료' });
   });
 });
 

@@ -3483,6 +3483,10 @@ export class Dashboard {
     if (section === 'activity' && !Object.hasOwn(current, 'levelTips')) {
       current.levelTips = clone(initial.levelTips);
     }
+    if (section === 'quiz') {
+      initial.ending ??= { content: t('quizEndingDefault') };
+      if (!Object.hasOwn(current, 'ending')) current.ending = clone(initial.ending);
+    }
     const legacySlotDraft = section === 'games' && saved?.value?.slots
       && (current.slots.mode !== 'reels'
         || current.slots.outcomes.some((item) => !Object.hasOwn(item, 'pairMultiplierMilli')));
@@ -3832,6 +3836,17 @@ export class Dashboard {
     const hintLimit = numeric('quizHintLimit', value.hintLimit, 0, 20);
     const duration = numeric('quizHintDuration', value.hintDurationSeconds, 1, 120);
     const xp = numeric('quizRewardXp', value.rewardXp, 0, 1000000);
+    const ending = value.ending ?? { content: t('quizEndingDefault') };
+    const endingContent = field('quiz-ending-content', ending.content, {
+      type: 'textarea', label: t('quizEndingContent'), maxlength: 4096,
+    });
+    const endingImage = field('quiz-ending-image', ending.imageUrl, {
+      type: 'url', label: t('quizEndingImage'), maxlength: 2048,
+    });
+    const endingNode = element('fieldset', {}, [
+      element('legend', { text: t('quizEnding') }), p('quizEndingHelp', 'or-muted'),
+      endingContent.node, endingImage.node,
+    ]);
     const selectable = roles.map((role) => ({
       ...role, dangerous: role.dangerous || role.productRegistered,
     }));
@@ -3877,11 +3892,12 @@ export class Dashboard {
     }
     value.questions.forEach(appendQuestion);
     return {
-      draftLayout: `quiz-v2:${value.questions.length}`,
+      draftLayout: `quiz-v3:${value.questions.length}`,
       nodes: [
         p('quizHelp'), p('quizRewardHelp'), p('quizHintHelp'), enabled.node, hintLimit.node, duration.node,
         xp.node, rewardRoles.node, p('quizRoleHelp', 'or-muted'),
         ...(rewardHistory ? [rewardHistory] : []), p('quizImageHelp', 'or-muted'), list, add,
+        endingNode,
       ],
       read: () => ({
         enabled: enabled.read(),
@@ -3889,6 +3905,10 @@ export class Dashboard {
         hintDurationSeconds: duration.read(),
         rewardXp: xp.read(),
         rewardRoleIds: rewardRoles.read(),
+        ending: {
+          content: endingContent.read().trim(),
+          ...(endingImage.read().trim() ? { imageUrl: endingImage.read().trim() } : {}),
+        },
         questions: rows.map((row) => ({
           prompt: row.prompt.read().trim(),
           ...(row.image.read().trim() ? { imageUrl: row.image.read().trim() } : {}),

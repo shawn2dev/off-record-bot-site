@@ -295,8 +295,10 @@ export function embedUrl(value) {
 export function validQuizSettings(value) {
   const validText = (item, max, empty = false) => typeof item === 'string'
     && item === item.trim() && (empty || item.length > 0) && item.length <= max;
+  const validImage = (item) => !Object.hasOwn(item, 'imageUrl')
+    || (validText(item.imageUrl, 2048) && embedUrl(item.imageUrl) !== null);
   return value !== null && typeof value === 'object'
-    && Object.keys(value).sort().join(',') === 'enabled,hintDurationSeconds,hintLimit,questions,rewardRoleIds,rewardXp'
+    && Object.keys(value).filter((key) => key !== 'ending').sort().join(',') === 'enabled,hintDurationSeconds,hintLimit,questions,rewardRoleIds,rewardXp'
     && typeof value.enabled === 'boolean'
     && Number.isSafeInteger(value.hintLimit) && value.hintLimit >= 0 && value.hintLimit <= 20
     && Number.isSafeInteger(value.hintDurationSeconds)
@@ -305,14 +307,17 @@ export function validQuizSettings(value) {
     && Array.isArray(value.rewardRoleIds) && value.rewardRoleIds.length <= 5
     && new Set(value.rewardRoleIds).size === value.rewardRoleIds.length
     && value.rewardRoleIds.every((id) => typeof id === 'string' && /^\d{17,20}$/.test(id))
+    && (!Object.hasOwn(value, 'ending') || (value.ending
+      && Object.keys(value.ending).filter((key) => key !== 'imageUrl').join(',') === 'content'
+      && validText(value.ending.content, 4096, true) && validImage(value.ending)
+      && Boolean(value.ending.content || value.ending.imageUrl)))
     && Array.isArray(value.questions) && value.questions.length <= 20
     && (!value.enabled || value.questions.length > 0)
     && value.questions.every((question) => question
       && Object.keys(question).filter((key) => key !== 'imageUrl').sort().join(',') === 'answer,hint,prompt'
       && validText(question.prompt, 500) && validText(question.answer, 100)
       && validText(question.hint, 300, true)
-      && (!Object.hasOwn(question, 'imageUrl')
-        || (validText(question.imageUrl, 2048) && embedUrl(question.imageUrl) !== null)))
+      && validImage(question))
     && requestSize(value) <= 24000;
 }
 
