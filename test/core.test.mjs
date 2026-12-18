@@ -76,9 +76,13 @@ test('experience adjustment supports exact assignment, zero only for assignment,
     }
 
     set textContent(value) { this.text = String(value); }
+
     get textContent() { return this.text || this.children.map((child) => child.textContent).join(''); }
+
     setAttribute(key, value) { this[key] = String(value); }
+
     addEventListener(name, callback) { this.listeners[name] = callback; }
+
     append(...children) {
       this.children.push(...children);
       if (this.tag === 'select') {
@@ -156,7 +160,9 @@ test('experience adjustment supports exact assignment, zero only for assignment,
 test('member names and nested display-only details never replace IDs in actual request bodies', () => {
   const id = '123456789012345678';
   const actor = '234567890123456789';
-  const raw = { userId: id, roleId: actor, reason: id, key: 'unchanged-key', winners: [{ userId: id, displayName: '<b>서버 별명</b>' }] };
+  const raw = {
+    userId: id, roleId: actor, reason: id, key: 'unchanged-key', winners: [{ userId: id, displayName: '<b>서버 별명</b>' }],
+  };
   const snapshot = canonical(raw);
   const names = { [id]: '서버 별명', [actor]: '서버 운영자' };
   assert.equal(memberDisplayName(raw, 'userId', names), '서버 별명');
@@ -185,10 +191,12 @@ test('member name lookup deduplicates targets without adding names to mutation b
   const calls = [];
   const app = {
     memberNames: {},
-    client: { request: async (path) => {
-      calls.push(path);
-      return { items: [{ userId: id, displayName: '서버 별명' }] };
-    } },
+    client: {
+      request: async (path) => {
+        calls.push(path);
+        return { items: [{ userId: id, displayName: '서버 별명' }] };
+      },
+    },
   };
   await Dashboard.prototype.loadMemberNames.call(app, [id, id]);
   assert.deepEqual(calls, [`/api/members?ids=${id}`]);
@@ -268,7 +276,7 @@ test('management groups keep independent tab permissions and existing route iden
     ['activityRewards', ['admin/attendance', 'admin/activity', 'admin/forumrewards']],
     ['levelAutomation', ['admin/nickname', 'admin/levelroles']],
     ['shopManagement', ['admin/products', 'admin/orders']],
-    ['commandSettings', ['admin/gift', 'admin/raffle', 'admin/casinobans']],
+    ['commandSettings', ['admin/gift', 'admin/raffle', 'admin/casinobans', 'admin/quiz']],
   ]);
   for (const group of MANAGEMENT_GROUPS) {
     assert.deepEqual(managementTabs(group, { owner: true }), group.tabs);
@@ -320,9 +328,13 @@ test('shop uses current role ownership for completion and permits repurchase aft
   assert.equal(productState({ ...item, purchased: true, owned: true }, 1000), 'purchased');
   assert.equal(productState({ ...item, purchased: true, owned: false }, 1000), 'buy');
   assert.equal(productState({ ...item, owned: true }, 1000), 'purchased');
-  assert.equal(productState({ ...item, purchased: true, owned: false, pending: true }, 1000), 'pending');
+  assert.equal(productState({
+    ...item, purchased: true, owned: false, pending: true,
+  }, 1000), 'pending');
   assert.equal(productState({ ...item, purchased: true, owned: false }, 99), 'insufficient');
-  assert.equal(productState({ ...item, purchased: true, owned: false, enabled: false }, 1000), 'disabled');
+  assert.equal(productState({
+    ...item, purchased: true, owned: false, enabled: false,
+  }, 1000), 'disabled');
   assert.equal(productState({ ...item, purchased: true, owned: false }, 1000, false), 'disabled');
   assert.equal(productState({ ...item, pending: true }, 1000), 'pending');
   assert.equal(productState(item, 99), 'insufficient');
@@ -336,7 +348,9 @@ test('product validation protects immutable roles, Unicode bounds and safe price
     { id: 'c', managed: true }, { id: 'd', manageable: false },
   ];
   const categories = [{ id: 'default', name: '기본 카테고리' }];
-  const item = { title: '역할', description: '<img src=x onerror=alert(1)>', roleId: 'a', priceXp: 100, sortOrder: 0, enabled: true, categoryId: 'default' };
+  const item = {
+    title: '역할', description: '<img src=x onerror=alert(1)>', roleId: 'a', priceXp: 100, sortOrder: 0, enabled: true, categoryId: 'default',
+  };
   assert.equal(validateProduct(item, null, roles, categories), true);
   assert.equal(validateProduct({ ...item, id: '1', version: 1 }, item, roles, categories), false);
   assert.equal(validateProduct({ ...item, categoryId: '' }, null, roles, categories), false);
@@ -361,8 +375,12 @@ test('product validation protects immutable roles, Unicode bounds and safe price
 test('wheel and historical solo tables retain their 94% math, but solo PVP settings cannot be saved', () => {
   ['wheel', 'oddEven', 'dice'].forEach((kind) => {
     const game = {
-      mode: 'basic', targetRtp: 94, minBetXp: 1, maxBetXp: 1000,
-      maxPayoutXp: 10000, cooldownSeconds: 10,
+      mode: 'basic',
+      targetRtp: 94,
+      minBetXp: 1,
+      maxBetXp: 1000,
+      maxPayoutXp: 10000,
+      cooldownSeconds: 10,
       outcomes: basicOutcomes({}, 94, kind),
     };
     const preview = gamePreview(game, game.maxBetXp, kind);
@@ -378,7 +396,11 @@ test('wheel and historical solo tables retain their 94% math, but solo PVP setti
   });
   assert.throws(() => basicOutcomes({}, 94.0001, 'slots'), /gamePrecision/);
   const game = {
-    mode: 'advanced', minBetXp: 1, maxBetXp: 10, cooldownSeconds: 10, maxPayoutXp: 100,
+    mode: 'advanced',
+    minBetXp: 1,
+    maxBetXp: 10,
+    cooldownSeconds: 10,
+    maxPayoutXp: 100,
     outcomes: [{ id: 'odd', weight: 3, multiplierMilli: 1880 }, { id: 'even', weight: 1, multiplierMilli: 1880 }],
   };
   assert.throws(() => validateGame(game, 'oddEven'), /invalidGame/);

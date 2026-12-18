@@ -10,6 +10,7 @@ export const ROUTES = [
   ['admin', 'summary', 'admin.view'], ['admin/attendance', 'attendance', 'attendance.manage'],
   ['admin/activity', 'activity', 'activity.manage'],
   ['admin/forumrewards', 'forumrewards', 'forumrewards.manage'],
+  ['admin/quiz', 'quiz', 'quiz.manage'],
   ['admin/lifecycle', 'lifecycle', 'lifecycle.manage'], ['admin/gift', 'gift', 'gift.manage'],
   ['admin/nickname', 'nickname', 'nickname.manage'], ['admin/games', 'games', 'games.manage'],
   ['admin/levelroles', 'levelroles', 'levelroles.manage'],
@@ -101,6 +102,7 @@ export function ledgerKind(kind) {
     raffle: 'ledgerRaffle',
     forum_reward: 'ledgerForumReward',
     forum_revoke: 'ledgerForumRevoke',
+    quiz_reward: 'ledgerQuizReward',
     reset: 'ledgerReset',
     legacy: 'ledgerLegacy',
     rounding: 'ledgerRounding',
@@ -134,6 +136,7 @@ export const MANAGEMENT_GROUPS = [
       ['admin/gift', 'giftTab'],
       ['admin/raffle', 'raffleTab'],
       ['admin/casinobans', 'casinoBanTab'],
+      ['admin/quiz', 'quiz'],
     ],
   },
 ];
@@ -278,6 +281,31 @@ export function safeRole(role) {
     && !role.managed && !role.dangerous && role.manageable !== false;
 }
 
+export function requestSize(body) {
+  return new TextEncoder().encode(JSON.stringify(body)).length;
+}
+
+export function validQuizSettings(value) {
+  const validText = (item, max, empty = false) => typeof item === 'string'
+    && item === item.trim() && (empty || item.length > 0) && item.length <= max;
+  return value !== null && typeof value === 'object'
+    && Object.keys(value).sort().join(',') === 'enabled,hintDurationSeconds,hintLimit,questions,rewardRoleIds,rewardXp'
+    && typeof value.enabled === 'boolean'
+    && Number.isSafeInteger(value.hintLimit) && value.hintLimit >= 0 && value.hintLimit <= 20
+    && Number.isSafeInteger(value.hintDurationSeconds)
+    && value.hintDurationSeconds >= 1 && value.hintDurationSeconds <= 120
+    && Number.isSafeInteger(value.rewardXp) && value.rewardXp >= 0 && value.rewardXp <= 1000000
+    && Array.isArray(value.rewardRoleIds) && value.rewardRoleIds.length <= 5
+    && new Set(value.rewardRoleIds).size === value.rewardRoleIds.length
+    && value.rewardRoleIds.every((id) => typeof id === 'string' && /^\d{17,20}$/.test(id))
+    && Array.isArray(value.questions) && value.questions.length <= 20
+    && (!value.enabled || value.questions.length > 0)
+    && value.questions.every((question) => question && Object.keys(question).sort().join(',') === 'answer,hint,prompt'
+      && validText(question.prompt, 500) && validText(question.answer, 100)
+      && validText(question.hint, 300, true))
+    && requestSize(value) <= 24000;
+}
+
 export function validLevelRoleSettings(value) {
   return value !== null && typeof value === 'object'
     && Object.keys(value).sort().join(',') === 'enabled,rules'
@@ -335,10 +363,6 @@ export function canonical(value) {
     return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
   }
   return JSON.stringify(value);
-}
-
-export function requestSize(body) {
-  return new TextEncoder().encode(JSON.stringify(body)).length;
 }
 
 export const BASIC_TABLES = {

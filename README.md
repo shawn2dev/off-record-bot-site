@@ -1,5 +1,25 @@
 # off-record-bot-site
 
+## Quiz command settings
+
+The command-settings group includes `#/admin/quiz`, authorized by `quiz.manage`.
+The editor manages the enable switch, ordered question/answer/optional-hint rows,
+the shared hint allowance, hint lifetime (1–120 seconds), all-correct XP and up to
+five reward roles. It validates question limits and the 24,000-byte configuration
+budget locally before submitting the existing versioned settings API request.
+Drafts and save confirmation use the standard settings workflow.
+Disabling hides `/퀴즈` from the guild command list; enabling restores it.
+The bot synchronizes after saving and on restart, retrying Discord API failures.
+Client-side command caches may briefly lag; disabled commands remain blocked
+internally even if an old command is still visible.
+
+Deploy with the schema-20 bot/API and re-register guild slash commands before use.
+Quizzes start disabled. Discord uses a private question message and answer modals,
+with separately disappearing hints; changing settings invalidates active attempts.
+The bot permanently records one reward per guild/member, even across retries,
+configuration changes or leaving/rejoining. A deliberate full experience reset
+also clears these claims. The confirmation summary does not display answer keys.
+
 ## Embed builder and manager
 
 Server management now includes an embed page with builder (`#/admin/embeds`)

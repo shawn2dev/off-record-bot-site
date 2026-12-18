@@ -5,7 +5,7 @@ import {
   ROUTES, OWNER_PERMISSIONS, can, routeFor, integer, safeRole, validateProduct, productState,
   shortDescription, nextProductSortOrder, canonical, gamePreview, basicOutcomes, validateGame,
   adminRolesFromPermissions, memberDisplayName, memberPresentation, SLOT_SYMBOLS,
-  validActivitySettings, validLevelRoleSettings, xpForLevel, levelForXp,
+  validActivitySettings, validLevelRoleSettings, validQuizSettings, xpForLevel, levelForXp,
   managementGroup, managementTabs, profileTheme, ledgerKind,
 } from './off-record-core.js';
 import {
@@ -3288,7 +3288,7 @@ export class Dashboard {
 
   async settingsPage(section) {
     const needsRoles = [
-      'access', 'nickname', 'levelroles', 'forumrewards', 'games', 'raffle', 'casinoban',
+      'access', 'nickname', 'levelroles', 'forumrewards', 'quiz', 'games', 'raffle', 'casinoban',
     ].includes(section);
     const [response, sectionRoles, channels, deliveries, forums] = await Promise.all([
       this.client.request('/api/settings'),
@@ -3326,6 +3326,7 @@ export class Dashboard {
         activity: (value, baseline) => Dashboard.activityFields(value, baseline, roles),
         levelroles: (value) => Dashboard.levelRoleFields(value, roles),
         forumrewards: (value) => Dashboard.forumRewardFields(value, roles, forums.items),
+        quiz: (value) => Dashboard.quizFields(value, roles),
         access: (value) => this.accessFields(value, roles),
         games: (value) => Dashboard.gameFields(value, roles),
         logs: (value) => Dashboard.logFields(value, channels.items),
@@ -3519,7 +3520,7 @@ export class Dashboard {
       } catch (error) {
         valid = false;
         let key = section === 'games' ? 'invalidGame' : 'invalid';
-        if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel', 'invalidForumRewards']
+        if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel', 'invalidForumRewards', 'quizInvalid']
           .includes(error.message)) key = error.message;
         validation.textContent = `${error.gameKind ? `${t(error.gameKind)}: ` : ''}${t(key)}`;
         validation.classList.add('or-error');
@@ -3724,6 +3725,89 @@ export class Dashboard {
         ...next.rules.map((rule) => element('p', {
           text: `${roles.find(({ id }) => id === rule.roleId)?.name || t('roleUnavailable')}: ${number(rule.fromLevel)}${t('levelUnit')} → ${rule.removeLevel === null ? t('levelRoleNoRemoval') : `${number(rule.removeLevel)}${t('levelUnit')} ${t('levelRoleRemoval')}`}`,
         })),
+      ],
+    };
+  }
+
+  static quizFields(value, roles) {
+    const enabled = toggle('enabled', value.enabled);
+    const hintLimit = numeric('quizHintLimit', value.hintLimit, 0, 20);
+    const duration = numeric('quizHintDuration', value.hintDurationSeconds, 1, 120);
+    const xp = numeric('quizRewardXp', value.rewardXp, 0, 1000000);
+    const selectable = roles.map((role) => ({
+      ...role, dangerous: role.dangerous || role.productRegistered,
+    }));
+    const rewardRoles = roleField('quizRewardRoles', value.rewardRoleIds, selectable, {
+      multiple: true, restricted: true,
+    });
+    const list = element('div');
+    const rows = [];
+    let sequence = 0;
+    const notify = () => list.dispatchEvent(new Event('input', { bubbles: true }));
+    const add = button('quizAddQuestion', () => {
+      if (rows.length >= 20) return;
+      appendQuestion({ prompt: '', answer: '', hint: '' });
+      notify();
+    }, 'or-secondary');
+    function appendQuestion(question) {
+      sequence += 1;
+      const prompt = field(`quiz-prompt-${sequence}`, question.prompt, {
+        type: 'textarea', label: t('quizPrompt'), maxlength: 500, required: true,
+      });
+      const answer = field(`quiz-answer-${sequence}`, question.answer, {
+        label: t('quizAnswer'), maxlength: 100, required: true,
+      });
+      const hint = field(`quiz-hint-${sequence}`, question.hint, {
+        type: 'textarea', label: t('quizHint'), maxlength: 300, rows: 2,
+      });
+      const node = element('fieldset', {}, [prompt.node, answer.node, hint.node]);
+      const row = {
+        node, prompt, answer, hint,
+      };
+      node.append(button('quizRemoveQuestion', () => {
+        rows.splice(rows.indexOf(row), 1);
+        node.remove();
+        add.disabled = false;
+        notify();
+      }, 'or-secondary'));
+      rows.push(row);
+      list.append(node);
+      add.disabled = rows.length >= 20;
+    }
+    value.questions.forEach(appendQuestion);
+    return {
+      draftLayout: `quiz-v1:${value.questions.length}`,
+      nodes: [
+        p('quizHelp'), p('quizRewardHelp'), p('quizHintHelp'), enabled.node, hintLimit.node, duration.node,
+        xp.node, rewardRoles.node, p('quizRoleHelp', 'or-muted'), list, add,
+      ],
+      read: () => ({
+        enabled: enabled.read(),
+        hintLimit: hintLimit.read(),
+        hintDurationSeconds: duration.read(),
+        rewardXp: xp.read(),
+        rewardRoleIds: rewardRoles.read(),
+        questions: rows.map((row) => ({
+          prompt: row.prompt.read().trim(),
+          answer: row.answer.read().trim(),
+          hint: row.hint.read().trim(),
+        })),
+      }),
+      validate: (next) => {
+        if (!validQuizSettings(next) || next.rewardRoleIds.some((id) => (
+          !safeRole(selectable.find((role) => role.id === id))
+        ))) throw new Error('quizInvalid');
+      },
+      preview: (next) => [
+        p('quizSaveHelp'),
+        pairs([
+          ['enabled', t(next.enabled ? 'enabled' : 'disabled')],
+          ['quizQuestionCount', number(next.questions.length)],
+          ['quizHintLimit', number(next.hintLimit)],
+          ['quizHintDuration', number(next.hintDurationSeconds)],
+          ['quizRewardXp', xpNumber(next.rewardXp)],
+        ]),
+        element('p', { text: next.rewardRoleIds.map((id) => roles.find((role) => role.id === id)?.name || t('roleUnavailable')).join(', ') }),
       ],
     };
   }
@@ -4959,6 +5043,7 @@ function permissionLabel(id) {
     'nickname.manage': 'nickname',
     'levelroles.manage': 'levelroles',
     'forumrewards.manage': 'forumrewards',
+    'quiz.manage': 'quiz',
     'embeds.manage': 'embeds',
     'games.manage': 'games',
     'casinoban.manage': 'casinoban',

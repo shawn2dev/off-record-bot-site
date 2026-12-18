@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Dashboard } from '../scripts/off-record-dashboard.js';
 import {
-  can, routeFor, DEFAULT_LEVEL_FORMULA, levelForXp, validActivitySettings, xpForLevel,
+  can, routeFor, DEFAULT_LEVEL_FORMULA, levelForXp, validActivitySettings, validQuizSettings, xpForLevel,
 } from '../scripts/off-record-core.js';
 import { t } from '../scripts/off-record-locale.js';
 import { levelTips } from './fixtures.mjs';
@@ -43,7 +43,12 @@ class TestNode {
 
   get textContent() { return this.text ?? this.children.map((child) => child.textContent).join(''); }
 
-  append(...children) { this.children.push(...children); }
+  append(...children) {
+    children.forEach((child) => { child.parentNode = this; });
+    this.children.push(...children);
+  }
+
+  remove() { this.parentNode.children = this.parentNode.children.filter((child) => child !== this); }
 
   replaceChildren(...children) { this.children = children; }
 
@@ -90,6 +95,48 @@ async function withDom(callback) {
 const descendants = (node) => [node, ...node.children.flatMap(descendants)];
 const inputs = (editor) => new Map(editor.nodes.flatMap(descendants)
   .filter((node) => ['INPUT', 'TEXTAREA'].includes(node.tagName)).map((node) => [node.name, node]));
+
+test('quiz settings edit ordered questions, hint controls and once-only rewards with add/remove validation', async () => {
+  await withDom(() => {
+    const value = {
+      enabled: true,
+      hintLimit: 3,
+      hintDurationSeconds: 10,
+      rewardXp: 100,
+      rewardRoleIds: [],
+      questions: [{ prompt: '질문', answer: '답', hint: '힌트' }],
+    };
+    const editor = Dashboard.quizFields(value, []);
+    assert.deepEqual(editor.read(), value);
+    editor.validate(editor.read());
+    const nodes = () => editor.nodes.flatMap(descendants);
+    const add = nodes().find((node) => node.tagName === 'BUTTON' && node.textContent === t('quizAddQuestion'));
+    add.listeners.click[0]();
+    assert.equal(editor.read().questions.length, 2);
+    assert.throws(() => editor.validate(editor.read()), /quizInvalid/);
+    const fields = inputs(editor);
+    fields.get('quiz-prompt-2').value = '다음 문제';
+    fields.get('quiz-answer-2').value = '다음 답';
+    fields.get('quizHintLimit').value = '1';
+    fields.get('quizHintDuration').value = '12';
+    editor.validate(editor.read());
+    assert.deepEqual(editor.read().questions[1], { prompt: '다음 문제', answer: '다음 답', hint: '' });
+    assert.equal(editor.read().hintLimit, 1);
+    const remove = nodes().filter((node) => node.tagName === 'BUTTON' && node.textContent === t('quizRemoveQuestion'))[0];
+    remove.listeners.click[0]();
+    assert.equal(editor.read().questions.length, 1);
+    assert.equal(editor.read().questions[0].prompt, '다음 문제');
+    assert.equal(validQuizSettings({
+      ...value,
+      questions: Array.from({ length: 20 }, () => ({
+        prompt: '가'.repeat(500), answer: '나'.repeat(100), hint: '다'.repeat(300),
+      })),
+    }), false);
+    assert.deepEqual(routeFor('#/admin/quiz'), ['admin/quiz', 'quiz', 'quiz.manage']);
+    assert.equal(can({ permissions: ['quiz.manage'] }, 'quiz.manage'), true);
+    assert.equal(can({ permissions: ['audit.view'] }, 'quiz.manage'), false);
+  });
+});
 
 test('activity settings route and delegated permission belong to administrator operations, not owner-only pages', () => {
   assert.deepEqual(routeFor('#/admin/activity'), ['admin/activity', 'activity', 'activity.manage']);
