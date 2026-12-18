@@ -1,5 +1,65 @@
 # off-record-bot-site
 
+## Santa survival mini-game
+
+The separate `/events/santa` page hosts a keyboard-only Canvas bullet-hell game,
+not a dashboard navigation route. In da.live, add a standalone normal link to
+`/widgets/santa-game/santa-game.html` in the page body, then preview and publish
+the content. The existing widget autoblock loads its HTML, CSS and JavaScript;
+no block table or changes to the generic widget loader are required. A plain
+paragraph containing only that exact widget path is also recognized.
+
+The page uses the existing Discord sign-in flow and checks `/api/me` before
+loading or mounting gameplay. Keep the canonical `XP_DASHBOARD_URL` unchanged.
+Before enabling sign-in, add the exact published game URL (including its
+`/events/santa` path) to private `XP_DASHBOARD_ALLOWED_URLS`, and its origin to
+`XP_API_ALLOWED_SITE_ORIGINS` on both the API server and Worker. If using a
+separate AEM preview host, explicitly allow its full game URL and origin too.
+These are exact allowlists, not wildcards. The dashboard client still requires
+its root path; only the separate game client supplies its own return path.
+
+Use arrow keys to flee as a gift thief. Gift-box fans, telegraphed Rudolph
+charges and radial gift bombs gradually intensify, becoming very difficult
+around five minutes. The top-right timer counts active simulated play only.
+There is no notification or automatic ending at five minutes: a hit before
+300 seconds fails, while a hit at or after 300 seconds shows the success ending.
+The provided original Santa illustration appears in the introduction, boss
+portrait and, temporarily, both endings with different dialogue. Separate
+angry/smiling capture illustrations are deferred until actual image files are
+available. The local 1199-by-1312 JPEG preserves the original composition and
+avoids an expiring Discord attachment URL. It adds approximately 467 KiB on the
+first uncached visit; all appearances reuse the same image.
+
+The simulation runs locally without gameplay polling or XP/role payouts.
+Beyond existing authentication and one membership request on entry, each round
+adds one `POST /api/santa/runs` before play and one `POST /api/santa/results`
+after a hit. The result response includes the top 20 and the player's own
+personal best/rank, including ranks below 20. Both endings show these rankings;
+worse attempts never replace a personal best. Times show milliseconds, and
+exact ties share a rank. Names come from the existing server-nickname cache;
+departed members are excluded until they rejoin.
+
+Deploy the schema-24 bot/API before publishing the game. Server-started runs
+expire after 24 hours; a new round invalidates the member's earlier tab.
+Unchanged start/result retries are idempotent. Server elapsed-time bounds and
+normal authenticated write limits reject obvious inflation and changed replays,
+but cannot prove that a browser actually dodged bullets. Paused time is excluded
+from the score, not the run's expiry. Save failures remain visible and retryable;
+starting over may discard an unsaved attempt.
+
+The server stores one current/recent run and one best per guild/member, not
+full attempt histories. Each start/finish follows existing live membership
+checks; ranking names do not add per-row Discord calls. Its modules are
+lazy-loaded only after that check. Dashboard pages load none of the game
+modules, image or game-specific stylesheet.
+Physics uses fixed 60 Hz ticks, swept collision detection, normalized diagonal
+movement and a 480-projectile cap. Moving focus outside the game, hiding the
+tab, pressing Escape or a long rendering stall pauses both attacks and time.
+Leaving the page or logging out cancels the animation and input listeners.
+Code publishing, private login allowlist configuration and da.live content
+publishing are separate steps. The game itself is served by AEM, not by the
+dashboard Worker's asset allowlist.
+
 ## Quiz command settings
 
 The command-settings group includes `#/admin/quiz`, authorized by `quiz.manage`.

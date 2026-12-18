@@ -15,8 +15,17 @@ import { captureAuthCallback } from './off-record-auth.js';
 
 captureAuthCallback();
 
+document.querySelectorAll('main p').forEach((paragraph) => {
+  const path = '/widgets/santa-game/santa-game.html';
+  if (paragraph.childElementCount || paragraph.textContent.trim() !== path) return;
+  const link = document.createElement('a');
+  link.href = path;
+  link.textContent = path;
+  paragraph.replaceChildren(link);
+});
+
 function isOffRecordApp(doc = document) {
-  return !!doc.querySelector('main a[href*="/widgets/off-record/off-record.html"], main .off-record');
+  return !!doc.querySelector('main a[href*="/widgets/off-record/off-record.html"], main a[href*="/widgets/santa-game/santa-game.html"], main .off-record, main .santa-game');
 }
 
 if (window.trustedTypes && window.trustedTypes.createPolicy) {

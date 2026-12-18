@@ -39,13 +39,14 @@ export async function makeProof() {
 
 export class OffRecordClient {
   constructor({
-    origin, storage, fetcher, navigate, location,
+    origin, storage, fetcher, navigate, location, appPath = APP_PATH,
   } = {}) {
     this.origin = apiOrigin(origin);
     this.storage = storage || window.sessionStorage;
     this.fetcher = fetcher || window.fetch.bind(window);
     this.navigate = navigate || ((url) => window.location.assign(url));
     this.location = location || window.location;
+    this.appPath = appPath;
     this.token = '';
     this.expiresAt = 0;
     this.refreshToken = '';
@@ -148,7 +149,7 @@ export class OffRecordClient {
     }
     const proof = await makeProof();
     const returnUrl = new URL(this.location.href);
-    if (APP_PATH && returnUrl.pathname !== APP_PATH) throw new ApiError('configInvalid');
+    if (this.appPath && returnUrl.pathname !== this.appPath) throw new ApiError('configInvalid');
     returnUrl.search = '';
     returnUrl.hash = '';
     this.state.auth = { verifier: proof.verifier, attempt: proof.attempt, at: now };

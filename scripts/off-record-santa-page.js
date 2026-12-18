@@ -1,0 +1,139 @@
+import { OffRecordClient } from './off-record-auth.js';
+import ApiError from './off-record-error.js';
+import { t } from './off-record-locale.js';
+
+export default class SantaPage {
+  constructor(root, client = new OffRecordClient({ appPath: window.location.pathname })) {
+    this.root = root;
+    this.client = client;
+    this.game = null;
+    this.generation = 0;
+    this.authNavigating = false;
+    this.controller = new AbortController();
+    root.innerHTML = `
+      <header class="or-santa-page-heading">
+        <h1>${t('santaGame')}</h1>
+        <a href="https://dashboard.off-record-bot.workers.dev/">${t('santaDashboard')}</a>
+        <div class="or-santa-page-account" hidden><span></span>
+        <button type="button" data-santa-page-action="logout">${t('logout')}</button></div>
+      </header>
+      <section class="or-santa-access" aria-live="polite"></section>
+      <div class="or-santa-page-game"></div>`;
+    this.gate = root.querySelector('.or-santa-access');
+    this.account = root.querySelector('.or-santa-page-account');
+    this.stage = root.querySelector('.or-santa-page-game');
+    root.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-santa-page-action]')?.dataset.santaPageAction;
+      if (action === 'login') this.signIn();
+      else if (action === 'logout') this.logout();
+    }, { signal: this.controller.signal });
+    document.documentElement.lang = 'ko';
+    document.title = `${t('santaGame')} · ${t('brand')}`;
+  }
+
+  async initialize() {
+    this.generation += 1;
+    const { generation } = this;
+    this.gate.textContent = t('sessionLoading');
+    this.root.setAttribute('aria-busy', 'true');
+    try {
+      const result = await this.client.initialize();
+      if (generation !== this.generation) return;
+      if (result.redirecting) this.authNavigating = true;
+      else if (result.setup) this.login('setupHelp');
+      else if (this.client.token) await this.loadMember();
+      else this.login(result.error);
+    } catch (error) {
+      this.error(error);
+    } finally {
+      this.root.setAttribute('aria-busy', 'false');
+    }
+  }
+
+  login(message = 'santaMemberHelp') {
+    this.generation += 1;
+    this.authNavigating = false;
+    this.game?.destroy();
+    this.game = null;
+    this.client.clearCredentials();
+    this.stage.replaceChildren();
+    this.account.hidden = true;
+    this.gate.hidden = false;
+    this.gate.innerHTML = `<h2>${t('santaGame')}</h2><p></p>
+      <button type="button" data-santa-page-action="login">${t('login')}</button>`;
+    this.gate.querySelector('p').textContent = t(message);
+  }
+
+  error(error) {
+    // eslint-disable-next-line no-console
+    console.error('Santa page access failed.', { name: error.name, code: error.code, status: error.status });
+    this.login(error.status === 401 ? 'sessionExpired' : 'santaAccessFailed');
+    this.gate.setAttribute('role', 'alert');
+  }
+
+  async signIn() {
+    if (this.authNavigating) return;
+    this.authNavigating = true;
+    try {
+      if (!(await this.client.startLogin(false))) this.login('sessionExpired');
+    } catch (error) {
+      this.error(error);
+    }
+  }
+
+  async loadMember() {
+    this.generation += 1;
+    const { generation } = this;
+    const member = await this.client.request('/api/me');
+    if (generation !== this.generation) return;
+    if (!member?.user?.id || !member.guildId) throw new ApiError('invalid');
+    this.client.confirmSession();
+    await this.showGame(member, generation);
+  }
+
+  async showGame(member, generation) {
+    const { default: mountSantaGame } = await import('./off-record-santa-game.js');
+    if (generation !== this.generation) return;
+    this.game?.destroy();
+    this.game = mountSantaGame({
+      userId: member.user.id,
+      startRun: (key) => this.client.request('/api/santa/runs', {
+        method: 'POST', body: { key },
+      }),
+      finishRun: (key, elapsedMs) => this.client.request('/api/santa/results', {
+        method: 'POST', body: { key, elapsedMs },
+      }),
+    });
+    this.stage.replaceChildren(this.game.element);
+    this.account.querySelector('span').textContent = member.user.displayName;
+    this.account.hidden = false;
+    this.gate.hidden = true;
+  }
+
+  async logout() {
+    this.generation += 1;
+    this.game?.destroy();
+    this.game = null;
+    this.stage.replaceChildren();
+    this.account.hidden = true;
+    this.gate.hidden = false;
+    this.gate.textContent = t('sessionLoading');
+    this.root.setAttribute('aria-busy', 'true');
+    try {
+      await this.client.logout();
+      this.login();
+    } catch (error) {
+      this.error(error);
+    } finally {
+      this.root.setAttribute('aria-busy', 'false');
+    }
+  }
+
+  destroy() {
+    this.generation += 1;
+    this.game?.destroy();
+    this.game = null;
+    this.client.clearCredentials();
+    this.controller.abort();
+  }
+}

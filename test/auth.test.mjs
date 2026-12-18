@@ -32,6 +32,17 @@ function harness(overrides = {}) {
   return { client, memory, storage, requests, navigations };
 }
 
+test('a dedicated game entry can use its explicit login return path without relaxing the dashboard default', async () => {
+  const location = { href: 'https://site.example.test/events/santa?discard=1', hash: '' };
+  const { client, navigations } = harness({ location, appPath: '/events/santa' });
+  assert.equal(await client.startLogin(false), true);
+  assert.equal(new URL(navigations[0]).searchParams.get('return_to'),
+    'https://site.example.test/events/santa');
+  const dashboard = harness({ location });
+  await assert.rejects(dashboard.client.startLogin(false), { code: 'configInvalid' });
+  assert.deepEqual(dashboard.navigations, []);
+});
+
 test('emoji uploads allow a 256 KiB base64 image only on the exact upload POST route', async () => {
   const { client, requests } = harness();
   client.token = 'test-token';

@@ -1,0 +1,437 @@
+@import url("../off-record/off-record.css");
+
+.santa-game .or-santa-page {
+  min-height: 100dvh;
+  padding: clamp(16px, 3vw, 36px);
+  color: #f5eaf0;
+  background: #101525;
+}
+
+.santa-game .or-santa-page-root {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.santa-game .or-santa-page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+
+.santa-game .or-santa-page-heading h1 {
+  margin: 0;
+  color: #fff0e9;
+  font-size: clamp(20px, 3vw, 30px);
+}
+
+.santa-game .or-santa-page-account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.santa-game .or-santa-page-heading a {
+  color: #e8c99a;
+  font-size: 13px;
+}
+
+.santa-game .or-santa-access {
+  display: grid;
+  gap: 18px;
+  justify-items: center;
+  padding: clamp(28px, 5vw, 64px);
+  text-align: center;
+  background: #191c30;
+  border: 1px solid #73627850;
+  border-radius: 20px;
+}
+
+.santa-game .or-santa-access h2 {
+  color: #fff0e9;
+}
+
+.santa-game .or-santa-access p {
+  max-width: 46ch;
+  color: #bfb7cb;
+}
+
+.santa-game .or-santa-access[hidden],
+.santa-game .or-santa-page-account[hidden] {
+  display: none;
+}
+
+.santa-game .or-santa-page [data-santa-page-action] {
+  color: #fff1e8;
+  background: #983b59;
+  border: 1px solid #e6a1a555;
+}
+
+.santa-game .or-santa-page [data-santa-page-action]:focus-visible {
+  outline: 2px solid #f4d5a5;
+  outline-offset: 3px;
+}
+
+.santa-game .off-record .or-santa-game {
+  padding: clamp(16px, 3vw, 32px);
+  overflow: hidden;
+  color: #f5eaf0;
+  background: radial-gradient(ellipse at 85% 0, #71354c80, transparent 55%), #191c30;
+  border: 1px solid #73627850;
+  border-radius: 24px;
+}
+
+.santa-game .off-record .or-santa-introduction {
+  max-width: 700px;
+  margin: 0 auto 24px;
+  text-align: center;
+}
+
+.santa-game .off-record .or-santa-eyebrow {
+  color: #e8c99a;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.santa-game .off-record .or-santa-game h2,
+.santa-game .off-record .or-santa-game h3 {
+  color: #fff0e9;
+  text-wrap: balance;
+}
+
+.santa-game .off-record .or-santa-game h2 {
+  margin: 10px 0;
+  font-size: clamp(20px, 2.8vw, 30px);
+}
+
+.santa-game .off-record .or-santa-game p {
+  color: #bfb7cb;
+  line-height: 1.7;
+  word-break: keep-all;
+}
+
+.santa-game .off-record .or-santa-introduction p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.santa-game .off-record .or-santa-arena {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 59dvh);
+  margin: 0 auto;
+  overflow: hidden;
+  aspect-ratio: 6 / 7;
+  background: #171b33;
+  border: 1px solid #b0849755;
+  border-radius: 18px;
+  box-shadow: 0 18px 70px #08091766;
+}
+
+.santa-game .off-record .or-santa-arena canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.santa-game .off-record .or-santa-arena canvas:focus-visible {
+  outline: 2px solid #efd6ab;
+  outline-offset: -3px;
+}
+
+.santa-game .off-record .or-santa-boss {
+  position: absolute;
+  z-index: 1;
+  top: 1%;
+  left: 41%;
+  width: 18%;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border: 1px solid #e6a1a555;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 14px #f4a1bf44);
+}
+
+body .santa-game .off-record .or-santa-game .or-santa-boss img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.8);
+  transform-origin: 50% 25%;
+}
+
+.santa-game .off-record .or-santa-clock {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  gap: 1px;
+  min-width: 78px;
+  padding: 8px 12px;
+  text-align: right;
+  pointer-events: none;
+  background: #171b33cf;
+  border: 1px solid #e1c4a933;
+  border-radius: 10px;
+}
+
+.santa-game .off-record .or-santa-clock span {
+  color: #c9bcc7;
+  font-size: 10px;
+}
+
+.santa-game .off-record .or-santa-clock time {
+  color: #f8e4ba;
+  font-size: clamp(20px, 3vw, 28px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.santa-game .off-record .or-santa-overlay {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  align-items: center;
+  justify-content: safe center;
+  padding: clamp(18px, 4vw, 44px);
+  overflow: auto;
+  text-align: center;
+  background: #191b32e8;
+  backdrop-filter: blur(4px);
+}
+
+.santa-game .off-record .or-santa-overlay[hidden] {
+  display: none;
+}
+
+.santa-game .off-record .or-santa-overlay h3 {
+  margin: 0;
+  font-size: clamp(20px, 3vw, 30px);
+  line-height: 1.4;
+}
+
+.santa-game .off-record .or-santa-overlay p {
+  margin: 0;
+  font-size: 13px;
+}
+
+body .santa-game .off-record .or-santa-game [data-santa-action] {
+  padding: 12px 22px;
+  color: #fff1e8;
+  background: #983b59;
+  border: 1px solid #e6a1a555;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px #2c152c44;
+}
+
+body .santa-game .off-record .or-santa-game [data-santa-action]:hover {
+  background: #ad4969;
+}
+
+body .santa-game .off-record .or-santa-game [data-santa-action]:focus-visible {
+  outline: 2px solid #f4d5a5;
+  outline-offset: 3px;
+}
+
+.santa-game .off-record .or-santa-game small {
+  color: #a59bad;
+  font-size: 11px;
+}
+
+.santa-game .off-record .or-santa-overlay.or-santa-ending {
+  gap: 0;
+  justify-content: flex-start;
+  padding: 70px 16px 20px;
+}
+
+.santa-game .off-record .or-santa-ending-art {
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 470px;
+}
+
+body .santa-game .off-record .or-santa-game .or-santa-ending-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 30dvh;
+  object-fit: contain;
+  border-radius: 14px;
+}
+
+.santa-game .off-record .or-santa-ending-copy {
+  padding: 16px 8px 0;
+}
+
+.santa-game .off-record .or-santa-ending-copy h3 {
+  margin: 8px 0;
+  font-size: clamp(18px, 2.5vw, 24px);
+}
+
+.santa-game .off-record .or-santa-ending-copy p {
+  font-size: 12px;
+}
+
+.santa-game .off-record .or-santa-ending-time {
+  margin: 12px 0 !important;
+}
+
+body .santa-game .off-record .or-santa-game .or-santa-ending-time strong {
+  margin-left: 8px;
+  color: #f8e4ba;
+  font-variant-numeric: tabular-nums;
+}
+
+.santa-game .off-record .or-santa-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 650px;
+  margin: 18px auto 0;
+}
+
+.santa-game .off-record .or-santa-toolbar p {
+  margin: 0;
+  font-size: 12px;
+}
+
+body .santa-game .off-record .or-santa-game .or-santa-toolbar button {
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
+body .santa-game .off-record .or-santa-game .or-santa-toolbar button:disabled {
+  opacity: 0.45;
+}
+
+.santa-game .off-record .or-santa-toolbar kbd {
+  display: inline-block;
+  min-width: 19px;
+  margin-right: 3px;
+  color: #eed5d9;
+  text-align: center;
+  background: #ffffff0a;
+  border: 1px solid #9a7f953f;
+  border-radius: 4px;
+}
+
+.santa-game .off-record p.or-santa-footnote {
+  margin: 18px 0 0;
+  color: #998fa4;
+  font-size: 11px;
+  text-align: center;
+}
+
+.santa-game .off-record .or-santa-overlay.or-santa-ready {
+  justify-content: flex-end;
+  padding: clamp(16px, 3vw, 28px);
+  background: #171b33;
+}
+
+.santa-game .or-santa-intro-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.9;
+}
+
+.santa-game .or-santa-intro-copy {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  padding: 18px;
+  background: #171b33dc;
+  border: 1px solid #e6a1a533;
+  border-radius: 14px;
+  backdrop-filter: blur(6px);
+}
+
+.santa-game .off-record .or-santa-image-error {
+  color: #ffb6c4;
+  font-size: 13px;
+}
+
+.santa-game .or-santa-request-status {
+  color: #ffb6c4;
+  font-size: 13px;
+}
+
+.santa-game .or-santa-rankings {
+  max-width: 650px;
+  padding: clamp(14px, 3vw, 24px);
+  margin: 24px auto 0;
+  background: #101525;
+  border: 1px solid #73627850;
+  border-radius: 14px;
+}
+
+.santa-game .off-record .or-santa-game .or-santa-rankings h3 {
+  margin: 0 0 12px;
+  color: #fff0e9;
+  font-size: 20px;
+}
+
+.santa-game .or-santa-rankings .or-santa-own-rank,
+.santa-game .or-santa-ending-copy .or-santa-ending-rank {
+  margin: 12px 0;
+  color: #f8e4ba;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.santa-game .or-santa-rankings table {
+  width: 100%;
+  font-size: 13px;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.santa-game .or-santa-rankings th,
+.santa-game .or-santa-rankings td {
+  padding: 10px 6px;
+  color: #e6dce5;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border-bottom: 1px solid #73627833;
+}
+
+.santa-game .or-santa-rankings th:first-child {
+  width: 52px;
+}
+
+.santa-game .or-santa-rankings th:last-child {
+  width: 102px;
+  text-align: right;
+}
+
+.santa-game .or-santa-rankings td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.santa-game .or-santa-rankings tr[data-own="true"] td {
+  color: #f8e4ba;
+  background: #983b5929;
+}
+
+body .santa-game .off-record .or-santa-game [data-santa-action]:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
