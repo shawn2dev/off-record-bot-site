@@ -152,6 +152,93 @@ test('activity settings route and delegated permission belong to administrator o
   assert.equal(can({ owner: false, permissions: ['attendance.manage'] }, 'activity.manage'), false);
 });
 
+test('quiz image URLs round-trip independently, support removal and enforce URL and combined byte limits', async () => {
+  await withDom(() => {
+    const value = {
+      enabled: true, hintLimit: 3, hintDurationSeconds: 10, rewardXp: 0, rewardRoleIds: [],
+      questions: [
+        { prompt: '첫 문제', answer: '첫 답', hint: '' },
+        { prompt: '다음 문제', answer: '다음 답', hint: '' },
+      ],
+    };
+    const editor = Dashboard.quizFields(value, []);
+    const fields = inputs(editor);
+    const first = fields.get('quiz-image-1');
+    const second = fields.get('quiz-image-2');
+    assert.equal(first.type, 'url');
+    assert.equal(first.maxlength, '2048');
+    assert.deepEqual(editor.read(), value);
+    const prefix = 'https://images.example.test/question.png?padding=';
+    const boundary = prefix + 'a'.repeat(2048 - prefix.length);
+    for (const imageUrl of ['http://images.example.test/first.png', boundary]) {
+      first.value = ` ${imageUrl} `;
+      editor.validate(editor.read());
+      assert.equal(editor.read().questions[0].imageUrl, imageUrl);
+      assert.equal(Object.hasOwn(editor.read().questions[1], 'imageUrl'), false);
+    }
+    for (const imageUrl of [
+      'not an image URL', '//images.example.test/question.png', 'javascript:alert(1)',
+      'data:image/png;base64,aGVsbG8=', 'file:///tmp/question.png', 'attachment://question.png',
+      'ftp://images.example.test/question.png', 'https://user:password@images.example.test/question.png',
+      'https://user@images.example.test/question.png', `${boundary}a`,
+    ]) {
+      first.value = imageUrl;
+      assert.throws(() => editor.validate(editor.read()), /quizInvalid/);
+    }
+    first.value = 'https://images.example.test/first.png';
+    second.value = 'https://images.example.test/second.gif';
+    const next = editor.read();
+    assert.deepEqual(Dashboard.quizFields(next, []).read(), next);
+    const remove = editor.nodes.flatMap(descendants).find((node) => (
+      node.tagName === 'BUTTON' && node.textContent === t('quizRemoveQuestion')
+    ));
+    remove.listeners.click[0]();
+    assert.equal(editor.read().questions[0].imageUrl, second.value);
+    second.value = '  ';
+    assert.equal(Object.hasOwn(editor.read().questions[0], 'imageUrl'), false);
+    editor.validate(editor.read());
+    const oversized = {
+      ...value,
+      questions: Array.from({ length: 20 }, () => ({
+        ...value.questions[0], imageUrl: prefix + 'a'.repeat(1200),
+      })),
+    };
+    assert.ok(new TextEncoder().encode(JSON.stringify(oversized)).length > 24000);
+    assert.equal(validQuizSettings(oversized), false);
+    for (const imageUrl of [null, 123, {}, '']) {
+      assert.equal(validQuizSettings({
+        ...value, questions: [{ ...value.questions[0], imageUrl }],
+      }), false);
+    }
+  });
+});
+
+test('legacy quiz drafts retain structured edits without restoring obsolete positional fields over image inputs', async () => {
+  await withDom(() => {
+    const initial = {
+      enabled: true, hintLimit: 3, hintDurationSeconds: 10, rewardXp: 0, rewardRoleIds: [],
+      questions: [{ prompt: '저장된 문제', answer: '정답', hint: '' }],
+    };
+    const draft = structuredClone(initial);
+    draft.questions[0].prompt = '수정 중인 문제';
+    let saved = {
+      version: 2, value: draft, layout: 'quiz-v1:1',
+      rawValues: Array(12).fill('obsolete positional value'),
+    };
+    const app = {
+      client: { draft: (key, value) => { if (value) saved = value; return saved; } },
+      markDirty() {},
+      success() {},
+      error: (error) => { throw error; },
+    };
+    const panel = Dashboard.prototype.settingEditor.call(
+      app, 'quiz', { version: 2, value: initial }, (value) => Dashboard.quizFields(value, []),
+    );
+    panel.querySelector('form').dispatchEvent(new Event('input'));
+    assert.deepEqual(saved.value, draft);
+  });
+});
+
 test('quadratic preview matches default thresholds and exact custom boundaries including zero and the largest supported balance', () => {
   for (const [level, xp] of [[0, 0], [1, 32], [2, 132], [3, 299], [5, 832], [100, 333332]]) {
     assert.equal(xpForLevel(level), xp);

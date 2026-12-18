@@ -6,7 +6,7 @@ import {
   shortDescription, nextProductSortOrder, canonical, gamePreview, basicOutcomes, validateGame,
   adminRolesFromPermissions, memberDisplayName, memberPresentation, SLOT_SYMBOLS,
   validActivitySettings, validLevelRoleSettings, validQuizSettings, xpForLevel, levelForXp,
-  managementGroup, managementTabs, profileTheme, ledgerKind,
+  managementGroup, managementTabs, profileTheme, ledgerKind, embedUrl,
 } from './off-record-core.js';
 import {
   t, number, xpNumber, date,
@@ -47,13 +47,6 @@ const button = (key, action, className = '', attributes = {}) => element('button
 const card = (children, className = '') => element('section', { class: `or-card ${className}` }, children);
 const badge = (key) => element('span', { class: 'or-badge', text: t(key) });
 const heading = (key, level = 2) => element(`h${level}`, { text: t(key) });
-
-function embedUrl(value) {
-  try {
-    const url = new URL(value);
-    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
-  } catch { return null; }
-}
 
 const embedTextTokens = /(?<!\\)(?:```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|$)|\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>]+|<@&(\d{17,20})>|<(a?):([\p{L}\p{N}_]+):(\d{17,20})>|:([\p{L}\p{N}_]{2,32}):)/gu;
 
@@ -3859,15 +3852,18 @@ export class Dashboard {
       const prompt = field(`quiz-prompt-${sequence}`, question.prompt, {
         type: 'textarea', label: t('quizPrompt'), maxlength: 500, required: true,
       });
+      const image = field(`quiz-image-${sequence}`, question.imageUrl, {
+        type: 'url', label: t('quizImage'), maxlength: 2048,
+      });
       const answer = field(`quiz-answer-${sequence}`, question.answer, {
         label: t('quizAnswer'), maxlength: 100, required: true,
       });
       const hint = field(`quiz-hint-${sequence}`, question.hint, {
         type: 'textarea', label: t('quizHint'), maxlength: 300, rows: 2,
       });
-      const node = element('fieldset', {}, [prompt.node, answer.node, hint.node]);
+      const node = element('fieldset', {}, [prompt.node, image.node, answer.node, hint.node]);
       const row = {
-        node, prompt, answer, hint,
+        node, prompt, image, answer, hint,
       };
       node.append(button('quizRemoveQuestion', () => {
         rows.splice(rows.indexOf(row), 1);
@@ -3881,11 +3877,11 @@ export class Dashboard {
     }
     value.questions.forEach(appendQuestion);
     return {
-      draftLayout: `quiz-v1:${value.questions.length}`,
+      draftLayout: `quiz-v2:${value.questions.length}`,
       nodes: [
         p('quizHelp'), p('quizRewardHelp'), p('quizHintHelp'), enabled.node, hintLimit.node, duration.node,
         xp.node, rewardRoles.node, p('quizRoleHelp', 'or-muted'),
-        ...(rewardHistory ? [rewardHistory] : []), list, add,
+        ...(rewardHistory ? [rewardHistory] : []), p('quizImageHelp', 'or-muted'), list, add,
       ],
       read: () => ({
         enabled: enabled.read(),
@@ -3895,6 +3891,7 @@ export class Dashboard {
         rewardRoleIds: rewardRoles.read(),
         questions: rows.map((row) => ({
           prompt: row.prompt.read().trim(),
+          ...(row.image.read().trim() ? { imageUrl: row.image.read().trim() } : {}),
           answer: row.answer.read().trim(),
           hint: row.hint.read().trim(),
         })),

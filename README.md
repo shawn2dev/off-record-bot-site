@@ -8,14 +8,23 @@ the shared hint allowance, hint lifetime (1–120 seconds), all-correct XP and u
 five reward roles. It validates question limits and the 24,000-byte configuration
 budget locally before submitting the existing versioned settings API request.
 Drafts and save confirmation use the standard settings workflow.
+Each question has an optional HTTP(S) image URL (up to 2,048 characters), shown
+as that question's Discord embed image. Leave it blank to omit or remove the
+image. URLs must point to publicly accessible images and count toward the same
+24,000-byte configuration limit. Files are not uploaded or fetched by the bot.
+Existing image-free settings and drafts remain compatible; obsolete positional
+draft fields are ignored when restoring the updated editor layout.
 Disabling hides `/퀴즈` from the guild command list; enabling restores it.
 The bot synchronizes after saving and on restart, retrying Discord API failures.
 Client-side command caches may briefly lag; disabled commands remain blocked
 internally even if an old command is still visible.
 
-Deploy with the schema-20 bot/API and re-register guild slash commands before use.
-Quizzes start disabled. Discord uses a private question message and answer modals,
-with separately disappearing hints; changing settings invalidates active attempts.
+Deploy with the schema-21 bot/API and re-register guild slash commands before use.
+Quizzes start disabled. Discord uses public questions, results and disappearing
+hints with owner-bound controls and private answer modals. Starts are limited to
+once per three minutes per guild/member, surviving restarts; rejected starts
+privately show the remaining time without resetting the cooldown or active quiz.
+Changing settings invalidates active attempts.
 The bot permanently records one reward per guild/member, even across retries,
 configuration changes or leaving/rejoining. A deliberate full experience reset
 also clears these claims. The confirmation summary does not display answer keys.

@@ -285,6 +285,13 @@ export function requestSize(body) {
   return new TextEncoder().encode(JSON.stringify(body)).length;
 }
 
+export function embedUrl(value) {
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
 export function validQuizSettings(value) {
   const validText = (item, max, empty = false) => typeof item === 'string'
     && item === item.trim() && (empty || item.length > 0) && item.length <= max;
@@ -300,9 +307,12 @@ export function validQuizSettings(value) {
     && value.rewardRoleIds.every((id) => typeof id === 'string' && /^\d{17,20}$/.test(id))
     && Array.isArray(value.questions) && value.questions.length <= 20
     && (!value.enabled || value.questions.length > 0)
-    && value.questions.every((question) => question && Object.keys(question).sort().join(',') === 'answer,hint,prompt'
+    && value.questions.every((question) => question
+      && Object.keys(question).filter((key) => key !== 'imageUrl').sort().join(',') === 'answer,hint,prompt'
       && validText(question.prompt, 500) && validText(question.answer, 100)
-      && validText(question.hint, 300, true))
+      && validText(question.hint, 300, true)
+      && (!Object.hasOwn(question, 'imageUrl')
+        || (validText(question.imageUrl, 2048) && embedUrl(question.imageUrl) !== null)))
     && requestSize(value) <= 24000;
 }
 
