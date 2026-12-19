@@ -115,7 +115,7 @@ test('quiz settings edit ordered questions, hint controls and once-only rewards 
     assert.ok(roleIndex >= 0);
     assert.ok(editor.nodes.indexOf(history) > roleIndex);
     assert.ok(editor.nodes.indexOf(history) < questionIndex);
-    assert.deepEqual(editor.read(), value);
+    assert.deepEqual(editor.read(), { ...value, showEndingForCompleted: false });
     editor.validate(editor.read());
     const nodes = () => editor.nodes.flatMap(descendants);
     const add = nodes().find((node) => node.tagName === 'BUTTON' && node.textContent === t('quizAddQuestion'));
@@ -169,7 +169,7 @@ test('quiz image URLs round-trip independently, support removal and enforce URL 
     const second = fields.get('quiz-image-2');
     assert.equal(first.type, 'url');
     assert.equal(first.maxlength, '2048');
-    assert.deepEqual(editor.read(), value);
+    assert.deepEqual(editor.read(), { ...value, showEndingForCompleted: false });
     const prefix = 'https://images.example.test/question.png?padding=';
     const boundary = prefix + 'a'.repeat(2048 - prefix.length);
     for (const imageUrl of ['http://images.example.test/first.png', boundary]) {
@@ -239,7 +239,50 @@ test('legacy quiz drafts retain structured edits without restoring obsolete posi
       app, 'quiz', { version: 2, value: initial }, (value) => Dashboard.quizFields(value, []),
     );
     panel.querySelector('form').dispatchEvent(new Event('input'));
-    assert.deepEqual(saved.value, { ...draft, ending: initial.ending });
+    assert.deepEqual(saved.value, {
+      ...draft, ending: initial.ending, showEndingForCompleted: false,
+    });
+  });
+});
+
+test('repeat-ending switch defaults off, persists both values and validates booleans while legacy drafts inherit the current setting', async () => {
+  await withDom(() => {
+    const value = {
+      enabled: true, hintLimit: 3, hintDurationSeconds: 10, rewardXp: 0, rewardRoleIds: [],
+      questions: [{ prompt: '문제', answer: '정답', hint: '' }],
+      ending: { content: t('quizEndingDefault') },
+    };
+    const editor = Dashboard.quizFields(value, []);
+    const toggle = inputs(editor).get('quizShowEndingForCompleted');
+    assert.equal(toggle.type, 'checkbox');
+    assert.equal(editor.read().showEndingForCompleted, false);
+    assert.equal(validQuizSettings(value), true);
+    for (const enabled of [true, false]) {
+      toggle.checked = enabled;
+      const next = editor.read();
+      assert.equal(next.showEndingForCompleted, enabled);
+      editor.validate(next);
+      assert.deepEqual(Dashboard.quizFields(next, []).read(), next);
+      assert.ok(editor.preview(next).some((node) => node.textContent
+        .includes(t(enabled ? 'enabled' : 'disabled'))));
+      assert.deepEqual(next.ending, value.ending);
+      assert.deepEqual(next.questions, value.questions);
+    }
+    for (const showEndingForCompleted of [null, 0, 'true', {}]) {
+      assert.equal(validQuizSettings({ ...value, showEndingForCompleted }), false);
+    }
+    let saved = { version: 2, value, layout: 'quiz-v3:1', rawValues: Array(10).fill('old') };
+    const app = {
+      client: { draft: (key, draft) => { if (draft) saved = draft; return saved; } },
+      markDirty() {}, success() {}, error: (error) => { throw error; },
+    };
+    const panel = Dashboard.prototype.settingEditor.call(app, 'quiz', {
+      version: 2, value: { ...value, showEndingForCompleted: true },
+    }, (current) => Dashboard.quizFields(current, []));
+    panel.querySelector('form').dispatchEvent(new Event('input'));
+    assert.equal(saved.value.showEndingForCompleted, true);
+    assert.equal(saved.value.questions[0].prompt, '문제');
+    assert.equal(saved.layout, 'quiz-v4:1');
   });
 });
 

@@ -165,6 +165,13 @@ hints with owner-bound controls and private answer modals. Starts are limited to
 once per minute per guild/member, surviving restarts; rejected starts
 privately show the remaining time without resetting the cooldown or active quiz.
 Changing settings invalidates active attempts.
+The **Ending** section includes **완주한 회원에게 엔딩 바로 표시**, off by default.
+When enabled, already-qualified members invoking `/퀴즈` see the current ending
+body/image immediately, without question buttons or the start cooldown. This
+display adds no attempt, completion row/log or reward and leaves existing
+sessions untouched. Turning it off restores normal quiz starts. Legacy settings
+and drafts retain off unless the saved server setting is already on.
+Deploy the matching backend before this toggle; no schema migration is required.
 The bot permanently records one reward per guild/member, even across retries,
 configuration changes or leaving/rejoining. A deliberate full experience reset
 also clears these claims. The confirmation summary does not display answer keys.

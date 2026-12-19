@@ -3485,7 +3485,11 @@ export class Dashboard {
     }
     if (section === 'quiz') {
       initial.ending ??= { content: t('quizEndingDefault') };
+      if (!Object.hasOwn(initial, 'showEndingForCompleted')) initial.showEndingForCompleted = false;
       if (!Object.hasOwn(current, 'ending')) current.ending = clone(initial.ending);
+      if (!Object.hasOwn(current, 'showEndingForCompleted')) {
+        current.showEndingForCompleted = initial.showEndingForCompleted;
+      }
     }
     const legacySlotDraft = section === 'games' && saved?.value?.slots
       && (current.slots.mode !== 'reels'
@@ -3898,6 +3902,10 @@ export class Dashboard {
     const duration = numeric('quizHintDuration', value.hintDurationSeconds, 1, 120);
     const xp = numeric('quizRewardXp', value.rewardXp, 0, 1000000);
     const ending = value.ending ?? { content: t('quizEndingDefault') };
+    const showEndingForCompleted = toggle(
+      'quizShowEndingForCompleted',
+      value.showEndingForCompleted ?? false,
+    );
     const endingContent = field('quiz-ending-content', ending.content, {
       type: 'textarea', label: t('quizEndingContent'), maxlength: 4096,
     });
@@ -3907,6 +3915,7 @@ export class Dashboard {
     const endingNode = element('fieldset', {}, [
       element('legend', { text: t('quizEnding') }), p('quizEndingHelp', 'or-muted'),
       endingContent.node, endingImage.node,
+      showEndingForCompleted.node, p('quizShowEndingForCompletedHelp', 'or-muted'),
     ]);
     const selectable = roles.map((role) => ({
       ...role, dangerous: role.dangerous || role.productRegistered,
@@ -3953,7 +3962,7 @@ export class Dashboard {
     }
     value.questions.forEach(appendQuestion);
     return {
-      draftLayout: `quiz-v3:${value.questions.length}`,
+      draftLayout: `quiz-v4:${value.questions.length}`,
       nodes: [
         p('quizHelp'), p('quizRewardHelp'), p('quizHintHelp'), enabled.node, hintLimit.node, duration.node,
         xp.node, rewardRoles.node, p('quizRoleHelp', 'or-muted'),
@@ -3962,6 +3971,7 @@ export class Dashboard {
       ],
       read: () => ({
         enabled: enabled.read(),
+        showEndingForCompleted: showEndingForCompleted.read(),
         hintLimit: hintLimit.read(),
         hintDurationSeconds: duration.read(),
         rewardXp: xp.read(),
@@ -3986,6 +3996,7 @@ export class Dashboard {
         p('quizSaveHelp'),
         pairs([
           ['enabled', t(next.enabled ? 'enabled' : 'disabled')],
+          ['quizShowEndingForCompleted', t(next.showEndingForCompleted ? 'enabled' : 'disabled')],
           ['quizQuestionCount', number(next.questions.length)],
           ['quizHintLimit', number(next.hintLimit)],
           ['quizHintDuration', number(next.hintDurationSeconds)],

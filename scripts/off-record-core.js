@@ -299,8 +299,10 @@ export function validQuizSettings(value) {
   const validImage = (item) => !Object.hasOwn(item, 'imageUrl')
     || (validText(item.imageUrl, 2048) && embedUrl(item.imageUrl) !== null);
   return value !== null && typeof value === 'object'
-    && Object.keys(value).filter((key) => key !== 'ending').sort().join(',') === 'enabled,hintDurationSeconds,hintLimit,questions,rewardRoleIds,rewardXp'
+    && Object.keys(value).filter((key) => !['ending', 'showEndingForCompleted'].includes(key)).sort().join(',') === 'enabled,hintDurationSeconds,hintLimit,questions,rewardRoleIds,rewardXp'
     && typeof value.enabled === 'boolean'
+    && (!Object.hasOwn(value, 'showEndingForCompleted')
+      || typeof value.showEndingForCompleted === 'boolean')
     && Number.isSafeInteger(value.hintLimit) && value.hintLimit >= 0 && value.hintLimit <= 20
     && Number.isSafeInteger(value.hintDurationSeconds)
     && value.hintDurationSeconds >= 1 && value.hintDurationSeconds <= 120

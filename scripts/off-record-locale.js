@@ -285,6 +285,8 @@ const ko = {
   quizEndingImage: '엔딩 이미지 URL (선택)',
   quizEndingDefault: '퀴즈를 모두 완료했습니다!',
   quizEndingHelp: '마지막 문제를 맞히면 정답 개수 대신 제목 없는 엔딩을 표시해요. 본문은 최대 4,096자이며, 본문이나 이미지 중 하나는 필요해요. 보상은 기존처럼 한 번만 지급돼요.',
+  quizShowEndingForCompleted: '완주한 회원에게 엔딩 바로 표시',
+  quizShowEndingForCompletedHelp: '켜면 이미 퀴즈를 완주한 회원이 /퀴즈를 다시 사용할 때 현재 설정된 엔딩을 바로 보여줘요. 엔딩만 보는 경우 도전 횟수·완수 기록·보상·로그는 추가하지 않아요. 끄면 기존처럼 퀴즈를 다시 시작할 수 있어요.',
   quizAnswer: '정답',
   quizHint: '힌트 (선택)',
   quizAddQuestion: '문제 추가',
