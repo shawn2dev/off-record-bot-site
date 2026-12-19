@@ -151,7 +151,7 @@ internally even if an old command is still visible.
 Deploy with the schema-22 bot/API and re-register guild slash commands before use.
 Quizzes start disabled. Discord uses public questions, endings and disappearing
 hints with owner-bound controls and private answer modals. Starts are limited to
-once per three minutes per guild/member, surviving restarts; rejected starts
+once per minute per guild/member, surviving restarts; rejected starts
 privately show the remaining time without resetting the cooldown or active quiz.
 Changing settings invalidates active attempts.
 The bot permanently records one reward per guild/member, even across retries,
