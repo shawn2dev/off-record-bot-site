@@ -4,8 +4,9 @@ import SantaAudio from '../scripts/off-record-santa-audio.js';
 
 function fakeContext(state = 'running') {
   const parameter = () => ({
-    setValueAtTime() {},
-    exponentialRampToValueAtTime() {},
+    values: [], ramps: [],
+    setValueAtTime(value, at) { this.values.push([value, at]); },
+    exponentialRampToValueAtTime(value, at) { this.ramps.push([value, at]); },
   });
   return {
     state, currentTime: 0, destination: {}, oscillators: [], resumes: 0,
@@ -15,7 +16,8 @@ function fakeContext(state = 'running') {
     createOscillator() {
       const oscillator = {
         frequency: parameter(), connect() {}, disconnect() {},
-        start() {}, stop() {},
+        start(at) { this.startedAt = at; },
+        stop(at) { this.stoppedAt = at; },
       };
       this.oscillators.push(oscillator);
       return oscillator;
@@ -53,6 +55,24 @@ test('gesture unlocking can resume again and mute/pause remove voices and the si
   assert.equal(context.state, 'closed');
 });
 
+test('Jingle Bells synthesis preserves the recognizable opening pitches and longer held notes', async () => {
+  const context = fakeContext();
+  const audio = new SantaAudio(assert.fail, () => context);
+  try {
+    await audio.play();
+    for (let index = 0; index < 11; index += 1) {
+      context.currentTime = audio.nextNote - 0.1;
+      audio.schedule();
+    }
+    const melody = context.oscillators.filter((node) => node.type === 'triangle');
+    const pitches = melody.map((node) => Math.round(69 + 12 * Math.log2(node.frequency.values[0][0] / 440)));
+    assert.deepEqual(pitches, [76, 76, 76, 76, 76, 76, 76, 79, 72, 74, 76, 77]);
+    const quarter = melody[1].startedAt - melody[0].startedAt;
+    assert.ok(Math.abs((melody[3].startedAt - melody[2].startedAt) - quarter * 2) < 1e-8);
+    assert.ok(Math.abs((melody[11].startedAt - melody[10].startedAt) - quarter * 4) < 1e-8);
+  } finally { await audio.destroy(); }
+});
+
 test('repeated effects are throttled, simultaneous voices are capped, and endings leave no music timer', async () => {
   const context = fakeContext();
   const audio = new SantaAudio(assert.fail, () => context);
@@ -71,9 +91,35 @@ test('repeated effects are throttled, simultaneous voices are capped, and ending
     await audio.play();
     audio.end(true);
     assert.equal(audio.timer, null);
-    assert.ok(audio.voices.size > 0 && audio.voices.size <= 5);
+    assert.ok(audio.voices.size > 0 && audio.voices.size <= 24);
   } finally { await audio.destroy(); }
   assert.equal(audio.voices.size, 0);
+});
+
+test('failure descends with an impact while success rises into a chord, and both stop music', async () => {
+  for (const success of [false, true]) {
+    const context = fakeContext();
+    const audio = new SantaAudio(assert.fail, () => context);
+    try {
+      await audio.play();
+      const music = [...context.oscillators];
+      audio.end(success);
+      const ending = context.oscillators.slice(music.length);
+      assert.equal(audio.timer, null);
+      assert.ok(music.every((node) => node.stoppedAt === undefined));
+      const melody = ending.filter((node) => node.type === 'triangle');
+      const pitches = melody.map((node) => node.frequency.values[0][0]);
+      assert.equal(pitches.length, 4);
+      assert.ok(pitches.slice(1).every((hz, index) => (success ? hz > pitches[index] : hz < pitches[index])));
+      assert.equal(ending.some((node) => node.type === 'square'), !success);
+      assert.equal(ending.some((node) => node.type === 'sine'), success);
+      assert.ok(Math.max(...ending.map((node) => node.stoppedAt)) >= 0.9);
+      await audio.setMuted(true);
+      audio.end(success);
+      assert.equal(context.oscillators.length, music.length + ending.length);
+      assert.equal(audio.voices.size, 0);
+    } finally { await audio.destroy(); }
+  }
 });
 
 test('a late audio unlock cannot restart music after pause or disposal', async () => {

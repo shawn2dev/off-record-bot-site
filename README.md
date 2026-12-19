@@ -67,12 +67,18 @@ full attempt histories. Each start/finish follows existing live membership
 checks; ranking names do not add per-row Discord calls. Its modules are
 lazy-loaded only after that check. Dashboard pages load none of the game
 modules, image or game-specific stylesheet.
-Original BGM and gift, Rudolph, bomb and ending effects use Web Audio synthesis,
-with no downloaded audio or extra server requests. A player gesture unlocks
+The BGM synthesizes an original arrangement of the public-domain
+[Jingle Bells melody](https://www.loc.gov/item/2023812429/), with beat-based
+phrasing and bass accompaniment, not a modern commercial recording.
+Gift, Rudolph and bomb effects, a descending failure cue and a rising success
+fanfare also use Web Audio synthesis, with no downloaded audio or extra server requests.
+A player gesture unlocks
 audio before the start request. The sound button mutes both music and effects.
 An unsupported or blocked audio context produces a visible warning without
 preventing silent play. Voices are capped at 24 with per-effect throttling.
 Pause/backgrounding stops scheduled audio; logout/disposal also closes the context.
+The ending heading receives focus while records save, so disabling the restart
+button does not move focus outside the game and cut off the ending cue.
 
 Physics uses fixed 60 Hz ticks, swept collision detection, normalized diagonal
 movement and a 480-projectile cap. Moving focus outside the game, hiding the

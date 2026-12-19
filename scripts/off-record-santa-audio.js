@@ -1,5 +1,24 @@
-const MELODY = [76, 79, 83, 79, 74, 78, 81, 78, 72, 76, 79, 83, 74, 78, 81, 86];
-const BASS = [52, 50, 48, 47];
+// MIDI pitch and beat pairs for the public-domain Jingle Bells refrain.
+const MELODY = [
+  [76, 1], [76, 1], [76, 2],
+  [76, 1], [76, 1], [76, 2],
+  [76, 1], [79, 1], [72, 1], [74, 1],
+  [76, 4],
+  [77, 1], [77, 1], [77, 1], [77, 1],
+  [77, 1], [76, 1], [76, 1], [76, 0.5], [76, 0.5],
+  [76, 1], [74, 1], [74, 1], [76, 1],
+  [74, 2], [79, 2],
+  [76, 1], [76, 1], [76, 2],
+  [76, 1], [76, 1], [76, 2],
+  [76, 1], [79, 1], [72, 1], [74, 1],
+  [76, 4],
+  [77, 1], [77, 1], [77, 1], [77, 1],
+  [77, 1], [76, 1], [76, 1], [76, 0.5], [76, 0.5],
+  [79, 1], [79, 1], [77, 1], [74, 1],
+  [72, 4],
+];
+const BASS = [48, 48, 48, 48, 53, 48, 55, 55, 48, 48, 48, 48, 53, 48, 55, 48];
+const BEAT_SECONDS = 60 / 132;
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
 export default class SantaAudio {
@@ -90,12 +109,14 @@ export default class SantaAudio {
     const now = this.context.currentTime;
     if (this.nextNote < now - 0.25) this.nextNote = now;
     while (this.nextNote < now + 0.15) {
-      this.tone(frequency(MELODY[this.note % MELODY.length]), 0.16, 0.07, 'triangle', this.nextNote);
-      if (this.note % 4 === 0) {
-        this.tone(frequency(BASS[Math.floor(this.note / 4) % BASS.length]), 0.65, 0.09, 'sine', this.nextNote);
+      const [pitch, beats] = MELODY[this.note % MELODY.length];
+      this.tone(frequency(pitch), beats * BEAT_SECONDS * 0.85, 0.09, 'triangle', this.nextNote);
+      if (this.beat % 4 === 0) {
+        this.tone(frequency(BASS[Math.floor(this.beat / 4) % BASS.length]), BEAT_SECONDS * 2.8, 0.07, 'sine', this.nextNote);
       }
       this.note += 1;
-      this.nextNote += 0.22;
+      this.beat += beats;
+      this.nextNote += beats * BEAT_SECONDS;
     }
   }
 
@@ -104,6 +125,7 @@ export default class SantaAudio {
     if (!(await this.unlock()) || !this.playing || this.muted || this.timer !== null) return;
     this.nextNote = this.context.currentTime;
     this.note = 0;
+    this.beat = 0;
     this.schedule();
     this.timer = setInterval(() => this.schedule(), 100);
   }
@@ -137,12 +159,27 @@ export default class SantaAudio {
 
   end(success) {
     this.pause();
-    this.effect('hit');
     if (this.destroyed || this.muted || !this.context || this.context.state !== 'running') return;
-    const notes = success ? [72, 76, 79, 84] : [64, 60, 55, 52];
+    if (!success) this.effect('hit');
+    const now = this.context.currentTime;
+    const notes = success ? [72, 76, 79, 84] : [64, 60, 55, 48];
     notes.forEach((note, index) => {
-      this.tone(frequency(note), 0.25, 0.1, 'triangle', this.context.currentTime + 0.18 + index * 0.13);
+      const last = index === notes.length - 1;
+      const hz = frequency(note);
+      this.tone(
+        hz,
+        last ? 0.55 : 0.18,
+        0.12,
+        'triangle',
+        now + (success ? 0 : 0.18) + index * (success ? 0.12 : 0.16),
+        last && !success ? hz * 0.7 : hz,
+      );
     });
+    if (success) {
+      [60, 64, 67].forEach((note) => {
+        this.tone(frequency(note), 0.55, 0.05, 'sine', now + 0.36);
+      });
+    }
   }
 
   async destroy() {

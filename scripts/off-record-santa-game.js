@@ -371,12 +371,12 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     overlay.innerHTML = `
       <div class="or-santa-ending-art"><img src="${success ? SANTA_MEDIA.success : SANTA_MEDIA.failure}" alt="${t('santaOriginalArt')}" decoding="async"></div>
       <div class="or-santa-ending-copy"><span class="or-santa-eyebrow">${t(success ? 'santaSuccessLabel' : 'santaFailureLabel')}</span>
-      <h3>${t(success ? 'santaSuccessTitle' : 'santaFailureTitle')}</h3>
+      <h3 tabindex="-1">${t(success ? 'santaSuccessTitle' : 'santaFailureTitle')}</h3>
       <p>${t(success ? 'santaSuccessBody' : 'santaFailureBody')}</p>
       <p class="or-santa-ending-time">${t('santaSurvivalTime')} <strong>${formatSurvivalTime(game.elapsed)}</strong></p>
       <p class="or-santa-ending-rank" aria-live="polite">${t('santaSaving')}</p>
       <button type="button" data-santa-action="start">${t('santaRestart')}</button></div>`;
-    overlay.querySelector('button').focus({ preventScroll: true });
+    overlay.querySelector('h3').focus({ preventScroll: true });
     pendingScore = { key: run.id, elapsedMs: Math.floor(game.elapsed * 1000) };
     saveScore();
   }
