@@ -287,6 +287,10 @@ body .santa-game .off-record .or-santa-game .or-santa-ending-art img {
   white-space: pre-line;
 }
 
+.santa-game .off-record .or-santa-ending-copy > [data-santa-action="start"] {
+  margin-top: 12px;
+}
+
 .santa-game .off-record .or-santa-reward {
   padding: 14px;
   margin: 16px 0;
