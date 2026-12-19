@@ -51,14 +51,13 @@ The top-right timer
 counts active simulated play only. There is no notification or automatic ending
 at three minutes: a hit before 180 seconds fails, while a hit at or after
 180 seconds shows the success ending.
-The provided original Santa illustration appears in the introduction, boss
-portrait and, temporarily, both endings with different dialogue. Separate
-angry/smiling capture illustrations are deferred until actual image files are
-available. The local 1199-by-1312 JPEG preserves the original composition and
-avoids an expiring Discord attachment URL. It adds approximately 467 KiB on the
-first uncached visit; all appearances reuse the same image.
+The supplied portrait, success and failure illustrations are separate local
+768-by-840 JPEGs, avoiding expiring attachment URLs. The portrait adds about
+230 KiB on first load and is reused in the introduction and boss frame.
+Only the applicable ending loads its additional roughly 230 KiB illustration.
+Endings keep the full image inside the existing responsive frame.
 
-The simulation runs locally without gameplay polling or XP/role payouts.
+The simulation runs locally without gameplay polling.
 Beyond existing authentication and one membership request on entry, each round
 adds one `POST /api/santa/runs` before play and one `POST /api/santa/results`
 after a hit. The result response includes the top 20 and the player's own
@@ -71,7 +70,19 @@ departed members are excluded until they rejoin.
 Both requests include `rulesVersion: 2`. The three-minute release resets only
 Santa runs and bests after a protected database backup; XP and quiz records are
 unaffected. Old clients are rejected with an explicit hard-refresh instruction.
-Deploy the schema-24 bot/API before publishing the game. Server-started runs
+Deploy the schema-25 bot/API before publishing this reward-enabled frontend.
+The first new successful result after this update awards 1,225 XP and role
+`1583495223873376358` once per guild/member, including existing winners who
+successfully play again. Historical scores alone are not rewarded or reset.
+The score, XP ledger, reward claim and pending role work commit atomically.
+Identical result retries report the same award; later successful runs never
+pay again. The role uses the existing durable queue and displays its server
+name as red-to-green gradient text, not a Discord mention. Pending delivery
+is explicitly labeled; the optional reward-status button retries the same
+result without re-awarding XP or polling. Once delivered or already present,
+manual role removal is respected across restarts and later wins.
+
+Server-started runs
 expire after 24 hours; a new round invalidates the member's earlier tab.
 Unchanged start/result retries are idempotent. Server elapsed-time bounds and
 normal authenticated write limits reject obvious inflation and changed replays,

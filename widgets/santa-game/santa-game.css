@@ -284,6 +284,41 @@ body .santa-game .off-record .or-santa-game .or-santa-ending-art img {
 
 .santa-game .off-record .or-santa-ending-copy p {
   font-size: 12px;
+  white-space: pre-line;
+}
+
+.santa-game .off-record .or-santa-reward {
+  padding: 14px;
+  margin: 16px 0;
+  background: #101525;
+  border: 1px solid #e6a1a555;
+  border-radius: 12px;
+}
+
+.santa-game .off-record .or-santa-reward[hidden] {
+  display: none;
+}
+
+.santa-game .off-record .or-santa-reward h4 {
+  margin: 0 0 10px;
+  color: #fff0e9;
+}
+
+.santa-game .off-record .or-santa-reward strong {
+  color: #f8e4ba;
+  font-size: 18px;
+}
+
+.santa-game .off-record .or-santa-reward-role {
+  color: transparent;
+  font-weight: 700;
+  background: linear-gradient(90deg, #ff5268, #48d68a);
+  background-clip: text;
+}
+
+.santa-game .off-record .or-santa-reward-status {
+  display: block;
+  color: #bfb7cb;
 }
 
 .santa-game .off-record .or-santa-ending-time {
@@ -310,6 +345,10 @@ body .santa-game .off-record .or-santa-game .or-santa-ending-time strong {
   flex: 1 1 260px;
   margin: 0;
   font-size: 12px;
+}
+
+.santa-game .off-record .or-santa-reward p + p {
+  margin-top: 8px;
 }
 
 body .santa-game .off-record .or-santa-game .or-santa-toolbar button {

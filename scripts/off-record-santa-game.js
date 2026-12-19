@@ -251,6 +251,37 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     });
     rankings.querySelector('table').hidden = data.items.length === 0;
     rankings.querySelector('.or-santa-ranking-empty').hidden = data.items.length !== 0;
+    const reward = overlay.querySelector('.or-santa-reward');
+    if (data.reward === undefined) throw new ApiError('error');
+    if (data.reward?.state === 'awarded') {
+      const grant = data.reward;
+      if (game.outcome !== 'success' || !Number.isSafeInteger(grant.xp) || grant.xp <= 0
+        || typeof grant.roleName !== 'string' || !grant.roleName
+        || !/^\d{17,20}$/.test(grant.roleId) || typeof grant.rolePending !== 'boolean') {
+        throw new ApiError('error');
+      }
+      reward.innerHTML = `<h4>${t('santaFirstReward')}</h4>
+        <p>${t('santaRewardXp')} <strong></strong> ${t('santaRewardGranted')}</p>
+        <p><span class="or-santa-reward-role"></span> ${t('santaRewardRole')}
+        <span class="or-santa-reward-status"></span></p>`;
+      reward.querySelector('strong').textContent = `${grant.xp.toLocaleString('ko-KR')}xp`;
+      const role = reward.querySelector('.or-santa-reward-role');
+      role.textContent = grant.roleName;
+      role.dataset.roleId = grant.roleId;
+      reward.querySelector('.or-santa-reward-status').textContent = t(
+        grant.rolePending ? 'santaRewardRolePending' : 'santaRewardGranted',
+      );
+      if (grant.rolePending) {
+        const check = document.createElement('button');
+        check.type = 'button';
+        check.dataset.santaAction = 'ranking-retry';
+        check.textContent = t('santaRewardCheck');
+        reward.append(check);
+      }
+      reward.hidden = false;
+    } else if (data.reward !== null && data.reward.state !== 'already') {
+      throw new ApiError('error');
+    }
   }
 
   async function saveScore() {
@@ -265,7 +296,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
       const data = await finishRun(pendingScore.key, pendingScore.elapsedMs);
       if (version !== round || state === 'destroyed') return;
       renderRankings(data);
-      pendingScore = null;
+      if (data.reward?.state !== 'awarded' || !data.reward.rolePending) pendingScore = null;
     } catch (error) {
       if (version !== round || state === 'destroyed') return;
       requestError(error, 'santaSaveFailed');
@@ -375,6 +406,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
       <p>${t(success ? 'santaSuccessBody' : 'santaFailureBody')}</p>
       <p class="or-santa-ending-time">${t('santaSurvivalTime')} <strong>${formatSurvivalTime(game.elapsed)}</strong></p>
       <p class="or-santa-ending-rank" aria-live="polite">${t('santaSaving')}</p>
+      <section class="or-santa-reward" aria-live="polite" hidden></section>
       <button type="button" data-santa-action="start">${t('santaRestart')}</button></div>`;
     overlay.querySelector('h3').focus({ preventScroll: true });
     pendingScore = { key: run.id, elapsedMs: Math.floor(game.elapsed * 1000) };

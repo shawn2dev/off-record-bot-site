@@ -103,6 +103,7 @@ export function ledgerKind(kind) {
     forum_reward: 'ledgerForumReward',
     forum_revoke: 'ledgerForumRevoke',
     quiz_reward: 'ledgerQuizReward',
+    santa_reward: 'ledgerSantaReward',
     reset: 'ledgerReset',
     legacy: 'ledgerLegacy',
     rounding: 'ledgerRounding',
