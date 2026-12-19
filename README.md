@@ -2,7 +2,7 @@
 
 ## Santa survival mini-game
 
-The separate `/events/santa` page hosts a keyboard-only Canvas bullet-hell game,
+The separate `/events/santa` page hosts a Canvas bullet-hell game,
 not a dashboard navigation route. In da.live, add a standalone normal link to
 `/widgets/santa-game/santa-game.html` in the page body, then preview and publish
 the content. The existing widget autoblock loads its HTML, CSS and JavaScript;
@@ -18,7 +18,15 @@ separate AEM preview host, explicitly allow its full game URL and origin too.
 These are exact allowlists, not wildcards. The dashboard client still requires
 its root path; only the separate game client supplies its own return path.
 
-Use arrow keys to flee as a gift thief. Aimed gift-box fans, side crossfire,
+Use arrow keys or touch/pen drag to flee as a gift thief. Drag anywhere on the
+running canvas for relative movement, without jumping to the finger position.
+Touch targets use the same normalized speed and arena bounds as the keyboard;
+nearby targets do not overshoot. Only one primary pointer controls movement.
+Lifting/canceling the pointer or pausing clears movement; capture keeps a drag
+consistent outside the canvas. Only the canvas suppresses native touch scrolling,
+so the surrounding page remains scrollable. The pause button works on mobile.
+
+Aimed gift-box fans, side crossfire,
 curtains, rotating rings, telegraphed Rudolph charges and radial gift bombs
 intensify to very difficult around three minutes. Rudolph targets the player's
 warned position, including corners, while leaving adjacent escape lanes.

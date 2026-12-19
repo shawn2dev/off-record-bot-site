@@ -82,6 +82,28 @@ test('difficulty is very hard at three minutes and continues accelerating afterw
   assert.ok(difficultyAt(300).speed > difficultyAt(240).speed);
 });
 
+test('touch targets move at keyboard speed without teleporting or overshooting a nearby point', () => {
+  const keyboard = isolatedGame();
+  const touch = isolatedGame();
+  const start = { ...touch.player };
+  const target = { x: start.x + 200, y: start.y - 200 };
+  for (let tick = 0; tick < 30; tick += 1) {
+    keyboard.step({ x: 1, y: -1 });
+    touch.step({ target });
+  }
+  assert.ok(Math.abs(touch.player.x - keyboard.player.x) < 1e-8);
+  assert.ok(Math.abs(touch.player.y - keyboard.player.y) < 1e-8);
+  assert.ok(Math.abs(Math.hypot(touch.player.x - start.x, touch.player.y - start.y) - 132.5) < 1e-8);
+  const nearby = { x: touch.player.x + 0.1, y: touch.player.y - 0.2 };
+  touch.step({ target: nearby });
+  assert.deepEqual(touch.player, nearby);
+  touch.step({ target: nearby });
+  assert.deepEqual(touch.player, nearby);
+  const released = { ...touch.player };
+  touch.step();
+  assert.deepEqual(touch.player, released);
+});
+
 test('Rudolph warns before targeting the exact player position, including both corners', () => {
   for (const x of [18, 360, 702]) {
     const game = isolatedGame();

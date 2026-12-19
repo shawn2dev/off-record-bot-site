@@ -32,6 +32,13 @@ export function formatSurvivalRecord(milliseconds) {
   return formatSurvivalTime(milliseconds / 1000);
 }
 
+export function clampPlayerPosition({ x, y }) {
+  return {
+    x: Math.max(18, Math.min(ARENA.width - 18, x)),
+    y: Math.max(ARENA.ceiling, Math.min(ARENA.height - 22, y)),
+  };
+}
+
 function impactFraction(start, end, projectile) {
   const x = start.x - projectile.previousX;
   const y = start.y - projectile.previousY;
@@ -186,15 +193,16 @@ export class SantaGame {
     this.events.length = 0;
     if (this.outcome) return;
     const start = { ...this.player };
-    const length = Math.hypot(input.x, input.y) || 1;
-    this.player.x = Math.max(18, Math.min(
-      ARENA.width - 18,
-      start.x + (input.x / length) * 265 * TICK_SECONDS,
-    ));
-    this.player.y = Math.max(ARENA.ceiling, Math.min(
-      ARENA.height - 22,
-      start.y + (input.y / length) * 265 * TICK_SECONDS,
-    ));
+    const stride = 265 * TICK_SECONDS;
+    const direction = input.target ? {
+      x: (input.target.x - start.x) / stride,
+      y: (input.target.y - start.y) / stride,
+    } : input;
+    const length = Math.max(1, Math.hypot(direction.x, direction.y));
+    Object.assign(this.player, clampPlayerPosition({
+      x: start.x + (direction.x / length) * stride,
+      y: start.y + (direction.y / length) * stride,
+    }));
     const difficulty = difficultyAt(this.elapsed);
     if (this.elapsed >= this.nextGift) {
       this.gifts(difficulty);

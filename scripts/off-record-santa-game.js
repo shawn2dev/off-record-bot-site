@@ -1,6 +1,7 @@
 import { t } from './off-record-locale.js';
 import {
   ARENA, TICK_SECONDS, SantaGame, formatSurvivalTime, formatSurvivalRecord,
+  clampPlayerPosition,
 } from './off-record-santa-engine.js';
 import SANTA_MEDIA from './off-record-santa-media.js';
 import { randomKey } from './off-record-auth.js';
@@ -194,6 +195,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
   let run = null;
   let pendingScore = null;
   let saving = false;
+  let pointer = null;
   const audio = new SantaAudio((error) => {
     // eslint-disable-next-line no-console
     console.error('Santa audio failed.', { name: error.name, message: error.message });
@@ -342,10 +344,18 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     if (clock.textContent !== time) clock.textContent = time;
   }
 
+  function releaseTouch() {
+    if (!pointer) return;
+    const { id } = pointer;
+    pointer = null;
+    if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+  }
+
   function stopFrame() {
     if (frameId !== null) cancelAnimationFrame(frameId);
     frameId = null;
     keys.clear();
+    releaseTouch();
     previous = null;
     accumulator = 0;
   }
@@ -401,6 +411,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
       game.step({
         x: Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')),
         y: Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp')),
+        target: pointer?.target,
       });
       game.events.forEach((kind) => audio.effect(kind));
       accumulator -= TICK_SECONDS;
@@ -459,6 +470,34 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     }
   }
 
+  canvas.addEventListener('pointerdown', (event) => {
+    if (state !== 'running' || pointer || !event.isPrimary
+      || !['touch', 'pen'].includes(event.pointerType)) return;
+    event.preventDefault();
+    canvas.focus({ preventScroll: true });
+    keys.clear();
+    pointer = {
+      id: event.pointerId, x: event.clientX, y: event.clientY, target: { ...game.player },
+    };
+    canvas.setPointerCapture(event.pointerId);
+  }, { signal });
+  canvas.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== pointer?.id) return;
+    event.preventDefault();
+    const bounds = canvas.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    pointer.target = clampPlayerPosition({
+      x: pointer.target.x + ((event.clientX - pointer.x) / bounds.width) * ARENA.width,
+      y: pointer.target.y + ((event.clientY - pointer.y) / bounds.height) * ARENA.height,
+    });
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+  }, { signal });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((type) => {
+    canvas.addEventListener(type, (event) => {
+      if (event.pointerId === pointer?.id) releaseTouch();
+    }, { signal });
+  });
   root.addEventListener('click', (event) => {
     const action = event.target.closest('[data-santa-action]')?.dataset.santaAction;
     if (action === 'start') {
