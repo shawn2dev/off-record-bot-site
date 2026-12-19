@@ -68,7 +68,7 @@ checks; ranking names do not add per-row Discord calls. Its modules are
 lazy-loaded only after that check. Dashboard pages load none of the game
 modules, image or game-specific stylesheet.
 The BGM synthesizes an original arrangement of the public-domain
-[Jingle Bells melody](https://www.loc.gov/item/2023812429/), with beat-based
+[Jingle Bells melody](https://www.loc.gov/item/2023812429/), with 168 BPM beat-based
 phrasing and bass accompaniment, not a modern commercial recording.
 Gift, Rudolph and bomb effects, a descending failure cue and a rising success
 fanfare also use Web Audio synthesis, with no downloaded audio or extra server requests.

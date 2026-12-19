@@ -68,6 +68,7 @@ test('Jingle Bells synthesis preserves the recognizable opening pitches and long
     const pitches = melody.map((node) => Math.round(69 + 12 * Math.log2(node.frequency.values[0][0] / 440)));
     assert.deepEqual(pitches, [76, 76, 76, 76, 76, 76, 76, 79, 72, 74, 76, 77]);
     const quarter = melody[1].startedAt - melody[0].startedAt;
+    assert.ok(quarter < 0.4, 'BGM should play faster than 150 BPM');
     assert.ok(Math.abs((melody[3].startedAt - melody[2].startedAt) - quarter * 2) < 1e-8);
     assert.ok(Math.abs((melody[11].startedAt - melody[10].startedAt) - quarter * 4) < 1e-8);
   } finally { await audio.destroy(); }
