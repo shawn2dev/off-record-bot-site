@@ -65,7 +65,7 @@ test('gesture unlocking can resume again and mute/pause remove voices and the si
   assert.equal(context.state, 'closed');
 });
 
-test('the 180 BPM song plays the full verse and chorus before restarting, including the phrase rest', async () => {
+test('the 200 BPM song plays the full verse and chorus before restarting, including the phrase rest', async () => {
   const context = fakeContext();
   const audio = new SantaAudio(assert.fail, () => context);
   try {
@@ -82,7 +82,7 @@ test('the 180 BPM song plays the full verse and chorus before restarting, includ
     const pitches = melody.map((node) => Math.round(69 + 12 * Math.log2(node.frequency.values[0][0] / 440)));
     assert.deepEqual(pitches.slice(0, 4), [67, 76, 74, 72]);
     const quarter = melody[1].startedAt - melody[0].startedAt;
-    assert.ok(Math.abs(quarter - 1 / 3) < 1e-8, 'BGM should play at 180 BPM');
+    assert.ok(Math.abs(quarter - 0.3) < 1e-8, 'BGM should play at 200 BPM');
     const pitchAtBeat = (beat) => {
       const index = melody.findIndex((node) => Math.abs(node.startedAt - beat * quarter) < 1e-8);
       return index === -1 ? null : pitches[index];
@@ -92,7 +92,7 @@ test('the 180 BPM song plays the full verse and chorus before restarting, includ
       [76, 76, 76, 76, 76, 76, 76, 79, 72, 74]);
     assert.equal(pitchAtBeat(124), 72, 'The chorus should reach its closing tonic');
     assert.equal(pitchAtBeat(128), 67, 'Only the complete song should loop back to the verse');
-    assert.ok(Math.abs(melody.at(-1).startedAt - 128 / 3) < 1e-8);
+    assert.ok(Math.abs(melody.at(-1).startedAt - 38.4) < 1e-8);
     assert.ok(context.oscillators.every((node) => node.frequency.values[0][0] > 0));
   } finally { await audio.destroy(); }
 });

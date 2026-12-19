@@ -40,7 +40,7 @@ const BASS = [
   48, 48, 48, 53, 53, 55, 55, 48, 48, 48, 48, 53, 53, 48, 55, 48,
   48, 48, 48, 48, 53, 48, 55, 55, 48, 48, 48, 48, 53, 48, 55, 48,
 ];
-const BEAT_SECONDS = 60 / 180;
+const BEAT_SECONDS = 60 / 200;
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
 export default class SantaAudio {

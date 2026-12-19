@@ -28,8 +28,10 @@ so the surrounding page remains scrollable. The pause button works on mobile.
 
 Aimed gift-box fans, side crossfire, curtains, rotating rings, telegraphed
 Rudolph charges and radial gift bombs use a gentler half-speed difficulty ramp.
-At three minutes, attack counts, speeds and intervals match the previous
-90-second level. The first gift, Rudolph and bomb attacks begin at 2, 36 and
+The half-speed base ramp reaches the original 90-second stage at three minutes.
+A further 5% attack-pace reduction slows projectile/charge speeds and reduces
+attack frequency proportionally, without changing volley sizes.
+The first gift, Rudolph and bomb attacks begin at 2, 36 and
 90 seconds; shorter warnings and double bombs also arrive later.
 Rudolph targets the player's
 warned position, including corners, while leaving adjacent escape lanes.
@@ -74,8 +76,8 @@ lazy-loaded only after that check. Dashboard pages load none of the game
 modules, image or game-specific stylesheet.
 The BGM synthesizes an original arrangement of the public-domain
 [Jingle Bells melody](https://www.loc.gov/item/2023812429/), with the complete
-verse and refrain at 180 BPM and bass accompaniment, not a modern commercial
-recording. The full 128-beat, approximately 42.7-second instrumental melody loops
+verse and refrain at 200 BPM and bass accompaniment, not a modern commercial
+recording. The full 128-beat, 38.4-second instrumental melody loops
 only after both sections, including the phrase rest before the refrain.
 The verse is checked against this
 [public-domain score](https://ia601508.us.archive.org/12/items/Cantorion_sheet_music_collection/42f1adfea735963984fe8629974a36b0.pdf).

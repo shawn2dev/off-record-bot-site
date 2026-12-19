@@ -3,6 +3,7 @@ export const TICK_SECONDS = 1 / 60;
 export const MAX_PROJECTILES = 480;
 export const SUCCESS_SECONDS = 180;
 const DIFFICULTY_TIME_SCALE = 0.5;
+const ATTACK_PACE = 0.95;
 const PLAYER_RADIUS = 5;
 const PROJECTILE_RADII = {
   deer: 13, bomb: 14, gift: 8, spark: 6,
@@ -15,12 +16,21 @@ export function difficultyAt(seconds) {
   const overtime = Math.max(0, seconds - SUCCESS_SECONDS) / 120;
   const acceleration = 1 + overtime * 0.06;
   return {
-    giftInterval: Math.max(0.16, (1 - progress * 0.62 - frenzy * 0.12) / (1 + overtime * 0.05)),
+    giftInterval: Math.max(
+      0.16,
+      (1 - progress * 0.62 - frenzy * 0.12) / (1 + overtime * 0.05),
+    ) / ATTACK_PACE,
     giftCount: 3 + 2 * Math.floor(progress * 4 + frenzy),
-    speed: (140 + progress * 140 + frenzy * 55) * acceleration,
-    deerInterval: Math.max(1.4, (5 - progress * 2.4 - frenzy * 0.8) / (1 + overtime * 0.04)),
-    deerSpeed: (300 + progress * 150 + frenzy * 50) * acceleration,
-    bombInterval: Math.max(1.8, (6 - progress * 2.8 - frenzy * 0.6) / (1 + overtime * 0.04)),
+    speed: (140 + progress * 140 + frenzy * 55) * acceleration * ATTACK_PACE,
+    deerInterval: Math.max(
+      1.4,
+      (5 - progress * 2.4 - frenzy * 0.8) / (1 + overtime * 0.04),
+    ) / ATTACK_PACE,
+    deerSpeed: (300 + progress * 150 + frenzy * 50) * acceleration * ATTACK_PACE,
+    bombInterval: Math.max(
+      1.8,
+      (6 - progress * 2.8 - frenzy * 0.6) / (1 + overtime * 0.04),
+    ) / ATTACK_PACE,
     burstCount: 12 + Math.floor(progress * 10 + frenzy * 4),
   };
 }
