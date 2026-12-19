@@ -5,6 +5,7 @@ import {
 import SANTA_MEDIA from './off-record-santa-media.js';
 import { randomKey } from './off-record-auth.js';
 import ApiError from './off-record-error.js';
+import SantaAudio from './off-record-santa-audio.js';
 
 const SPRITE_SIZES = { deer: 52, bomb: 47, gift: 32 };
 
@@ -149,8 +150,10 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     <div class="or-santa-toolbar">
       <p id="or-santa-controls"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> ${t('santaControls')}</p>
       <button type="button" class="or-secondary" data-santa-action="pause" disabled>${t('santaPause')}</button>
+      <button type="button" class="or-secondary" data-santa-action="sound" aria-pressed="false">${t('santaSoundOn')}</button>
     </div>
     <p class="or-santa-image-error" role="alert" hidden>${t('santaImageFailed')}</p>
+    <p class="or-santa-audio-error" role="alert" hidden>${t('santaAudioFailed')}</p>
     <p class="or-santa-request-status" role="status" hidden></p>
     <section class="or-santa-rankings" aria-label="${t('santaRankingTitle')}" hidden></section>
     <p class="or-santa-footnote">${t('santaLocalOnly')}</p>`;
@@ -163,6 +166,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
   const pauseButton = root.querySelector('[data-santa-action="pause"]');
   const notice = root.querySelector('.or-santa-request-status');
   const rankings = root.querySelector('.or-santa-rankings');
+  const soundButton = root.querySelector('[data-santa-action="sound"]');
   const controller = new AbortController();
   const { signal } = controller;
   root.addEventListener('error', (event) => {
@@ -190,6 +194,14 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
   let run = null;
   let pendingScore = null;
   let saving = false;
+  const audio = new SantaAudio((error) => {
+    // eslint-disable-next-line no-console
+    console.error('Santa audio failed.', { name: error.name, message: error.message });
+    if (state === 'destroyed') return;
+    root.querySelector('.or-santa-audio-error').hidden = false;
+    soundButton.disabled = true;
+    soundButton.textContent = t('santaSoundUnavailable');
+  });
 
   function startBusy(busy) {
     root.querySelectorAll('[data-santa-action="start"]').forEach((button) => {
@@ -343,6 +355,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     stopFrame();
     pauseButton.disabled = true;
     const success = game.outcome === 'success';
+    audio.end(success);
     overlay.hidden = false;
     overlay.classList.add('or-santa-ending');
     overlay.innerHTML = `
@@ -359,6 +372,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
   }
 
   function pause() {
+    audio.pause();
     if (state !== 'running') return;
     state = 'paused';
     stopFrame();
@@ -376,6 +390,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
       round += 1;
       stopFrame();
       controller.abort();
+      audio.destroy();
       return;
     }
     const delta = previous === null ? 0 : (timestamp - previous) / 1000;
@@ -387,6 +402,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
         x: Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')),
         y: Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp')),
       });
+      game.events.forEach((kind) => audio.effect(kind));
       accumulator -= TICK_SECONDS;
     }
     draw();
@@ -402,12 +418,15 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     overlay.classList.remove('or-santa-ready');
     pauseButton.disabled = false;
     state = 'running';
+    if (document.hidden || !document.hasFocus()) { pause(); return; }
+    audio.play();
     canvas.scrollIntoView({ block: 'center', inline: 'nearest' });
     frameId = requestAnimationFrame(frame);
   }
 
   async function start() {
     if (saving || ['starting', 'running', 'destroyed'].includes(state)) return;
+    audio.pause();
     const previousState = state;
     state = 'starting';
     round += 1;
@@ -443,19 +462,28 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
   root.addEventListener('click', (event) => {
     const action = event.target.closest('[data-santa-action]')?.dataset.santaAction;
     if (action === 'start') {
+      audio.unlock();
       start();
-    } else if (action === 'resume') resume();
-    else if (action === 'pause') pause();
+    } else if (action === 'resume') { audio.unlock(); resume(); } else if (action === 'pause') pause();
     else if (action === 'ranking-retry') saveScore();
+    else if (action === 'sound') {
+      const muted = !audio.muted;
+      audio.setMuted(muted);
+      soundButton.setAttribute('aria-pressed', String(muted));
+      soundButton.textContent = t(muted ? 'santaSoundOff' : 'santaSoundOn');
+    }
   }, { signal });
   root.addEventListener('keydown', (event) => {
     if (arrows.includes(event.key) && state === 'running') {
       event.preventDefault();
       keys.add(event.key);
-    } else if (event.key === 'Escape' && state === 'running') {
+    } else if (event.key === 'Escape' && ['running', 'paused'].includes(state)) {
       event.preventDefault();
-      pause();
-      overlay.querySelector('button').focus({ preventScroll: true });
+      if (event.repeat) return;
+      if (state === 'paused') { audio.unlock(); resume(); } else {
+        pause();
+        overlay.querySelector('button').focus({ preventScroll: true });
+      }
     }
   }, { signal });
   root.addEventListener('keyup', (event) => keys.delete(event.key), { signal });
@@ -480,6 +508,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
       round += 1;
       stopFrame();
       controller.abort();
+      audio.destroy();
     },
   };
 }

@@ -18,11 +18,14 @@ separate AEM preview host, explicitly allow its full game URL and origin too.
 These are exact allowlists, not wildcards. The dashboard client still requires
 its root path; only the separate game client supplies its own return path.
 
-Use arrow keys to flee as a gift thief. Gift-box fans, telegraphed Rudolph
-charges and radial gift bombs gradually intensify, becoming very difficult
-around five minutes. The top-right timer counts active simulated play only.
-There is no notification or automatic ending at five minutes: a hit before
-300 seconds fails, while a hit at or after 300 seconds shows the success ending.
+Use arrow keys to flee as a gift thief. Aimed gift-box fans, side crossfire,
+curtains, rotating rings, telegraphed Rudolph charges and radial gift bombs
+intensify to very difficult around three minutes. Rudolph targets the player's
+warned position, including corners, while leaving adjacent escape lanes.
+Attack speeds continue increasing after three minutes. The top-right timer
+counts active simulated play only. There is no notification or automatic ending
+at three minutes: a hit before 180 seconds fails, while a hit at or after
+180 seconds shows the success ending.
 The provided original Santa illustration appears in the introduction, boss
 portrait and, temporarily, both endings with different dialogue. Separate
 angry/smiling capture illustrations are deferred until actual image files are
@@ -35,10 +38,14 @@ Beyond existing authentication and one membership request on entry, each round
 adds one `POST /api/santa/runs` before play and one `POST /api/santa/results`
 after a hit. The result response includes the top 20 and the player's own
 personal best/rank, including ranks below 20. Both endings show these rankings;
-worse attempts never replace a personal best. Times show milliseconds, and
-exact ties share a rank. Names come from the existing server-nickname cache;
+worse attempts never replace a personal best. All displayed times use whole
+seconds; stored scores keep millisecond precision and exact ties share a rank.
+Names come from the existing server-nickname cache;
 departed members are excluded until they rejoin.
 
+Both requests include `rulesVersion: 2`. The three-minute release resets only
+Santa runs and bests after a protected database backup; XP and quiz records are
+unaffected. Old clients are rejected with an explicit hard-refresh instruction.
 Deploy the schema-24 bot/API before publishing the game. Server-started runs
 expire after 24 hours; a new round invalidates the member's earlier tab.
 Unchanged start/result retries are idempotent. Server elapsed-time bounds and
@@ -52,9 +59,17 @@ full attempt histories. Each start/finish follows existing live membership
 checks; ranking names do not add per-row Discord calls. Its modules are
 lazy-loaded only after that check. Dashboard pages load none of the game
 modules, image or game-specific stylesheet.
+Original BGM and gift, Rudolph, bomb and ending effects use Web Audio synthesis,
+with no downloaded audio or extra server requests. A player gesture unlocks
+audio before the start request. The sound button mutes both music and effects.
+An unsupported or blocked audio context produces a visible warning without
+preventing silent play. Voices are capped at 24 with per-effect throttling.
+Pause/backgrounding stops scheduled audio; logout/disposal also closes the context.
+
 Physics uses fixed 60 Hz ticks, swept collision detection, normalized diagonal
 movement and a 480-projectile cap. Moving focus outside the game, hiding the
-tab, pressing Escape or a long rendering stall pauses both attacks and time.
+tab or a long rendering stall pauses attacks, time and audio. Escape toggles
+pause/resume; holding it does not repeatedly toggle.
 Leaving the page or logging out cancels the animation and input listeners.
 Code publishing, private login allowlist configuration and da.live content
 publishing are separate steps. The game itself is served by AEM, not by the

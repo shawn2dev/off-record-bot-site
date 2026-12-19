@@ -305,6 +305,7 @@ body .santa-game .off-record .or-santa-game .or-santa-ending-time strong {
 }
 
 .santa-game .off-record .or-santa-toolbar p {
+  flex: 1 1 260px;
   margin: 0;
   font-size: 12px;
 }
@@ -363,7 +364,8 @@ body .santa-game .off-record .or-santa-game .or-santa-toolbar button:disabled {
   backdrop-filter: blur(6px);
 }
 
-.santa-game .off-record .or-santa-image-error {
+.santa-game .off-record .or-santa-image-error,
+.santa-game .off-record .or-santa-audio-error {
   color: #ffb6c4;
   font-size: 13px;
 }

@@ -13,8 +13,8 @@ function isolatedGame() {
   return game;
 }
 
-test('one hit fails before five minutes, succeeds exactly at and after it, and freezes the result', () => {
-  for (const [ticks, expected] of [[17999, 'failure'], [18000, 'success'], [27000, 'success']]) {
+test('one hit fails before three minutes, succeeds exactly at and after it, and freezes the result', () => {
+  for (const [ticks, expected] of [[10799, 'failure'], [10800, 'success'], [18000, 'success']]) {
     const game = isolatedGame();
     game.ticks = ticks;
     game.addProjectile('gift', game.player.x, game.player.y, 0, 0);
@@ -27,23 +27,23 @@ test('one hit fails before five minutes, succeeds exactly at and after it, and f
   }
 });
 
-test('surviving the five-minute boundary never ends the game or sets a success notification state', () => {
+test('surviving the three-minute boundary never ends the game or sets a success notification state', () => {
   const game = isolatedGame();
-  game.ticks = 17999;
+  game.ticks = 10799;
   game.step();
-  assert.equal(game.elapsed, 300);
+  assert.equal(game.elapsed, 180);
   assert.equal(game.outcome, null);
   game.step();
   assert.equal(game.outcome, null);
 });
 
-test('swept collisions catch fast bullets and classify an impact before the five-minute boundary correctly', () => {
+test('swept collisions catch fast bullets and classify an impact before the three-minute boundary correctly', () => {
   const game = isolatedGame();
-  game.ticks = 17999;
+  game.ticks = 10799;
   game.addProjectile('gift', game.player.x - 100, game.player.y, 12000, 0);
   game.step();
   assert.equal(game.outcome, 'failure');
-  assert.ok(game.elapsed > 299.98 && game.elapsed < 300);
+  assert.ok(game.elapsed > 179.98 && game.elapsed < 180);
   const miss = isolatedGame();
   miss.addProjectile('gift', miss.player.x - 100, miss.player.y + 20, 12000, 0);
   miss.step();
@@ -66,35 +66,60 @@ test('movement is normalized diagonally and stays inside the playfield below San
   assert.ok(diagonal.player.y < ARENA.height);
 });
 
-test('difficulty ramps monotonically and five-minute gift density is over eight times the opening', () => {
-  const levels = [0, 60, 120, 180, 240, 300, 360].map(difficultyAt);
+test('difficulty is very hard at three minutes and continues accelerating afterward', () => {
+  const levels = [0, 30, 60, 120, 180, 240, 300, 600].map(difficultyAt);
   for (let index = 1; index < levels.length; index += 1) {
     assert.ok(levels[index].giftInterval <= levels[index - 1].giftInterval);
     assert.ok(levels[index].speed >= levels[index - 1].speed);
     assert.ok(levels[index].giftCount >= levels[index - 1].giftCount);
   }
   const initial = levels[0];
-  const fiveMinutes = levels[5];
-  assert.ok((fiveMinutes.giftCount / fiveMinutes.giftInterval)
+  const threeMinutes = levels[4];
+  assert.ok((threeMinutes.giftCount / threeMinutes.giftInterval)
     > (initial.giftCount / initial.giftInterval) * 8);
-  assert.ok(fiveMinutes.speed > initial.speed * 2);
-  assert.deepEqual(difficultyAt(3600), difficultyAt(360));
+  assert.ok(threeMinutes.speed > initial.speed * 2);
+  assert.ok(difficultyAt(240).speed > threeMinutes.speed);
+  assert.ok(difficultyAt(300).speed > difficultyAt(240).speed);
 });
 
-test('Rudolph charges warn first and leave two adjacent lanes including the player lane open', () => {
+test('Rudolph warns before targeting the exact player position, including both corners', () => {
+  for (const x of [18, 360, 702]) {
+    const game = isolatedGame();
+    game.player.x = x;
+    game.deer();
+    assert.equal(game.projectiles.length, 0);
+    assert.equal(game.warnings[0].lanes.length, 6);
+    assert.ok(game.warnings[0].lanes.includes(x));
+    for (let index = 0; index < 30; index += 1) game.step();
+    assert.equal(game.projectiles.length, 0);
+    for (let index = 0; index < 30; index += 1) game.step();
+    assert.equal(game.warnings.length, 0);
+    assert.equal(game.projectiles.filter((item) => item.kind === 'deer').length, 18);
+    assert.ok(game.projectiles.some((item) => item.kind === 'deer' && item.x === x));
+  }
+});
+
+test('gift volleys alternate aimed fans, crossfire, curtains and rotating rings', () => {
   const game = isolatedGame();
-  game.deer();
-  assert.equal(game.projectiles.length, 0);
-  const safeLane = Math.floor(game.player.x / 90);
-  assert.equal(game.warnings[0].lanes.length, 6);
-  assert.ok(!game.warnings[0].lanes.includes((safeLane + 0.5) * 90));
-  for (let index = 0; index < 30; index += 1) game.step();
-  assert.equal(game.projectiles.length, 0);
-  for (let index = 0; index < 30; index += 1) game.step();
-  assert.equal(game.warnings.length, 0);
-  assert.equal(game.projectiles.filter((item) => item.kind === 'deer').length, 18);
+  const signatures = [];
+  for (let pattern = 0; pattern < 4; pattern += 1) {
+    game.projectiles = [];
+    game.gifts(difficultyAt(90));
+    signatures.push(JSON.stringify(game.projectiles.map(({ x, vx, vy }) => [x, vx, vy])));
+  }
+  assert.equal(new Set(signatures).size, 4);
 });
 
+test('standing still in any corner is hit within 25 seconds rather than remaining a safe spot', () => {
+  for (const x of [18, 702]) {
+    for (const y of [150, 818]) {
+      const game = new SantaGame(() => 0.5);
+      game.player = { x, y };
+      for (let tick = 0; tick < 25 * 60 && !game.outcome; tick += 1) game.step();
+      assert.equal(game.outcome, 'failure', `Corner ${x},${y} was safe`);
+    }
+  }
+});
 test('gift bombs explode into radial projectiles and entity caps prevent unbounded growth', () => {
   const game = isolatedGame();
   game.addProjectile('bomb', 360, 250, 0, 0, { fuse: TICK_SECONDS });
@@ -128,8 +153,8 @@ test('full late-game attack scheduling stays bounded during sustained play', () 
 });
 
 test('time labels retain whole minutes above five minutes', () => {
-  assert.equal(formatSurvivalRecord(300123), '05:00.123');
-  assert.equal(formatSurvivalRecord(1001), '00:01.001');
+  assert.equal(formatSurvivalRecord(300123), '05:00');
+  assert.equal(formatSurvivalRecord(1001), '00:01');
   assert.equal(formatSurvivalTime(0), '00:00');
   assert.equal(formatSurvivalTime(299.99), '04:59');
   assert.equal(formatSurvivalTime(300), '05:00');

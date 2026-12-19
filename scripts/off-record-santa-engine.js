@@ -1,22 +1,25 @@
 export const ARENA = Object.freeze({ width: 720, height: 840, ceiling: 150 });
 export const TICK_SECONDS = 1 / 60;
 export const MAX_PROJECTILES = 480;
+export const SUCCESS_SECONDS = 180;
 const PLAYER_RADIUS = 5;
 const PROJECTILE_RADII = {
   deer: 13, bomb: 14, gift: 8, spark: 6,
 };
 
 export function difficultyAt(seconds) {
-  const progress = Math.min(1, seconds / 300);
-  const frenzy = Math.min(1, Math.max(0, seconds - 240) / 120);
+  const progress = Math.min(1, seconds / SUCCESS_SECONDS);
+  const frenzy = Math.min(1, Math.max(0, seconds - 120) / 60);
+  const overtime = Math.max(0, seconds - SUCCESS_SECONDS) / 60;
+  const acceleration = 1 + overtime * 0.06;
   return {
-    giftInterval: 1.1 - progress * 0.6 - frenzy * 0.22,
-    giftCount: 3 + Math.floor(progress * 6 + frenzy * 6),
-    speed: 125 + progress * 130 + frenzy * 100,
-    deerInterval: 6 - progress * 2.8 - frenzy,
-    deerSpeed: 290 + progress * 130 + frenzy * 60,
-    bombInterval: 7 - progress * 3 - frenzy,
-    burstCount: 12 + Math.floor(progress * 8 + frenzy * 8),
+    giftInterval: Math.max(0.16, (1 - progress * 0.62 - frenzy * 0.12) / (1 + overtime * 0.05)),
+    giftCount: 3 + 2 * Math.floor(progress * 4 + frenzy),
+    speed: (140 + progress * 140 + frenzy * 55) * acceleration,
+    deerInterval: Math.max(1.4, (5 - progress * 2.4 - frenzy * 0.8) / (1 + overtime * 0.04)),
+    deerSpeed: (300 + progress * 150 + frenzy * 50) * acceleration,
+    bombInterval: Math.max(1.8, (6 - progress * 2.8 - frenzy * 0.6) / (1 + overtime * 0.04)),
+    burstCount: 12 + Math.floor(progress * 10 + frenzy * 4),
   };
 }
 
@@ -26,7 +29,7 @@ export function formatSurvivalTime(seconds) {
 }
 
 export function formatSurvivalRecord(milliseconds) {
-  return `${formatSurvivalTime(milliseconds / 1000)}.${String(milliseconds % 1000).padStart(3, '0')}`;
+  return formatSurvivalTime(milliseconds / 1000);
 }
 
 function impactFraction(start, end, projectile) {
@@ -56,9 +59,11 @@ export class SantaGame {
     this.outcome = null;
     this.endedAt = null;
     this.nextGift = 1;
-    this.nextDeer = 60;
-    this.nextBomb = 150;
+    this.nextDeer = 18;
+    this.nextBomb = 45;
     this.sequence = 0;
+    this.giftWave = 0;
+    this.events = [];
   }
 
   get elapsed() {
@@ -85,30 +90,69 @@ export class SantaGame {
 
   gifts(difficulty) {
     const origin = { x: 360 + Math.sin(this.elapsed * 0.7) * 160, y: 112 };
-    const aim = Math.atan2(this.player.y - origin.y, this.player.x - origin.x);
-    for (let index = 0; index < difficulty.giftCount; index += 1) {
-      const angle = aim + (index - (difficulty.giftCount - 1) / 2) * 0.16;
-      this.addProjectile(
-        'gift',
-        origin.x,
-        origin.y,
-        Math.cos(angle) * difficulty.speed,
-        Math.sin(angle) * difficulty.speed,
-      );
+    const aimed = (x, y, count, spread) => {
+      const aim = Math.atan2(this.player.y - y, this.player.x - x);
+      for (let index = 0; index < count; index += 1) {
+        const angle = aim + (index - (count - 1) / 2) * spread;
+        this.addProjectile(
+          'gift',
+          x,
+          y,
+          Math.cos(angle) * difficulty.speed,
+          Math.sin(angle) * difficulty.speed,
+        );
+      }
+    };
+    const pattern = this.giftWave % 4;
+    if (pattern === 0) aimed(origin.x, origin.y, difficulty.giftCount, 0.17);
+    else if (pattern === 1) {
+      const count = 3 + 2 * Math.floor(difficulty.giftCount / 4);
+      aimed(24, 112, count, 0.12);
+      aimed(ARENA.width - 24, 112, count, 0.12);
+    } else if (pattern === 2) {
+      for (let index = 0; index < difficulty.giftCount; index += 1) {
+        const x = ((index + 0.5) / difficulty.giftCount) * ARENA.width;
+        this.addProjectile(
+          'gift',
+          x,
+          112,
+          Math.sin(this.giftWave + index) * difficulty.speed * 0.2,
+          difficulty.speed,
+        );
+      }
+      aimed(this.player.x, 112, 1, 0);
+    } else {
+      for (let index = 0; index < difficulty.giftCount; index += 1) {
+        const angle = this.giftWave * 0.43 + (index / difficulty.giftCount) * Math.PI * 2;
+        this.addProjectile(
+          'gift',
+          origin.x,
+          origin.y,
+          Math.cos(angle) * difficulty.speed,
+          Math.sin(angle) * difficulty.speed,
+        );
+      }
+      aimed(origin.x, origin.y, 3, 0.1);
     }
+    this.giftWave += 1;
+    this.events.push('gift');
   }
 
   deer() {
     const laneWidth = ARENA.width / 8;
-    const safeLane = Math.min(6, Math.floor(this.player.x / laneWidth));
+    const playerLane = Math.min(7, Math.floor(this.player.x / laneWidth));
+    const options = [playerLane - 2, playerLane + 1].filter((lane) => lane >= 0 && lane <= 6);
+    const safeLane = options[Math.floor(this.random() * options.length)];
     const lanes = Array.from({ length: 8 }, (_, index) => index)
       .filter((index) => index < safeLane || index > safeLane + 1)
-      .map((index) => (index + 0.5) * laneWidth);
-    this.warnings.push({ lanes, remaining: 0.95 });
+      .map((index) => (index === playerLane ? this.player.x : (index + 0.5) * laneWidth));
+    this.warnings.push({
+      lanes, remaining: 0.9 - 0.25 * Math.min(1, this.elapsed / SUCCESS_SECONDS),
+    });
   }
 
   bombs() {
-    const count = this.elapsed >= 270 ? 2 : 1;
+    const count = this.elapsed >= 150 ? 2 : 1;
     for (let index = 0; index < count; index += 1) {
       const x = 120 + this.random() * 480;
       this.addProjectile(
@@ -116,13 +160,14 @@ export class SantaGame {
         x,
         110,
         (this.random() - 0.5) * 75,
-        125,
-        { fuse: 1.9 + this.random() * 0.5 },
+        difficultyAt(this.elapsed).speed * 0.7,
+        { fuse: 1.4 + this.random() * 0.5 },
       );
     }
   }
 
   burst(bomb, difficulty) {
+    this.events.push('bomb');
     const offset = this.random() * Math.PI * 2;
     for (let index = 0; index < difficulty.burstCount; index += 1) {
       const angle = offset + (index / difficulty.burstCount) * Math.PI * 2;
@@ -138,6 +183,7 @@ export class SantaGame {
   }
 
   step(input = { x: 0, y: 0 }) {
+    this.events.length = 0;
     if (this.outcome) return;
     const start = { ...this.player };
     const length = Math.hypot(input.x, input.y) || 1;
@@ -170,6 +216,7 @@ export class SantaGame {
           this.addProjectile('deer', x, -35 - index * 80, 0, difficulty.deerSpeed);
         }
       });
+      this.events.push('deer');
       return false;
     });
     let impact = Infinity;
@@ -187,7 +234,7 @@ export class SantaGame {
     });
     if (Number.isFinite(impact)) {
       this.endedAt = (this.ticks + impact) * TICK_SECONDS;
-      this.outcome = this.endedAt >= 300 ? 'success' : 'failure';
+      this.outcome = this.endedAt >= SUCCESS_SECONDS ? 'success' : 'failure';
       return;
     }
     this.ticks += 1;
