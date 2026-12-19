@@ -49,8 +49,9 @@ Attack speeds continue increasing after three minutes, with a gentler overtime
 acceleration that never plateaus. This rebalance preserves existing rankings.
 The top-right timer
 counts active simulated play only. There is no notification or automatic ending
-at three minutes: a hit before 180 seconds fails, while a hit at or after
-180 seconds shows the success ending.
+at two minutes: a hit before 120 seconds fails, while a hit at or after
+120 seconds shows the success ending. The difficulty ramp and its three-minute
+overtime acceleration are unchanged by this threshold update.
 The supplied portrait, success and failure illustrations are separate local
 768-by-840 JPEGs, avoiding expiring attachment URLs. The portrait adds about
 230 KiB on first load and is reused in the introduction and boss frame.
@@ -67,9 +68,9 @@ seconds; stored scores keep millisecond precision and exact ties share a rank.
 Names come from the existing server-nickname cache;
 departed members are excluded until they rejoin.
 
-Both requests include `rulesVersion: 2`. The three-minute release resets only
-Santa runs and bests after a protected database backup; XP and quiz records are
-unaffected. Old clients are rejected with an explicit hard-refresh instruction.
+Both requests include `rulesVersion: 3`. This threshold update preserves
+existing runs, personal bests and lifetime reward claims. Old three-minute
+clients are rejected with an explicit hard-refresh instruction.
 Deploy the schema-25 bot/API before publishing this reward-enabled frontend.
 The first new successful result after this update awards 1,225 XP and role
 `1583495223873376358` once per guild/member, including existing winners who

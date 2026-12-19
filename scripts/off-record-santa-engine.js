@@ -1,7 +1,8 @@
 export const ARENA = Object.freeze({ width: 720, height: 840, ceiling: 150 });
 export const TICK_SECONDS = 1 / 60;
 export const MAX_PROJECTILES = 480;
-export const SUCCESS_SECONDS = 180;
+export const SUCCESS_SECONDS = 120;
+const DIFFICULTY_REFERENCE_SECONDS = 180;
 const DIFFICULTY_TIME_SCALE = 0.5;
 const ATTACK_PACE = 0.95;
 const PLAYER_RADIUS = 5;
@@ -11,9 +12,9 @@ const PROJECTILE_RADII = {
 
 export function difficultyAt(seconds) {
   const stageSeconds = seconds * DIFFICULTY_TIME_SCALE;
-  const progress = Math.min(1, stageSeconds / SUCCESS_SECONDS);
+  const progress = Math.min(1, stageSeconds / DIFFICULTY_REFERENCE_SECONDS);
   const frenzy = Math.min(1, Math.max(0, stageSeconds - 120) / 60);
-  const overtime = Math.max(0, seconds - SUCCESS_SECONDS) / 120;
+  const overtime = Math.max(0, seconds - DIFFICULTY_REFERENCE_SECONDS) / 120;
   const acceleration = 1 + overtime * 0.06;
   return {
     giftInterval: Math.max(
@@ -169,7 +170,7 @@ export class SantaGame {
       lanes,
       remaining: 0.9 - 0.25 * Math.min(
         1,
-        (this.elapsed * DIFFICULTY_TIME_SCALE) / SUCCESS_SECONDS,
+        (this.elapsed * DIFFICULTY_TIME_SCALE) / DIFFICULTY_REFERENCE_SECONDS,
       ),
     });
   }

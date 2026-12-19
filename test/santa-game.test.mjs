@@ -13,8 +13,8 @@ function isolatedGame() {
   return game;
 }
 
-test('one hit fails before three minutes, succeeds exactly at and after it, and freezes the result', () => {
-  for (const [ticks, expected] of [[10799, 'failure'], [10800, 'success'], [18000, 'success']]) {
+test('one hit fails before two minutes, succeeds exactly at and after it, and freezes the result', () => {
+  for (const [ticks, expected] of [[7199, 'failure'], [7200, 'success'], [10800, 'success']]) {
     const game = isolatedGame();
     game.ticks = ticks;
     game.addProjectile('gift', game.player.x, game.player.y, 0, 0);
@@ -27,23 +27,23 @@ test('one hit fails before three minutes, succeeds exactly at and after it, and 
   }
 });
 
-test('surviving the three-minute boundary never ends the game or sets a success notification state', () => {
+test('surviving the two-minute boundary never ends the game or sets a success notification state', () => {
   const game = isolatedGame();
-  game.ticks = 10799;
+  game.ticks = 7199;
   game.step();
-  assert.equal(game.elapsed, 180);
+  assert.equal(game.elapsed, 120);
   assert.equal(game.outcome, null);
   game.step();
   assert.equal(game.outcome, null);
 });
 
-test('swept collisions catch fast bullets and classify an impact before the three-minute boundary correctly', () => {
+test('swept collisions catch fast bullets and classify an impact before the two-minute boundary correctly', () => {
   const game = isolatedGame();
-  game.ticks = 10799;
+  game.ticks = 7199;
   game.addProjectile('gift', game.player.x - 100, game.player.y, 12000, 0);
   game.step();
   assert.equal(game.outcome, 'failure');
-  assert.ok(game.elapsed > 179.98 && game.elapsed < 180);
+  assert.ok(game.elapsed > 119.98 && game.elapsed < 120);
   const miss = isolatedGame();
   miss.addProjectile('gift', miss.player.x - 100, miss.player.y + 20, 12000, 0);
   miss.step();

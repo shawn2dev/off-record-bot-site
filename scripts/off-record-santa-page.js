@@ -98,10 +98,10 @@ export default class SantaPage {
     this.game = mountSantaGame({
       userId: member.user.id,
       startRun: (key) => this.client.request('/api/santa/runs', {
-        method: 'POST', body: { key, rulesVersion: 2 },
+        method: 'POST', body: { key, rulesVersion: 3 },
       }),
       finishRun: (key, elapsedMs) => this.client.request('/api/santa/results', {
-        method: 'POST', body: { key, elapsedMs, rulesVersion: 2 },
+        method: 'POST', body: { key, elapsedMs, rulesVersion: 3 },
       }),
     });
     this.stage.replaceChildren(this.game.element);
