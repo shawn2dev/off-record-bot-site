@@ -9,6 +9,13 @@ the content. The existing widget autoblock loads its HTML, CSS and JavaScript;
 no block table or changes to the generic widget loader are required. A plain
 paragraph containing only that exact widget path is also recognized.
 
+The official Cloudflare dashboard also serves the game at
+`https://dashboard.off-record-bot.workers.dev/events/santa`. Its standalone
+`santa.html` shell reuses the same member gate and game modules without AEM
+bootstrap or a redirect. The existing AEM page remains supported. Package and
+deploy the dashboard Worker as described below, and explicitly allow the new
+full game return URL on the API server; its existing dashboard origin is reused.
+
 The page uses the existing Discord sign-in flow and checks `/api/me` before
 loading or mounting gameplay. Keep the canonical `XP_DASHBOARD_URL` unchanged.
 Before enabling sign-in, add the exact published game URL (including its
@@ -347,8 +354,8 @@ its Worker resource is retained without public or preview URLs.
 `/dashboard` is no longer an app entry point or login return URL; the Worker
 returns 404 instead of redirecting it. Unpublish any old AEM `dashboard` content
 separately, since a code deployment does not remove authored pages.
-The sibling bot repository packages `dashboard.html`, the seven
-`scripts/off-record-*.js` app modules and the widget stylesheet using
+The sibling bot repository packages `dashboard.html`, `santa.html`, the
+allowlisted app/game modules, widget stylesheets and original Santa JPEG using
 `npm run dashboard:build`, then deploys `deploy/dashboard-public/wrangler.toml`
 with the separate `off-record-dashboard` auth profile. The retired Worker's
 `deploy/dashboard/wrangler.toml` in the original account must keep
@@ -372,8 +379,8 @@ Remove `/dashboard` entries from the login return allowlist. Existing tabs on
 the removed path must open `/` instead; no compatibility alias is provided.
 Worker static assets require their own deployment; an AEM `main` push alone
 does not update them.
-Worker packaging adds a shared content-derived version query to all app imports
-and the stylesheet, preventing old browser-cached path settings from mixing
+Worker packaging adds a shared content-derived version query to both shells,
+all app/game imports and local stylesheet imports, preventing cached modules from mixing
 with a new deployment. Sources remain unversioned for AEM and local tests.
 When upgrading from a previously cached AEM-proxy HTML page, perform one hard
 reload; subsequent packaged deployments use fresh module URLs automatically.

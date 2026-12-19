@@ -185,6 +185,7 @@ const ko = {
   santaOriginalArt: '긴 검은 머리와 버건디 산타 의상의 산타가 선물상자를 내미는 원본 일러스트',
   santaMemberHelp: '오프레코드 서버 멤버만 플레이할 수 있어요. Discord로 로그인해 주세요.',
   santaAccessFailed: '서버 멤버 확인에 실패했어요. 연결 상태와 서버 가입 여부를 확인한 뒤 다시 로그인해 주세요.',
+  santaStartupFailed: '게임을 불러오지 못했습니다. 잠시 후 새로고침해 주세요.',
   santaImageFailed: '산타 이미지를 불러오지 못했어요. 연결 상태를 확인한 뒤 페이지를 새로고침해 주세요.',
   santaDashboard: '대시보드로',
   management: '서버 운영',
