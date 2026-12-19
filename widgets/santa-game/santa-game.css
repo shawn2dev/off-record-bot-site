@@ -60,6 +60,10 @@
   color: #bfb7cb;
 }
 
+.santa-game .or-santa-access a {
+  color: #e8c99a;
+}
+
 .santa-game .or-santa-access[hidden],
 .santa-game .or-santa-page-account[hidden] {
   display: none;

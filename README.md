@@ -78,6 +78,7 @@ Deploy the schema-27 bot/API before publishing this frontend.
 Members must fully complete `/퀴즈` in the same server before playing Santa,
 even if no quiz reward is configured. The page uses the existing `/api/me`
 eligibility field and offers an explicit completion recheck, without polling.
+The prerequisite notice links to the event ticket channel before running `/퀴즈`.
 The backend independently blocks starts and owned results until qualification.
 Verified historical completions qualify; deleted no-reward sessions may require
 completing again. Existing scores/rewards are not removed.

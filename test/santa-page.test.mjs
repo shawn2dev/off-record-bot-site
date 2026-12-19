@@ -75,6 +75,14 @@ test('uncompleted members are gated, missing eligibility is an error, and an exp
   assert.deepEqual(invalid.events, [['error', 0]]);
 });
 
+test('the prerequisite notice links to the event ticket channel before asking the member to complete the quiz', () => {
+  const { app } = harness();
+  app.account.querySelector = () => ({});
+  app.gate.setAttribute = () => {};
+  SantaPage.prototype.quizRequired.call(app, { user: { displayName: 'Fixture member' } });
+  assert.match(app.gate.innerHTML, /먼저 <a href="https:\/\/discord\.com\/channels\/1448354755012333713\/1583517560404713542" target="_blank" rel="noopener noreferrer">이벤트 티켓<\/a>을 열어 \/퀴즈 를 완수하시고 다시 오세요!/);
+});
+
 test('eligibility recheck errors stay visible and a late failed recheck cannot restore a disposed page', async () => {
   let reject;
   const { app, events } = harness({

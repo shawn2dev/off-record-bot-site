@@ -103,7 +103,8 @@ export default class SantaPage {
     this.account.hidden = false;
     this.gate.hidden = false;
     this.gate.setAttribute('role', 'status');
-    this.gate.innerHTML = `<h2>${t('santaQuizRequired')}</h2><p>${t('santaQuizHelp')}</p>
+    const ticket = `<a href="https://discord.com/channels/1448354755012333713/1583517560404713542" target="_blank" rel="noopener noreferrer">${t('santaQuizTicket')}</a>`;
+    this.gate.innerHTML = `<h2>${t('santaQuizRequired')}</h2><p>${t('santaQuizHelp').replace('{ticket}', ticket)}</p>
       <button type="button" data-santa-page-action="quiz-check">${t('santaQuizCheck')}</button>`;
   }
 
