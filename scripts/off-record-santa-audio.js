@@ -1,5 +1,23 @@
-// MIDI pitch and beat pairs for the public-domain Jingle Bells refrain.
-const MELODY = [
+// MIDI pitch and beat pairs for the public-domain Jingle Bells verse and refrain.
+const VERSE = [
+  [67, 1], [76, 1], [74, 1], [72, 1],
+  [67, 3], [67, 0.5], [67, 0.5],
+  [67, 1], [76, 1], [74, 1], [72, 1],
+  [69, 4],
+  [69, 1], [77, 1], [76, 1], [74, 1],
+  [71, 4],
+  [79, 1], [79, 1], [77, 1], [74, 1],
+  [76, 4],
+  [67, 1], [76, 1], [74, 1], [72, 1],
+  [67, 4],
+  [67, 1], [76, 1], [74, 1], [72, 1],
+  [69, 3], [69, 1],
+  [69, 1], [77, 1], [76, 1], [74, 1],
+  [79, 1], [79, 1], [79, 1], [79, 1],
+  [81, 1], [79, 1], [77, 1], [74, 1],
+  [72, 2], [null, 2],
+];
+const REFRAIN = [
   [76, 1], [76, 1], [76, 2],
   [76, 1], [76, 1], [76, 2],
   [76, 1], [79, 1], [72, 1], [74, 1],
@@ -17,8 +35,12 @@ const MELODY = [
   [79, 1], [79, 1], [77, 1], [74, 1],
   [72, 4],
 ];
-const BASS = [48, 48, 48, 48, 53, 48, 55, 55, 48, 48, 48, 48, 53, 48, 55, 48];
-const BEAT_SECONDS = 60 / 168;
+const MELODY = [...VERSE, ...REFRAIN];
+const BASS = [
+  48, 48, 48, 53, 53, 55, 55, 48, 48, 48, 48, 53, 53, 48, 55, 48,
+  48, 48, 48, 48, 53, 48, 55, 55, 48, 48, 48, 48, 53, 48, 55, 48,
+];
+const BEAT_SECONDS = 60 / 180;
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
 
 export default class SantaAudio {
@@ -110,7 +132,9 @@ export default class SantaAudio {
     if (this.nextNote < now - 0.25) this.nextNote = now;
     while (this.nextNote < now + 0.15) {
       const [pitch, beats] = MELODY[this.note % MELODY.length];
-      this.tone(frequency(pitch), beats * BEAT_SECONDS * 0.85, 0.09, 'triangle', this.nextNote);
+      if (pitch !== null) {
+        this.tone(frequency(pitch), beats * BEAT_SECONDS * 0.85, 0.09, 'triangle', this.nextNote);
+      }
       if (this.beat % 4 === 0) {
         this.tone(frequency(BASS[Math.floor(this.beat / 4) % BASS.length]), BEAT_SECONDS * 2.8, 0.07, 'sine', this.nextNote);
       }

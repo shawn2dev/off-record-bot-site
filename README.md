@@ -26,11 +26,16 @@ Lifting/canceling the pointer or pausing clears movement; capture keeps a drag
 consistent outside the canvas. Only the canvas suppresses native touch scrolling,
 so the surrounding page remains scrollable. The pause button works on mobile.
 
-Aimed gift-box fans, side crossfire,
-curtains, rotating rings, telegraphed Rudolph charges and radial gift bombs
-intensify to very difficult around three minutes. Rudolph targets the player's
+Aimed gift-box fans, side crossfire, curtains, rotating rings, telegraphed
+Rudolph charges and radial gift bombs use a gentler half-speed difficulty ramp.
+At three minutes, attack counts, speeds and intervals match the previous
+90-second level. The first gift, Rudolph and bomb attacks begin at 2, 36 and
+90 seconds; shorter warnings and double bombs also arrive later.
+Rudolph targets the player's
 warned position, including corners, while leaving adjacent escape lanes.
-Attack speeds continue increasing after three minutes. The top-right timer
+Attack speeds continue increasing after three minutes, with a gentler overtime
+acceleration that never plateaus. This rebalance preserves existing rankings.
+The top-right timer
 counts active simulated play only. There is no notification or automatic ending
 at three minutes: a hit before 180 seconds fails, while a hit at or after
 180 seconds shows the success ending.
@@ -68,8 +73,12 @@ checks; ranking names do not add per-row Discord calls. Its modules are
 lazy-loaded only after that check. Dashboard pages load none of the game
 modules, image or game-specific stylesheet.
 The BGM synthesizes an original arrangement of the public-domain
-[Jingle Bells melody](https://www.loc.gov/item/2023812429/), with 168 BPM beat-based
-phrasing and bass accompaniment, not a modern commercial recording.
+[Jingle Bells melody](https://www.loc.gov/item/2023812429/), with the complete
+verse and refrain at 180 BPM and bass accompaniment, not a modern commercial
+recording. The full 128-beat, approximately 42.7-second instrumental melody loops
+only after both sections, including the phrase rest before the refrain.
+The verse is checked against this
+[public-domain score](https://ia601508.us.archive.org/12/items/Cantorion_sheet_music_collection/42f1adfea735963984fe8629974a36b0.pdf).
 Gift, Rudolph and bomb effects, a descending failure cue and a rising success
 fanfare also use Web Audio synthesis, with no downloaded audio or extra server requests.
 A player gesture unlocks

@@ -24,6 +24,16 @@ function fakeContext(state = 'running') {
     },
     async resume() { this.resumes += 1; this.state = 'running'; },
     async close() { this.state = 'closed'; },
+    advanceTo(time) {
+      this.currentTime = time;
+      this.oscillators.forEach((node) => {
+        if (node.onended && node.stoppedAt <= time) {
+          const ended = node.onended;
+          node.onended = null;
+          ended();
+        }
+      });
+    },
   };
 }
 
@@ -55,22 +65,35 @@ test('gesture unlocking can resume again and mute/pause remove voices and the si
   assert.equal(context.state, 'closed');
 });
 
-test('Jingle Bells synthesis preserves the recognizable opening pitches and longer held notes', async () => {
+test('the 180 BPM song plays the full verse and chorus before restarting, including the phrase rest', async () => {
   const context = fakeContext();
   const audio = new SantaAudio(assert.fail, () => context);
   try {
     await audio.play();
-    for (let index = 0; index < 11; index += 1) {
-      context.currentTime = audio.nextNote - 0.1;
+    let scheduled = 0;
+    while (audio.beat <= 128) {
+      assert.ok(scheduled < 150, 'Song never completed its verse and chorus');
+      context.advanceTo(audio.nextNote - 0.1);
       audio.schedule();
+      assert.ok(audio.voices.size <= 24);
+      scheduled += 1;
     }
     const melody = context.oscillators.filter((node) => node.type === 'triangle');
     const pitches = melody.map((node) => Math.round(69 + 12 * Math.log2(node.frequency.values[0][0] / 440)));
-    assert.deepEqual(pitches, [76, 76, 76, 76, 76, 76, 76, 79, 72, 74, 76, 77]);
+    assert.deepEqual(pitches.slice(0, 4), [67, 76, 74, 72]);
     const quarter = melody[1].startedAt - melody[0].startedAt;
-    assert.ok(quarter < 0.4, 'BGM should play faster than 150 BPM');
-    assert.ok(Math.abs((melody[3].startedAt - melody[2].startedAt) - quarter * 2) < 1e-8);
-    assert.ok(Math.abs((melody[11].startedAt - melody[10].startedAt) - quarter * 4) < 1e-8);
+    assert.ok(Math.abs(quarter - 1 / 3) < 1e-8, 'BGM should play at 180 BPM');
+    const pitchAtBeat = (beat) => {
+      const index = melody.findIndex((node) => Math.abs(node.startedAt - beat * quarter) < 1e-8);
+      return index === -1 ? null : pitches[index];
+    };
+    assert.equal(pitchAtBeat(62), null, 'The verse should breathe before the chorus');
+    assert.deepEqual([64, 65, 66, 68, 69, 70, 72, 73, 74, 75].map(pitchAtBeat),
+      [76, 76, 76, 76, 76, 76, 76, 79, 72, 74]);
+    assert.equal(pitchAtBeat(124), 72, 'The chorus should reach its closing tonic');
+    assert.equal(pitchAtBeat(128), 67, 'Only the complete song should loop back to the verse');
+    assert.ok(Math.abs(melody.at(-1).startedAt - 128 / 3) < 1e-8);
+    assert.ok(context.oscillators.every((node) => node.frequency.values[0][0] > 0));
   } finally { await audio.destroy(); }
 });
 

@@ -2,15 +2,17 @@ export const ARENA = Object.freeze({ width: 720, height: 840, ceiling: 150 });
 export const TICK_SECONDS = 1 / 60;
 export const MAX_PROJECTILES = 480;
 export const SUCCESS_SECONDS = 180;
+const DIFFICULTY_TIME_SCALE = 0.5;
 const PLAYER_RADIUS = 5;
 const PROJECTILE_RADII = {
   deer: 13, bomb: 14, gift: 8, spark: 6,
 };
 
 export function difficultyAt(seconds) {
-  const progress = Math.min(1, seconds / SUCCESS_SECONDS);
-  const frenzy = Math.min(1, Math.max(0, seconds - 120) / 60);
-  const overtime = Math.max(0, seconds - SUCCESS_SECONDS) / 60;
+  const stageSeconds = seconds * DIFFICULTY_TIME_SCALE;
+  const progress = Math.min(1, stageSeconds / SUCCESS_SECONDS);
+  const frenzy = Math.min(1, Math.max(0, stageSeconds - 120) / 60);
+  const overtime = Math.max(0, seconds - SUCCESS_SECONDS) / 120;
   const acceleration = 1 + overtime * 0.06;
   return {
     giftInterval: Math.max(0.16, (1 - progress * 0.62 - frenzy * 0.12) / (1 + overtime * 0.05)),
@@ -65,9 +67,9 @@ export class SantaGame {
     this.warnings = [];
     this.outcome = null;
     this.endedAt = null;
-    this.nextGift = 1;
-    this.nextDeer = 18;
-    this.nextBomb = 45;
+    this.nextGift = 1 / DIFFICULTY_TIME_SCALE;
+    this.nextDeer = 18 / DIFFICULTY_TIME_SCALE;
+    this.nextBomb = 45 / DIFFICULTY_TIME_SCALE;
     this.sequence = 0;
     this.giftWave = 0;
     this.events = [];
@@ -154,12 +156,16 @@ export class SantaGame {
       .filter((index) => index < safeLane || index > safeLane + 1)
       .map((index) => (index === playerLane ? this.player.x : (index + 0.5) * laneWidth));
     this.warnings.push({
-      lanes, remaining: 0.9 - 0.25 * Math.min(1, this.elapsed / SUCCESS_SECONDS),
+      lanes,
+      remaining: 0.9 - 0.25 * Math.min(
+        1,
+        (this.elapsed * DIFFICULTY_TIME_SCALE) / SUCCESS_SECONDS,
+      ),
     });
   }
 
   bombs() {
-    const count = this.elapsed >= 150 ? 2 : 1;
+    const count = this.elapsed * DIFFICULTY_TIME_SCALE >= 150 ? 2 : 1;
     for (let index = 0; index < count; index += 1) {
       const x = 120 + this.random() * 480;
       this.addProjectile(

@@ -66,20 +66,50 @@ test('movement is normalized diagonally and stays inside the playfield below San
   assert.ok(diagonal.player.y < ARENA.height);
 });
 
-test('difficulty is very hard at three minutes and continues accelerating afterward', () => {
+test('three minutes matches the previous 90-second level and keeps accelerating afterward', () => {
   const levels = [0, 30, 60, 120, 180, 240, 300, 600].map(difficultyAt);
   for (let index = 1; index < levels.length; index += 1) {
     assert.ok(levels[index].giftInterval <= levels[index - 1].giftInterval);
     assert.ok(levels[index].speed >= levels[index - 1].speed);
     assert.ok(levels[index].giftCount >= levels[index - 1].giftCount);
   }
-  const initial = levels[0];
   const threeMinutes = levels[4];
-  assert.ok((threeMinutes.giftCount / threeMinutes.giftInterval)
-    > (initial.giftCount / initial.giftInterval) * 8);
-  assert.ok(threeMinutes.speed > initial.speed * 2);
+  assert.deepEqual(threeMinutes, {
+    giftInterval: 0.69, giftCount: 7, speed: 210,
+    deerInterval: 3.8, deerSpeed: 375, bombInterval: 4.6, burstCount: 17,
+  });
   assert.ok(difficultyAt(240).speed > threeMinutes.speed);
   assert.ok(difficultyAt(300).speed > difficultyAt(240).speed);
+  assert.ok(difficultyAt(900).speed > difficultyAt(600).speed);
+  assert.ok(difficultyAt(900).deerSpeed > difficultyAt(600).deerSpeed);
+});
+
+test('gentler attack introductions and three-minute volleys retain escape warnings and single bombs', () => {
+  for (const [seconds, kind] of [[2, 'gift'], [36, 'deer'], [90, 'bomb']]) {
+    const game = new SantaGame(() => 0.5);
+    if (kind !== 'gift') game.nextGift = Infinity;
+    if (kind !== 'deer') game.nextDeer = Infinity;
+    if (kind !== 'bomb') game.nextBomb = Infinity;
+    game.ticks = seconds * 60 - 1;
+    game.step();
+    assert.equal(game.projectiles.length + game.warnings.length, 0);
+    game.step();
+    assert.ok(game.projectiles.length + game.warnings.length > 0, `${kind} never started`);
+  }
+  const game = isolatedGame();
+  game.ticks = 180 * 60;
+  game.gifts(difficultyAt(game.elapsed));
+  assert.equal(game.projectiles.length, 7);
+  assert.ok(game.projectiles.every(({ vx, vy }) => Math.abs(Math.hypot(vx, vy) - 210) < 1e-8));
+  game.deer();
+  assert.equal(game.warnings[0].remaining, 0.775);
+  game.projectiles = [];
+  game.bombs();
+  assert.equal(game.projectiles.length, 1);
+  game.projectiles = [];
+  game.ticks = 300 * 60;
+  game.bombs();
+  assert.equal(game.projectiles.length, 2);
 });
 
 test('touch targets move at keyboard speed without teleporting or overshooting a nearby point', () => {
