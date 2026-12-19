@@ -4,7 +4,8 @@ export const MAX_PROJECTILES = 480;
 export const SUCCESS_SECONDS = 120;
 const DIFFICULTY_REFERENCE_SECONDS = 180;
 const DIFFICULTY_TIME_SCALE = 0.5;
-const ATTACK_PACE = 0.95;
+const DIFFICULTY_REDUCTION = 0.94;
+const ATTACK_PACE = 0.95 * DIFFICULTY_REDUCTION;
 const PLAYER_RADIUS = 5;
 const PROJECTILE_RADII = {
   deer: 13, bomb: 14, gift: 8, spark: 6,
@@ -183,7 +184,7 @@ export class SantaGame {
         'bomb',
         x,
         110,
-        (this.random() - 0.5) * 75,
+        (this.random() - 0.5) * 75 * DIFFICULTY_REDUCTION,
         difficultyAt(this.elapsed).speed * 0.7,
         { fuse: 1.4 + this.random() * 0.5 },
       );

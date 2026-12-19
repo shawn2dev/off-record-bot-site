@@ -41,6 +41,9 @@ Rudolph charges and radial gift bombs use a gentler half-speed difficulty ramp.
 The half-speed base ramp reaches the original 90-second stage at three minutes.
 A further 5% attack-pace reduction slows projectile/charge speeds and reduces
 attack frequency proportionally, without changing volley sizes.
+The shared-reward update reduces the current attack pace by another 6%,
+including both bomb velocity components, while preserving the two-minute
+success cutoff, introductions, warnings, scaling and existing rankings.
 The first gift, Rudolph and bomb attacks begin at 2, 36 and
 90 seconds; shorter warnings and double bombs also arrive later.
 Rudolph targets the player's
@@ -71,7 +74,7 @@ departed members are excluded until they rejoin.
 Both requests include `rulesVersion: 3`. This threshold update preserves
 existing runs, personal bests and lifetime reward claims. Old three-minute
 clients are rejected with an explicit hard-refresh instruction.
-Deploy the schema-25 bot/API before publishing this reward-enabled frontend.
+Deploy the schema-26 bot/API before publishing this reward-enabled frontend.
 The first new successful result after this update awards 1,225 XP and role
 `1583495223873376358` once per guild/member, including existing winners who
 successfully play again. Historical scores alone are not rewarded or reset.
@@ -159,10 +162,17 @@ The bot permanently records one reward per guild/member, even across retries,
 configuration changes or leaving/rejoining. A deliberate full experience reset
 also clears these claims. The confirmation summary does not display answer keys.
 
-Log settings include a separate quiz reward channel. Between reward roles and
+Log settings include a shared quiz/minigame reward channel. Between reward roles and
 questions, a default-collapsed **reward payout list** uses the audit-table layout.
 It fetches up to 50 immutable claim snapshots only when expanded, with
 previous/next pages, refresh and visible retryable errors, but no filters.
+Quiz and existing Santa first-success claims share this list, with a reward-kind
+column and chronological pagination. New first-success Santa rewards use the
+same Discord log channel and durable delivery worker as quiz rewards; retries
+and later wins do not log again, and old claims are not retroactively logged.
+The attempt column tracks every new Santa round from this deployment onward,
+including rounds after the first reward; historical attempts are not inferred.
+Quiz rows show a dash because quiz attempts are not counted.
 Role-only payouts and disabled quizzes retain their history; role columns show
 the recorded reward entitlement, whose asynchronous delivery may still be queued.
 Viewing or paging the list does not change settings or drafts.

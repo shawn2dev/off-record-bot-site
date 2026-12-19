@@ -77,12 +77,14 @@ async function withDom(run) {
   }
 }
 
-test('quiz reward history starts collapsed, loads lazily and pages audit-style snapshots without filters', async () => {
+test('shared reward history starts collapsed, labels quiz and Santa rewards, and pages without filters', async () => {
   await withDom(async (app, calls) => {
     const roleId = '333333333333333333';
     const userId = '222222222222222222';
     const reward = {
-      id: 2,
+      id: 4,
+      kind: 'quiz',
+      attempts: null,
       userId,
       displayName: '퀴즈 회원',
       amountXp: 100,
@@ -91,14 +93,19 @@ test('quiz reward history starts collapsed, loads lazily and pages audit-style s
     };
     app.client.request = async (path) => {
       calls.push(path);
-      return path.includes('before=2')
+      return path.includes('before=3')
         ? {
           items: [{
-            ...reward, id: 1, amountXp: 0, rewardRoleIds: [],
+            ...reward, id: 2, amountXp: 0, rewardRoleIds: [],
           }],
           nextCursor: null,
         }
-        : { items: [reward], nextCursor: 2 };
+        : {
+          items: [reward, {
+            ...reward, id: 3, kind: 'santa', attempts: 6, amountXp: 1225,
+          }],
+          nextCursor: 3,
+        };
     };
     const view = Dashboard.prototype.quizRewardHistory.call(app, [{ id: roleId, name: '보상 역할' }]);
     assert.equal(view.tagName, 'DETAILS');
@@ -111,19 +118,24 @@ test('quiz reward history starts collapsed, loads lazily and pages audit-style s
     await view.listeners.toggle();
     assert.deepEqual(calls, ['/api/quiz/rewards?limit=50']);
     assert.equal(byTag(view, 'TABLE')[0].className, 'or-audit-table');
-    assert.equal(byTag(view, 'TH').length, 5);
+    assert.equal(byTag(view, 'TH').length, 7);
     assert.ok(view.textContent.includes('보상 역할, 999999999999999999'));
     assert.ok(view.textContent.includes(userId));
     assert.ok(view.textContent.includes('퀴즈 회원'));
     assert.ok(view.textContent.includes('100 xp'));
+    assert.ok(view.textContent.includes(t('quizRewardKind')));
+    assert.ok(view.textContent.includes(t('quizRewardSanta')));
+    assert.ok(view.textContent.includes('6회'));
+    assert.ok(view.textContent.includes('1,225 xp'));
+    assert.equal(byTag(view, 'TBODY')[0].children[0].children[4].textContent, '—');
     view.open = false;
     await view.listeners.toggle();
     view.open = true;
     await view.listeners.toggle();
     assert.equal(calls.length, 1);
     await click(view, 'auditNext');
-    assert.equal(calls.at(-1), '/api/quiz/rewards?limit=50&before=2');
-    assert.equal(byTag(view, 'TBODY')[0].children[0]['data-quiz-reward-id'], '1');
+    assert.equal(calls.at(-1), '/api/quiz/rewards?limit=50&before=3');
+    assert.equal(byTag(view, 'TBODY')[0].children[0]['data-quiz-reward-id'], '2');
     assert.ok(view.textContent.includes('0 xp'));
     assert.ok(byTag(view, 'BUTTON').find((node) => node.textContent === t('auditNext')).disabled);
     await click(view, 'auditPrevious');
@@ -151,6 +163,15 @@ test('quiz reward history reports failures, retries empty pages and ignores stal
     response = () => ({ items: [{ id: 1 }], nextCursor: null });
     await click(view, 'refresh');
     assert.ok(view.textContent.includes(t('quizRewardHistoryInvalid')));
+    const valid = {
+      id: 3, kind: 'santa', attempts: 0, userId: '222222222222222222',
+      amountXp: 1225, createdAt: 1800000000000, rewardRoleIds: [],
+    };
+    for (const changes of [{ kind: 'unknown' }, { attempts: -1 }, { attempts: 1.5 }]) {
+      response = () => ({ items: [{ ...valid, ...changes }], nextCursor: null });
+      await click(view, 'refresh');
+      assert.ok(view.textContent.includes(t('quizRewardHistoryInvalid')));
+    }
     let release;
     response = () => new Promise((resolve) => { release = resolve; });
     const pending = click(view, 'retry');

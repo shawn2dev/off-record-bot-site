@@ -66,7 +66,7 @@ test('movement is normalized diagonally and stays inside the playfield below San
   assert.ok(diagonal.player.y < ARENA.height);
 });
 
-test('three minutes has a slightly gentler attack pace and keeps accelerating afterward', () => {
+test('three minutes has a further six-percent gentler attack pace and keeps accelerating afterward', () => {
   const levels = [0, 30, 60, 120, 180, 240, 300, 600].map(difficultyAt);
   for (let index = 1; index < levels.length; index += 1) {
     assert.ok(levels[index].giftInterval <= levels[index - 1].giftInterval);
@@ -75,8 +75,9 @@ test('three minutes has a slightly gentler attack pace and keeps accelerating af
   }
   const threeMinutes = levels[4];
   assert.deepEqual(threeMinutes, {
-    giftInterval: 0.69 / 0.95, giftCount: 7, speed: 199.5,
-    deerInterval: 3.8 / 0.95, deerSpeed: 356.25, bombInterval: 4.6 / 0.95, burstCount: 17,
+    giftInterval: 0.69 / (0.95 * 0.94), giftCount: 7, speed: 210 * (0.95 * 0.94),
+    deerInterval: 3.8 / (0.95 * 0.94), deerSpeed: 375 * (0.95 * 0.94),
+    bombInterval: 4.6 / (0.95 * 0.94), burstCount: 17,
   });
   assert.ok(difficultyAt(240).speed > threeMinutes.speed);
   assert.ok(difficultyAt(300).speed > difficultyAt(240).speed);
@@ -100,7 +101,7 @@ test('gentler attack introductions and three-minute volleys retain escape warnin
   game.ticks = 180 * 60;
   game.gifts(difficultyAt(game.elapsed));
   assert.equal(game.projectiles.length, 7);
-  assert.ok(game.projectiles.every(({ vx, vy }) => Math.abs(Math.hypot(vx, vy) - 199.5) < 1e-8));
+  assert.ok(game.projectiles.every(({ vx, vy }) => Math.abs(Math.hypot(vx, vy) - 187.53) < 1e-8));
   game.deer();
   assert.equal(game.warnings[0].remaining, 0.775);
   game.projectiles = [];

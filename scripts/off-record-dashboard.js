@@ -3731,7 +3731,7 @@ export class Dashboard {
     const app = this;
     const { generation } = this;
     const path = '/api/quiz/rewards';
-    const columns = ['id', 'createdAt', 'quizRewardMember', 'amountXp', 'quizRewardRoles'];
+    const columns = ['id', 'createdAt', 'quizRewardKind', 'quizRewardMember', 'quizRewardAttempts', 'amountXp', 'quizRewardHistoryRoles'];
     const tbody = element('tbody');
     const table = element('table', { class: 'or-audit-table' }, [
       element('caption', { class: 'or-sr-only', text: t('quizRewardHistory') }),
@@ -3779,6 +3779,10 @@ export class Dashboard {
           || !(data.nextCursor === null
             || (Number.isSafeInteger(data.nextCursor) && data.nextCursor > 0))
           || data.items.some((item) => !Number.isSafeInteger(item.id) || item.id < 1
+            || !['quiz', 'santa'].includes(item.kind)
+            || (item.kind === 'santa'
+              ? !Number.isSafeInteger(item.attempts) || item.attempts < 0
+              : item.attempts !== null)
             || typeof item.userId !== 'string' || !/^\d{17,20}$/.test(item.userId)
             || !Number.isSafeInteger(item.amountXp) || item.amountXp < 0
             || !Number.isSafeInteger(item.createdAt)
@@ -3790,10 +3794,12 @@ export class Dashboard {
         tbody.replaceChildren(...data.items.map((item) => element('tr', { 'data-quiz-reward-id': item.id }, [
           element('td', { class: 'or-audit-id', text: item.id }),
           element('td', {}, [element('time', { datetime: new Date(item.createdAt).toISOString(), text: date(item.createdAt) })]),
+          element('td', { text: t(item.kind === 'santa' ? 'quizRewardSanta' : 'quiz') }),
           element('td', {}, [element('span', { class: 'or-audit-actor', title: item.userId }, [
             element('span', { class: 'or-audit-name', text: memberDisplayName(item) }),
             element('code', { text: item.userId }),
           ])]),
+          element('td', { text: item.attempts === null ? '—' : `${number(item.attempts)}${t('quizRewardAttemptUnit')}` }),
           element('td', { text: `${xpNumber(item.amountXp)} ${t('xpUnit')}` }),
           element('td', { class: 'or-audit-summary', text: item.rewardRoleIds.map((id) => roles.find((role) => role.id === id)?.name || id).join(', ') || '—' }),
         ])));
