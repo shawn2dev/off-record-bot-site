@@ -13,3 +13,12 @@ test('standalone dashboard shell uses the existing app without AEM identity or i
   assert.ok(entry.indexOf('captureAuthCallback();') < entry.indexOf('await mountDashboard'));
   assert.match(entry, /role: 'alert'/);
 });
+
+test('standalone Santa preserves the AEM widget ancestry required by scoped image and button styles', async () => {
+  const [shell, widget] = await Promise.all([
+    readFile(new URL('../santa.html', import.meta.url), 'utf8'),
+    readFile(new URL('../widgets/santa-game/santa-game.html', import.meta.url), 'utf8'),
+  ]);
+  const compact = (html) => html.replace(/>\s+</g, '><').trim();
+  assert.ok(compact(shell).includes(`<main class="santa-game">${compact(widget)}</main>`));
+});

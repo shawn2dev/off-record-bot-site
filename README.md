@@ -15,6 +15,9 @@ The official Cloudflare dashboard also serves the game at
 bootstrap or a redirect. The existing AEM page remains supported. Package and
 deploy the dashboard Worker as described below, and explicitly allow the new
 full game return URL on the API server; its existing dashboard origin is reused.
+Keep `.santa-game` below `body`, wrapping the existing widget markup exactly as
+on AEM; putting it on `body` prevents scoped portrait, ending and button styles
+from matching.
 
 The page uses the existing Discord sign-in flow and checks `/api/me` before
 loading or mounting gameplay. Keep the canonical `XP_DASHBOARD_URL` unchanged.
