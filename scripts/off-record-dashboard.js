@@ -3732,6 +3732,20 @@ export class Dashboard {
     const { generation } = this;
     const path = '/api/quiz/rewards';
     const columns = ['id', 'createdAt', 'quizRewardKind', 'quizRewardMember', 'quizRewardAttempts', 'amountXp', 'quizRewardHistoryRoles'];
+    const controls = {
+      kind: field('quizRewardKind', '', {
+        type: 'select',
+        items: [{ id: '', label: t('auditAll') }, { id: 'quiz', label: t('quiz') }, { id: 'santa', label: t('quizRewardSanta') }],
+      }),
+      q: field('quizRewardSearch', '', { maxlength: 200 }),
+      from: field('auditFrom', '', { type: 'datetime-local', step: 1 }),
+      to: field('auditTo', '', { type: 'datetime-local', step: 1 }),
+      rewarded: field('quizRewardGranted', '', {
+        type: 'select',
+        items: [{ id: '', label: t('auditAll') }, { id: 'yes', label: t('quizRewardGrantedYes') }, { id: 'no', label: t('quizRewardGrantedNo') }],
+      }),
+    };
+    controls.q.input.setAttribute('placeholder', t('quizRewardSearchHelp'));
     const tbody = element('tbody');
     const table = element('table', { class: 'or-audit-table' }, [
       element('caption', { class: 'or-sr-only', text: t('quizRewardHistory') }),
@@ -3741,7 +3755,9 @@ export class Dashboard {
     const status = element('p', { class: 'or-audit-status', role: 'status', 'aria-live': 'polite' });
     const errorBox = element('p', { class: 'or-error', role: 'alert', hidden: true });
     const pageText = element('span', { class: 'or-audit-page-number' });
-    const cursors = [null];
+    let cursors = [null];
+    let applied = {};
+    let revision = 0;
     let pageIndex = 0;
     let nextCursor = null;
     let loaded = false;
@@ -3751,9 +3767,29 @@ export class Dashboard {
     const next = button('auditNext', () => load(nextCursor, pageIndex + 1), 'or-secondary', { disabled: true });
     const refresh = button('refresh', () => load(null, 0), 'or-secondary');
     const retry = button('retry', () => load(lastAttempt.cursor, lastAttempt.index), 'or-secondary', { hidden: true });
+    const filters = element('div', {
+      class: 'or-audit-filters',
+      onkeydown: (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          apply();
+        }
+      },
+    }, [
+      ...Object.values(controls).map((control) => control.node),
+      element('div', { class: 'or-actions or-audit-filter-actions' }, [
+        button('auditApply', apply, 'or-secondary'),
+        button('auditReset', () => {
+          Object.values(controls).forEach((control) => { control.input.value = ''; });
+          return apply();
+        }, 'or-secondary'),
+      ]),
+    ]);
     const view = element('details', { class: 'or-card or-audit' }, [
       element('summary', { text: t('quizRewardHistory') }),
       p('quizRewardHistoryHelp', 'or-muted'),
+      filters,
       errorBox,
       element('div', { class: 'or-audit-toolbar' }, [
         status, element('div', { class: 'or-actions' }, [previous, pageText, next, refresh, retry]),
@@ -3763,26 +3799,29 @@ export class Dashboard {
       }, [table]),
     ]);
     async function load(cursor, index) {
-      if (loading) return;
+      revision += 1;
+      const requestRevision = revision;
       loading = true;
       lastAttempt = { cursor, index };
       previous.disabled = true; next.disabled = true; refresh.disabled = true;
       errorBox.hidden = true; retry.hidden = true;
       status.textContent = t('loading');
+      tbody.replaceChildren();
       table.setAttribute('aria-busy', 'true');
       try {
         const query = new URLSearchParams({ limit: '50' });
+        Object.entries(applied).forEach(([key, value]) => {
+          if (value) query.set(key, ['from', 'to'].includes(key) ? new Date(value).toISOString() : value);
+        });
         if (cursor) query.set('before', cursor);
         const data = await app.client.request(`${path}?${query}`);
-        if (generation !== app.generation) return;
+        if (requestRevision !== revision || generation !== app.generation) return;
         if (!Array.isArray(data.items)
           || !(data.nextCursor === null
             || (Number.isSafeInteger(data.nextCursor) && data.nextCursor > 0))
           || data.items.some((item) => !Number.isSafeInteger(item.id) || item.id < 1
             || !['quiz', 'santa'].includes(item.kind)
-            || (item.kind === 'santa'
-              ? !Number.isSafeInteger(item.attempts) || item.attempts < 0
-              : item.attempts !== null)
+            || !Number.isSafeInteger(item.attempts) || item.attempts < 0
             || typeof item.userId !== 'string' || !/^\d{17,20}$/.test(item.userId)
             || !Number.isSafeInteger(item.amountXp) || item.amountXp < 0
             || !Number.isSafeInteger(item.createdAt)
@@ -3794,12 +3833,12 @@ export class Dashboard {
         tbody.replaceChildren(...data.items.map((item) => element('tr', { 'data-quiz-reward-id': item.id }, [
           element('td', { class: 'or-audit-id', text: item.id }),
           element('td', {}, [element('time', { datetime: new Date(item.createdAt).toISOString(), text: date(item.createdAt) })]),
-          element('td', { text: t(item.kind === 'santa' ? 'quizRewardSanta' : 'quiz') }),
+          element('td', { text: t(item.kind === 'santa' ? 'quizRewardSanta' : 'quizRewardCompletion') }),
           element('td', {}, [element('span', { class: 'or-audit-actor', title: item.userId }, [
             element('span', { class: 'or-audit-name', text: memberDisplayName(item) }),
             element('code', { text: item.userId }),
           ])]),
-          element('td', { text: item.attempts === null ? '—' : `${number(item.attempts)}${t('quizRewardAttemptUnit')}` }),
+          element('td', { text: `${number(item.attempts)}${t('quizRewardAttemptUnit')}` }),
           element('td', { text: `${xpNumber(item.amountXp)} ${t('xpUnit')}` }),
           element('td', { class: 'or-audit-summary', text: item.rewardRoleIds.map((id) => roles.find((role) => role.id === id)?.name || id).join(', ') || '—' }),
         ])));
@@ -3815,15 +3854,15 @@ export class Dashboard {
         status.textContent = `${t('auditShowing')} ${number(data.items.length)}${t('auditRows')}`;
         loaded = true;
       } catch (error) {
-        if (generation !== app.generation) return;
+        if (requestRevision !== revision || generation !== app.generation) return;
         if (error.status === 401) { app.error(error, path); return; }
         status.textContent = t('quizRewardHistoryLoadFailed');
         errorBox.textContent = error.message || t('quizRewardHistoryLoadFailed');
         errorBox.hidden = false;
         retry.hidden = false;
       } finally {
-        loading = false;
-        if (generation === app.generation) {
+        if (requestRevision === revision && generation === app.generation) {
+          loading = false;
           table.setAttribute('aria-busy', 'false');
           previous.disabled = pageIndex === 0;
           next.disabled = !nextCursor;
@@ -3831,8 +3870,24 @@ export class Dashboard {
         }
       }
     }
+    async function apply() {
+      if (!Object.values(controls).every((control) => control.input.reportValidity())) return;
+      const values = Object.fromEntries(Object.entries(controls)
+        .map(([key, control]) => [key, String(control.read()).trim()]));
+      if (values.from && values.to && new Date(values.from) > new Date(values.to)) {
+        errorBox.textContent = t('auditInvalidDateRange');
+        errorBox.hidden = false;
+        return;
+      }
+      applied = values;
+      cursors = [null];
+      pageIndex = 0;
+      nextCursor = null;
+      loaded = false;
+      await load(null, 0);
+    }
     view.addEventListener('toggle', async () => {
-      if (view.open && !loaded) await load(null, 0);
+      if (view.open && !loaded && !loading) await load(null, 0);
     });
     return view;
   }

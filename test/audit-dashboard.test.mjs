@@ -77,14 +77,14 @@ async function withDom(run) {
   }
 }
 
-test('shared reward history starts collapsed, labels quiz and Santa rewards, and pages without filters', async () => {
+test('shared reward history starts collapsed, labels completions and rewards, and pages with unapplied filter controls', async () => {
   await withDom(async (app, calls) => {
     const roleId = '333333333333333333';
     const userId = '222222222222222222';
     const reward = {
       id: 4,
       kind: 'quiz',
-      attempts: null,
+      attempts: 3,
       userId,
       displayName: '퀴즈 회원',
       amountXp: 100,
@@ -111,8 +111,9 @@ test('shared reward history starts collapsed, labels quiz and Santa rewards, and
     assert.equal(view.tagName, 'DETAILS');
     assert.ok(!view.open);
     assert.deepEqual(calls, []);
-    assert.equal(byTag(view, 'INPUT').length, 0);
-    assert.equal(byTag(view, 'SELECT').length, 0);
+    assert.equal(byTag(view, 'INPUT').length, 3);
+    assert.equal(byTag(view, 'SELECT').length, 2);
+    assert.equal(byTag(view, 'FORM').length, 0);
     assert.equal(byTag(view, 'BUTTON').every((node) => node.type === 'button'), true);
     view.open = true;
     await view.listeners.toggle();
@@ -127,7 +128,7 @@ test('shared reward history starts collapsed, labels quiz and Santa rewards, and
     assert.ok(view.textContent.includes(t('quizRewardSanta')));
     assert.ok(view.textContent.includes('6회'));
     assert.ok(view.textContent.includes('1,225 xp'));
-    assert.equal(byTag(view, 'TBODY')[0].children[0].children[4].textContent, '—');
+    assert.equal(byTag(view, 'TBODY')[0].children[0].children[4].textContent, '3회');
     view.open = false;
     await view.listeners.toggle();
     view.open = true;
@@ -143,6 +144,67 @@ test('shared reward history starts collapsed, labels quiz and Santa rewards, and
     await click(view, 'refresh');
     assert.equal(calls.length, 4);
 
+  });
+});
+
+test('history applies all four filters across pages and retries, resets them and rejects inverted dates without saving settings', async () => {
+  await withDom(async (app, calls) => {
+    app.client.request = async (path) => { calls.push(path); return { items: [], nextCursor: 2 }; };
+    const view = Dashboard.prototype.quizRewardHistory.call(app, []);
+    control(view, 'quizRewardKind').value = 'quiz';
+    control(view, 'quizRewardSearch').value = ' 회원 ';
+    control(view, 'auditFrom').value = '2026-12-01T00:00:00';
+    control(view, 'auditTo').value = '2026-12-02T00:00:00';
+    control(view, 'quizRewardGranted').value = 'no';
+    await click(view, 'auditApply');
+    const query = new URL(calls[0], 'https://api.test').searchParams;
+    assert.equal(query.get('kind'), 'quiz');
+    assert.equal(query.get('q'), '회원');
+    assert.equal(query.get('rewarded'), 'no');
+    assert.equal(query.get('from'), new Date('2026-12-01T00:00:00').toISOString());
+    assert.equal(query.get('to'), new Date('2026-12-02T00:00:00').toISOString());
+    control(view, 'quizRewardSearch').value = 'unapplied';
+    await click(view, 'auditNext');
+    assert.equal(new URL(calls.at(-1), 'https://api.test').searchParams.get('q'), '회원');
+    assert.equal(new URL(calls.at(-1), 'https://api.test').searchParams.get('before'), '2');
+    app.client.request = async (path) => { calls.push(path); throw new Error('Offline'); };
+    await click(view, 'refresh');
+    await click(view, 'retry');
+    assert.equal(new URL(calls.at(-1), 'https://api.test').searchParams.get('q'), '회원');
+    app.client.request = async (path) => {
+      calls.push(path); return { items: [], nextCursor: null };
+    };
+    await click(view, 'auditReset');
+    assert.equal(calls.at(-1), '/api/quiz/rewards?limit=50');
+    control(view, 'auditFrom').value = '2026-12-03T00:00:00';
+    control(view, 'auditTo').value = '2026-12-02T00:00:00';
+    const count = calls.length;
+    await click(view, 'auditApply');
+    assert.equal(calls.length, count);
+    assert.ok(view.textContent.includes(t('auditInvalidDateRange')));
+    let prevented = false;
+    let stopped = false;
+    descendants(view).find((node) => node.className === 'or-audit-filters').listeners.keydown({
+      key: 'Enter', preventDefault() { prevented = true; }, stopPropagation() { stopped = true; },
+    });
+    assert.ok(prevented && stopped);
+    assert.equal(byTag(view, 'FORM').length, 0);
+  });
+});
+
+test('new filter searches supersede in-flight results without stale rows or errors', async () => {
+  await withDom(async (app) => {
+    let release;
+    app.client.request = async () => new Promise((resolve) => { release = resolve; });
+    const view = Dashboard.prototype.quizRewardHistory.call(app, []);
+    const old = click(view, 'auditApply');
+    app.client.request = async () => ({ items: [], nextCursor: null });
+    control(view, 'quizRewardSearch').value = 'new';
+    await click(view, 'auditApply');
+    release({ items: [{ id: 1 }], nextCursor: null });
+    await old;
+    assert.ok(byTag(view, 'TBODY')[0].textContent.includes(t('empty')));
+    assert.ok(!view.textContent.includes(t('quizRewardHistoryInvalid')));
   });
 });
 

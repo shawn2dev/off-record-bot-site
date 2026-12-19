@@ -74,7 +74,13 @@ departed members are excluded until they rejoin.
 Both requests include `rulesVersion: 3`. This threshold update preserves
 existing runs, personal bests and lifetime reward claims. Old three-minute
 clients are rejected with an explicit hard-refresh instruction.
-Deploy the schema-26 bot/API before publishing this reward-enabled frontend.
+Deploy the schema-27 bot/API before publishing this frontend.
+Members must fully complete `/퀴즈` in the same server before playing Santa,
+even if no quiz reward is configured. The page uses the existing `/api/me`
+eligibility field and offers an explicit completion recheck, without polling.
+The backend independently blocks starts and owned results until qualification.
+Verified historical completions qualify; deleted no-reward sessions may require
+completing again. Existing scores/rewards are not removed.
 The first new successful result after this update awards 1,225 XP and role
 `1583495223873376358` once per guild/member, including existing winners who
 successfully play again. Historical scores alone are not rewarded or reset.
@@ -164,15 +170,25 @@ also clears these claims. The confirmation summary does not display answer keys.
 
 Log settings include a shared quiz/minigame reward channel. Between reward roles and
 questions, a default-collapsed **reward payout list** uses the audit-table layout.
-It fetches up to 50 immutable claim snapshots only when expanded, with
-previous/next pages, refresh and visible retryable errors, but no filters.
-Quiz and existing Santa first-success claims share this list, with a reward-kind
+It fetches up to 50 immutable snapshots only when expanded, with
+previous/next pages, refresh and visible retryable errors.
+Kind, cached server nickname/ID, start/end time, and actual reward filters are
+applied server-side before pagination. Applying/resetting returns to page one;
+pages, refresh and retry retain applied conditions, not unsaved filter drafts.
+Filters do not submit the surrounding quiz settings form.
+Every fully correct quiz completion and existing Santa first-success claims share
+this list, with a reward-kind
 column and chronological pagination. New first-success Santa rewards use the
 same Discord log channel and durable delivery worker as quiz rewards; retries
 and later wins do not log again, and old claims are not retroactively logged.
-The attempt column tracks every new Santa round from this deployment onward,
-including rounds after the first reward; historical attempts are not inferred.
-Quiz rows show a dash because quiz attempts are not counted.
+Every fully correct quiz completion also logs **퀴즈 완수**, even without a new
+reward; failed/partial quizzes do not. Repeat/practice completion rows contain
+only newly paid XP and queued roles, normally zero XP/no roles. XP/roles remain
+once-only per member; no-reward completions do not consume future entitlement.
+The attempt column tracks every accepted new quiz start and Santa round from
+their respective counter deployments onward, including later attempts.
+Historical attempts are not inferred; list counts keep accumulating and logs
+snapshot the count when written.
 Role-only payouts and disabled quizzes retain their history; role columns show
 the recorded reward entitlement, whose asynchronous delivery may still be queued.
 Viewing or paging the list does not change settings or drafts.

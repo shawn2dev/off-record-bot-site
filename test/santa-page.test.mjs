@@ -19,6 +19,7 @@ function harness(client = {}) {
     login: (message) => events.push(['login', message]),
     error: (error) => events.push(['error', error.status]),
     showGame: async (member) => events.push(['game', member.user.id]),
+    quizRequired: (member) => events.push(['quiz-required', member.user.id]),
   });
   return { app, events };
 }
@@ -45,13 +46,48 @@ test('membership and session verification finish before the game is mounted', as
     token: 'test-token',
     request: async (path) => {
       calls.push(path);
-      return { user: { id: 'member' }, guildId: 'guild' };
+      return { user: { id: 'member' }, guildId: 'guild', quizCompleted: true };
     },
     confirmSession: () => calls.push('confirmed'),
   });
   await app.initialize();
   assert.deepEqual(calls, ['/api/me', 'confirmed']);
   assert.deepEqual(events, [['game', 'member']]);
+});
+
+test('uncompleted members are gated, missing eligibility is an error, and an explicit recheck unlocks only after completion', async () => {
+  let completed = false;
+  const { app, events } = harness({
+    token: 'test-token',
+    request: async () => ({ user: { id: 'member' }, guildId: 'guild', quizCompleted: completed }),
+    confirmSession() {},
+  });
+  await app.initialize();
+  assert.deepEqual(events, [['quiz-required', 'member']]);
+  completed = true;
+  await app.checkQuiz();
+  assert.deepEqual(events, [['quiz-required', 'member'], ['game', 'member']]);
+  const invalid = harness({
+    token: 'test-token',
+    request: async () => ({ user: { id: 'member' }, guildId: 'guild' }),
+  });
+  await invalid.app.initialize();
+  assert.deepEqual(invalid.events, [['error', 0]]);
+});
+
+test('eligibility recheck errors stay visible and a late failed recheck cannot restore a disposed page', async () => {
+  let reject;
+  const { app, events } = harness({
+    request: () => new Promise((_resolve, fail) => { reject = fail; }),
+  });
+  const pending = app.checkQuiz();
+  app.destroy();
+  reject(Object.assign(new Error('Offline'), { status: 503 }));
+  await pending;
+  assert.deepEqual(events, []);
+  app.client.request = async () => { throw Object.assign(new Error('Offline'), { status: 503 }); };
+  await app.checkQuiz();
+  assert.deepEqual(events, [['error', 503]]);
 });
 
 test('a late membership response cannot mount a game after disposal', async () => {

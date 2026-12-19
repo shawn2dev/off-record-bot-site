@@ -26,6 +26,7 @@ export default class SantaPage {
       const action = event.target.closest('[data-santa-page-action]')?.dataset.santaPageAction;
       if (action === 'login') this.signIn();
       else if (action === 'logout') this.logout();
+      else if (action === 'quiz-check') this.checkQuiz();
     }, { signal: this.controller.signal });
     document.documentElement.lang = 'ko';
     document.title = `${t('santaGame')} · ${t('brand')}`;
@@ -86,9 +87,39 @@ export default class SantaPage {
     const { generation } = this;
     const member = await this.client.request('/api/me');
     if (generation !== this.generation) return;
-    if (!member?.user?.id || !member.guildId) throw new ApiError('invalid');
+    if (!member?.user?.id || !member.guildId || typeof member.quizCompleted !== 'boolean') {
+      throw new ApiError('invalid');
+    }
     this.client.confirmSession();
-    await this.showGame(member, generation);
+    if (member.quizCompleted) await this.showGame(member, generation);
+    else this.quizRequired(member);
+  }
+
+  quizRequired(member) {
+    this.game?.destroy();
+    this.game = null;
+    this.stage.replaceChildren();
+    this.account.querySelector('span').textContent = member.user.displayName;
+    this.account.hidden = false;
+    this.gate.hidden = false;
+    this.gate.setAttribute('role', 'status');
+    this.gate.innerHTML = `<h2>${t('santaQuizRequired')}</h2><p>${t('santaQuizHelp')}</p>
+      <button type="button" data-santa-page-action="quiz-check">${t('santaQuizCheck')}</button>`;
+  }
+
+  async checkQuiz() {
+    const generation = this.generation + 1;
+    this.root.setAttribute('aria-busy', 'true');
+    try {
+      await this.loadMember();
+    } catch (error) {
+      if (generation === this.generation) {
+        this.error(error);
+        this.root.setAttribute('aria-busy', 'false');
+      }
+    } finally {
+      if (generation === this.generation) this.root.setAttribute('aria-busy', 'false');
+    }
   }
 
   async showGame(member, generation) {
