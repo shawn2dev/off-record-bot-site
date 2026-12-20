@@ -86,6 +86,9 @@ Replay links in the quiz reward history and suspicious-input reports open
 Reward-history links select the member's highest personal-best round, retaining
 the first-achieved best on ties, without changing the original payout information.
 A missing/expired best replay is not replaced with a lower-scoring round.
+The game page restores the saved replay fragment after OAuth before choosing
+the replay viewer, and displays the API's already-localized suspicion reasons
+as text instead of treating them as internal detection codes.
 Playback ignores live movement, supports pause/restart, makes no start/result
 requests and reports any mismatch against the saved result. It displays the
 player ID, recorded time, attempt count and suspected patterns. Replays expire

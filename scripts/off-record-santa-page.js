@@ -41,6 +41,16 @@ export default class SantaPage {
     try {
       const result = await this.client.initialize();
       if (generation !== this.generation) return;
+      const restoredReplay = /^#replay=([a-f0-9]{32})$/.exec(result.hash || '');
+      if (restoredReplay) {
+        const [, replayId] = restoredReplay;
+        this.replayId = replayId;
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${window.location.pathname}${window.location.search}${result.hash}`,
+        );
+      }
       if (result.redirecting) this.authNavigating = true;
       else if (result.setup) this.login('setupHelp');
       else if (this.client.token) await this.loadMember();
@@ -72,6 +82,7 @@ export default class SantaPage {
     let message = error.status === 401 ? 'sessionExpired' : 'santaAccessFailed';
     if (this.replayId && error.status === 410) message = 'santaReplayExpiredHelp';
     if (this.replayId && error.status === 403) message = 'santaReplayForbidden';
+    if (this.replayId && error.code === 'santaReplayInvalid') message = 'santaReplayInvalid';
     this.login(message);
     this.gate.setAttribute('role', 'alert');
   }
@@ -165,18 +176,12 @@ export default class SantaPage {
       || !Number.isSafeInteger(record.attempts) || record.attempts < 1
       || !Number.isSafeInteger(record.createdAt)
       || !Number.isFinite(new Date(record.createdAt).getTime())
-      || !Array.isArray(record.signals)) throw new ApiError('santaReplayInvalid');
+      || !Array.isArray(record.signals)
+      || record.signals.some((signal) => typeof signal !== 'string'
+        || !signal.trim() || signal.length > 512)) throw new ApiError('santaReplayInvalid');
     const details = document.createElement('p');
     details.className = 'or-santa-replay-details';
-    const reasons = {
-      REGULAR_INPUT: t('santaReplayRegular'),
-      REPEATED_SEQUENCE: t('santaReplaySequence'),
-      REPEATED_TRACE: t('santaReplayTrace'),
-    };
-    if (record.signals.some((signal) => !Object.hasOwn(reasons, signal))) {
-      throw new ApiError('santaReplayInvalid');
-    }
-    details.textContent = `${t('santaReplayMember')}: ${record.userId} · ${new Date(record.createdAt).toLocaleString('ko-KR')} · ${t('quizRewardAttempts')}: ${record.attempts} · ${t('santaReplaySignals')}: ${record.signals.map((signal) => reasons[signal]).join(', ') || t('santaReplayNone')}`;
+    details.textContent = `${t('santaReplayMember')}: ${record.userId} · ${new Date(record.createdAt).toLocaleString('ko-KR')} · ${t('quizRewardAttempts')}: ${record.attempts} · ${t('santaReplaySignals')}: ${record.signals.join(', ') || t('santaReplayNone')}`;
     this.game?.destroy();
     this.game = mountSantaGame({ userId: record.userId, replay });
     this.stage.replaceChildren(details, this.game.element);

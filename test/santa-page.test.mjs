@@ -55,6 +55,44 @@ test('membership and session verification finish before the game is mounted', as
   assert.deepEqual(events, [['game', 'member']]);
 });
 
+test('an OAuth return restores the replay fragment before mounting the administrator viewer', async () => {
+  const previous = globalThis.window;
+  const destinations = [];
+  const id = '7aec2a5dbf277e1b9a313f270cdbd037';
+  globalThis.window = {
+    location: { pathname: '/events/santa', search: '?keep=1' },
+    history: { state: null, replaceState: (_state, _title, url) => destinations.push(url) },
+  };
+  try {
+    const { app, events } = harness({
+      token: 'test-token',
+      initialize: async () => ({ hash: `#replay=${id}` }),
+      request: async () => ({
+        user: { id: 'administrator' }, guildId: 'guild', quizCompleted: false,
+        permissions: ['quiz.manage'],
+      }),
+      confirmSession() {},
+    });
+    app.replayId = null;
+    app.showReplay = async () => events.push(['replay', app.replayId]);
+    await app.initialize();
+    assert.deepEqual(destinations, [`/events/santa?keep=1#replay=${id}`]);
+    assert.deepEqual(events, [['replay', id]]);
+  } finally { globalThis.window = previous; }
+});
+
+test('a late OAuth return cannot restore the URL or mount a replay after disposal', async () => {
+  let resolve;
+  const { app, events } = harness({
+    initialize: () => new Promise(done => { resolve = done; }),
+  });
+  const pending = app.initialize();
+  app.destroy();
+  resolve({ hash: `#replay=${'a'.repeat(32)}` });
+  await pending;
+  assert.deepEqual(events, []);
+});
+
 test('uncompleted members are gated, missing eligibility is an error, and an explicit recheck unlocks only after completion', async () => {
   let completed = false;
   const { app, events } = harness({
@@ -149,4 +187,14 @@ test('expired and forbidden replays display their specific explanation rather th
     SantaPage.prototype.error.call(app, Object.assign(new Error('Replay failed'), { status }));
     assert.deepEqual(events, [['login', message]]);
   }
+});
+
+test('invalid replay metadata is explained explicitly instead of being reported as an access failure', () => {
+  const { app, events } = harness();
+  app.gate.setAttribute = () => {};
+  app.replayId = 'a'.repeat(32);
+  SantaPage.prototype.error.call(app, Object.assign(new Error('Invalid replay'), {
+    code: 'santaReplayInvalid', status: 0,
+  }));
+  assert.deepEqual(events, [['login', 'santaReplayInvalid']]);
 });
