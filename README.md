@@ -83,6 +83,9 @@ starting an unrecorded round. Ten minutes ends successfully without changing
 the existing two-minute reward threshold.
 Replay links in the quiz reward history and suspicious-input reports open
 `/events/santa#replay=<id>` for `quiz.manage` administrators/owners only.
+Reward-history links select the member's highest personal-best round, retaining
+the first-achieved best on ties, without changing the original payout information.
+A missing/expired best replay is not replaced with a lower-scoring round.
 Playback ignores live movement, supports pause/restart, makes no start/result
 requests and reports any mismatch against the saved result. It displays the
 player ID, recorded time, attempt count and suspected patterns. Replays expire
