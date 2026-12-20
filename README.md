@@ -64,17 +64,30 @@ Endings keep the full image inside the existing responsive frame.
 The simulation runs locally without gameplay polling.
 Beyond existing authentication and one membership request on entry, each round
 adds one `POST /api/santa/runs` before play and one `POST /api/santa/results`
-after a hit. The result response includes the top 20 and the player's own
+after a hit or the ten-minute successful limit. The result response includes the top 20 and the player's own
 personal best/rank, including ranks below 20. Both endings show these rankings;
 worse attempts never replace a personal best. All displayed times use whole
 seconds; stored scores keep millisecond precision and exact ties share a rank.
 Names come from the existing server-nickname cache;
 departed members are excluded until they rejoin.
 
-Both requests include `rulesVersion: 3`. This threshold update preserves
+Both requests include `rulesVersion: 4`. This update preserves
 existing runs, personal bests and lifetime reward claims. Old three-minute
 clients are rejected with an explicit hard-refresh instruction.
-Deploy the schema-27 bot/API before publishing this frontend.
+Deploy the schema-28 bot/API and its targeted 1 MiB result-body allowance before
+publishing this frontend. The server-issued random seed and change-only actual
+keyboard/mobile inputs reproduce the fixed 60-Hz simulation; native gzip
+compression submits one bounded replay at the end, including unsuccessful runs.
+Browsers without native compression display an explicit error rather than
+starting an unrecorded round. Ten minutes ends successfully without changing
+the existing two-minute reward threshold.
+Replay links in the quiz reward history and suspicious-input reports open
+`/events/santa#replay=<id>` for `quiz.manage` administrators/owners only.
+Playback ignores live movement, supports pause/restart, makes no start/result
+requests and reports any mismatch against the saved result. It displays the
+player ID, recorded time, attempt count and suspected patterns. Replays expire
+after 30 days; historical rounds have no replay. Suspicious patterns do not
+prove automation or automatically remove rewards. There is no continuous upload.
 Members must fully complete `/퀴즈` in the same server before playing Santa,
 even if no quiz reward is configured. The page uses the existing `/api/me`
 eligibility field and offers an explicit completion recheck, without polling.

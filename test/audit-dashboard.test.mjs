@@ -103,6 +103,7 @@ test('shared reward history starts collapsed, labels completions and rewards, an
         : {
           items: [reward, {
             ...reward, id: 3, kind: 'santa', attempts: 6, amountXp: 1225,
+            replayId: 'a'.repeat(32), replayExpiresAt: Date.now() + 1000000,
           }],
           nextCursor: 3,
         };
@@ -119,7 +120,11 @@ test('shared reward history starts collapsed, labels completions and rewards, an
     await view.listeners.toggle();
     assert.deepEqual(calls, ['/api/quiz/rewards?limit=50']);
     assert.equal(byTag(view, 'TABLE')[0].className, 'or-audit-table');
-    assert.equal(byTag(view, 'TH').length, 7);
+    assert.equal(byTag(view, 'TH').length, 8);
+    const replayLink = byTag(view, 'A')[0];
+    assert.equal(replayLink.href, `/events/santa#replay=${'a'.repeat(32)}`);
+    assert.equal(replayLink.target, '_blank');
+    assert.equal(replayLink.rel, 'noopener noreferrer');
     assert.ok(view.textContent.includes('보상 역할, 999999999999999999'));
     assert.ok(view.textContent.includes(userId));
     assert.ok(view.textContent.includes('퀴즈 회원'));

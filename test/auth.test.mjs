@@ -43,6 +43,24 @@ test('a dedicated game entry can use its explicit login return path without rela
   assert.deepEqual(dashboard.navigations, []);
 });
 
+test('the exact Santa result POST accepts one MiB while other methods and routes retain their limits', async () => {
+  const { client, requests } = harness();
+  client.token = 'test-token';
+  client.expiresAt = Date.now() + 60000;
+  const body = { replay: '' };
+  body.replay = 'a'.repeat(1048576 - JSON.stringify(body).length);
+  assert.equal(JSON.stringify(body).length, 1048576);
+  await client.request('/api/santa/results', { method: 'POST', body });
+  for (const [path, method] of [
+    ['/api/santa/results', 'PUT'], ['/api/santa/results/other', 'POST'],
+    ['/api/santa/runs', 'POST'], ['/api/quiz/rewards', 'POST'],
+  ]) await assert.rejects(client.request(path, { method, body }), { code: 'tooLarge' });
+  await assert.rejects(client.request('/api/santa/results', {
+    method: 'POST', body: { replay: `${body.replay}a` },
+  }), { code: 'tooLarge' });
+  assert.equal(requests.length, 1);
+});
+
 test('emoji uploads allow a 256 KiB base64 image only on the exact upload POST route', async () => {
   const { client, requests } = harness();
   client.token = 'test-token';

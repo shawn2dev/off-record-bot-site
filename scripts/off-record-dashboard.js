@@ -3735,7 +3735,7 @@ export class Dashboard {
     const app = this;
     const { generation } = this;
     const path = '/api/quiz/rewards';
-    const columns = ['id', 'createdAt', 'quizRewardKind', 'quizRewardMember', 'quizRewardAttempts', 'amountXp', 'quizRewardHistoryRoles'];
+    const columns = ['id', 'createdAt', 'quizRewardKind', 'quizRewardMember', 'quizRewardAttempts', 'amountXp', 'quizRewardHistoryRoles', 'santaReplayTitle'];
     const controls = {
       kind: field('quizRewardKind', '', {
         type: 'select',
@@ -3830,6 +3830,12 @@ export class Dashboard {
             || !Number.isSafeInteger(item.amountXp) || item.amountXp < 0
             || !Number.isSafeInteger(item.createdAt)
             || !Number.isFinite(new Date(item.createdAt).getTime())
+            || (item.replayId != null && (item.kind !== 'santa'
+              || typeof item.replayId !== 'string' || !/^[a-f0-9]{32}$/.test(item.replayId)))
+            || (item.replayExpiresAt != null && (!Number.isSafeInteger(item.replayExpiresAt)
+              || item.replayExpiresAt <= 0
+              || !Number.isFinite(new Date(item.replayExpiresAt).getTime())
+              || !item.replayId))
             || !Array.isArray(item.rewardRoleIds)
             || item.rewardRoleIds.some((id) => typeof id !== 'string' || !/^\d{17,20}$/.test(id)))) {
           throw new Error(t('quizRewardHistoryInvalid'));
@@ -3845,6 +3851,17 @@ export class Dashboard {
           element('td', { text: `${number(item.attempts)}${t('quizRewardAttemptUnit')}` }),
           element('td', { text: `${xpNumber(item.amountXp)} ${t('xpUnit')}` }),
           element('td', { class: 'or-audit-summary', text: item.rewardRoleIds.map((id) => roles.find((role) => role.id === id)?.name || id).join(', ') || '—' }),
+          element('td', {}, [
+            item.kind === 'santa' && /^[a-f0-9]{32}$/.test(item.replayId)
+              && Number.isSafeInteger(item.replayExpiresAt) && item.replayExpiresAt > Date.now()
+              ? element('a', {
+                href: `/events/santa#replay=${item.replayId}`,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                text: t('santaReplayOpen'),
+              })
+              : element('span', { text: item.replayId ? t('santaReplayExpired') : '—' }),
+          ]),
         ])));
         if (!data.items.length) {
           tbody.append(element('tr', {}, [

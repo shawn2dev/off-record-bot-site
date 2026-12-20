@@ -2,9 +2,11 @@ import { t } from './off-record-locale.js';
 import {
   ARENA, TICK_SECONDS, SantaGame, formatSurvivalTime, formatSurvivalRecord,
   clampPlayerPosition,
+  santaRandom,
 } from './off-record-santa-engine.js';
 import SANTA_MEDIA from './off-record-santa-media.js';
 import { randomKey } from './off-record-auth.js';
+import { SantaRecorder } from './off-record-santa-replay.js';
 import ApiError from './off-record-error.js';
 import SantaAudio from './off-record-santa-audio.js';
 
@@ -134,7 +136,9 @@ function background() {
   return canvas;
 }
 
-export default function mountSantaGame({ startRun, finishRun, userId }) {
+export default function mountSantaGame({
+  startRun, finishRun, userId, replay = null,
+}) {
   const root = document.createElement('section');
   root.className = 'or-santa-game';
   root.innerHTML = `
@@ -196,6 +200,10 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
   let pendingScore = null;
   let saving = false;
   let pointer = null;
+  let recorder = null;
+  let playedTicks = 0;
+  let replayCursor = 0;
+  let replayCurrent = { x: 0, y: 0 };
   const audio = new SantaAudio((error) => {
     // eslint-disable-next-line no-console
     console.error('Santa audio failed.', { name: error.name, message: error.message });
@@ -293,7 +301,9 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     rankings.hidden = false;
     rankings.textContent = t('santaSaving');
     try {
-      const data = await finishRun(pendingScore.key, pendingScore.elapsedMs);
+      pendingScore.replay ??= await recorder.encode();
+      if (version !== round || state === 'destroyed') return;
+      const data = await finishRun(pendingScore.key, pendingScore.elapsedMs, pendingScore.replay);
       if (version !== round || state === 'destroyed') return;
       renderRankings(data);
       if (data.reward?.state !== 'awarded' || !data.reward.rolePending) pendingScore = null;
@@ -395,6 +405,17 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     state = 'ended';
     stopFrame();
     pauseButton.disabled = true;
+    if (replay) {
+      audio.pause();
+      overlay.hidden = false;
+      const matches = playedTicks === replay.ticks
+        && Math.floor(game.elapsed * 1000) === replay.elapsedMs && Boolean(game.outcome);
+      overlay.innerHTML = `<h3>${t('santaReplayFinished')}</h3>
+        <p>${t(matches ? 'santaReplayMatched' : 'santaReplayMismatch')}</p>
+        <button type="button" data-santa-action="start">${t('santaReplayRestart')}</button>`;
+      if (!matches) overlay.setAttribute('role', 'alert');
+      return;
+    }
     const success = game.outcome === 'success';
     audio.end(success);
     overlay.hidden = false;
@@ -440,16 +461,26 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     if (delta > 0.25) { pause(); return; }
     accumulator += delta;
     while (accumulator >= TICK_SECONDS && !game.outcome) {
-      game.step({
+      let input = {
         x: Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')),
         y: Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp')),
         target: pointer?.target,
-      });
+      };
+      if (replay) {
+        if (replay.events[replayCursor]?.tick === playedTicks) {
+          replayCurrent = replay.events[replayCursor].input;
+          replayCursor += 1;
+        }
+        input = replayCurrent;
+      } else input = recorder.record(input);
+      game.step(input);
+      playedTicks += 1;
       game.events.forEach((kind) => audio.effect(kind));
       accumulator -= TICK_SECONDS;
+      if (replay && playedTicks >= replay.ticks) break;
     }
     draw();
-    if (game.outcome) finish();
+    if (game.outcome || (replay && playedTicks >= replay.ticks)) finish();
     else frameId = requestAnimationFrame(frame);
   }
 
@@ -469,6 +500,18 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
 
   async function start() {
     if (saving || ['starting', 'running', 'destroyed'].includes(state)) return;
+    if (replay) {
+      round += 1;
+      stopFrame();
+      playedTicks = 0;
+      replayCursor = 0;
+      replayCurrent = { x: 0, y: 0 };
+      game = new SantaGame(santaRandom(replay.seed));
+      state = 'ready';
+      draw();
+      resume();
+      return;
+    }
     audio.pause();
     const previousState = state;
     state = 'starting';
@@ -484,12 +527,15 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
       startKey ||= randomKey();
       const started = await startRun(startKey);
       if (version !== round || state === 'destroyed') return;
-      if (started?.id !== startKey) throw new ApiError('error');
+      if (started?.id !== startKey || !Number.isInteger(started.seed)
+        || started.seed < 0 || started.seed > 4294967295) throw new ApiError('error');
       run = started;
       startKey = null;
       notice.hidden = true;
       stopFrame();
-      game = new SantaGame();
+      game = new SantaGame(santaRandom(started.seed));
+      recorder = new SantaRecorder();
+      playedTicks = 0;
       state = 'ready';
       draw();
       resume();
@@ -503,7 +549,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
   }
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (state !== 'running' || pointer || !event.isPrimary
+    if (replay || state !== 'running' || pointer || !event.isPrimary
       || !['touch', 'pen'].includes(event.pointerType)) return;
     event.preventDefault();
     canvas.focus({ preventScroll: true });
@@ -545,7 +591,7 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     }
   }, { signal });
   root.addEventListener('keydown', (event) => {
-    if (arrows.includes(event.key) && state === 'running') {
+    if (!replay && arrows.includes(event.key) && state === 'running') {
       event.preventDefault();
       keys.add(event.key);
     } else if (event.key === 'Escape' && ['running', 'paused'].includes(state)) {
@@ -571,6 +617,21 @@ export default function mountSantaGame({ startRun, finishRun, userId }) {
     <h3>${t('santaIntroTitle')}</h3><p>${t('santaIntroBody')}</p>
     <button type="button" data-santa-action="start">${t('santaStart')}</button>
     <small>${t('santaKeyboardHelp')}</small></div>`;
+  if (replay) {
+    overlay.innerHTML = `<h3>${t('santaReplayTitle')}</h3>
+      <p>${t('santaReplayHelp')}</p>
+      <button type="button" data-santa-action="start">${t('santaReplayPlay')}</button>`;
+    root.querySelector('h2').textContent = t('santaReplayTitle');
+    root.querySelector('.or-santa-footnote').textContent = t('santaReplayHelp');
+    root.querySelector('#or-santa-controls').textContent = t('santaReplayControls');
+    audio.setMuted(true);
+    soundButton.setAttribute('aria-pressed', 'true');
+  } else if (typeof CompressionStream === 'undefined') {
+    notice.hidden = false;
+    notice.setAttribute('role', 'alert');
+    notice.textContent = t('santaReplayUnsupported');
+    startBusy(true);
+  }
   draw();
   return {
     element: root,

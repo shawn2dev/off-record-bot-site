@@ -1,5 +1,17 @@
 export const ARENA = Object.freeze({ width: 720, height: 840, ceiling: 150 });
 export const TICK_SECONDS = 1 / 60;
+export const MAX_RUN_TICKS = 36000;
+/* eslint-disable no-bitwise */
+export function santaRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = Math.imul(state ^ (state >>> 15), state | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/* eslint-enable no-bitwise */
 export const MAX_PROJECTILES = 480;
 export const SUCCESS_SECONDS = 120;
 const DIFFICULTY_REFERENCE_SECONDS = 180;
@@ -271,5 +283,9 @@ export class SantaGame {
       && !(projectile.kind === 'bomb' && projectile.age >= projectile.fuse)
     ));
     bursts.forEach((bomb) => this.burst(bomb, difficulty));
+    if (this.ticks >= MAX_RUN_TICKS) {
+      this.endedAt = MAX_RUN_TICKS * TICK_SECONDS;
+      this.outcome = 'success';
+    }
   }
 }

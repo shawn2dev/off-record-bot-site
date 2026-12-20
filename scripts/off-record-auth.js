@@ -265,8 +265,8 @@ export class OffRecordClient {
       || !(body instanceof Blob) || body.size > 8 * 1024 * 1024)) throw new ApiError('configInvalid');
     if (download && (anonymous || method !== 'GET' || body !== undefined
       || !/^\/api\/owner\/hosting\/backups\/[a-f0-9]{32}\/download$/.test(path))) throw new ApiError('configInvalid');
-    const bodyLimit = path === '/api/embeds/emojis' && method === 'POST'
-      ? 360448 : 32768;
+    let bodyLimit = path === '/api/embeds/emojis' && method === 'POST' ? 360448 : 32768;
+    if (path === '/api/santa/results' && method === 'POST') bodyLimit = 1048576;
     if (!raw && body && requestSize(body) > bodyLimit) throw new ApiError('tooLarge', '', 413);
     if (!anonymous && this.refreshToken && Date.now() + 30000 >= this.expiresAt) {
       await this.refreshAccess();

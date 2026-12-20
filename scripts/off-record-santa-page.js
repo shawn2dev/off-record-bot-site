@@ -9,6 +9,7 @@ export default class SantaPage {
     this.game = null;
     this.generation = 0;
     this.authNavigating = false;
+    this.replayId = /^#replay=([a-f0-9]{32})$/.exec(window.location.hash)?.[1] ?? null;
     this.controller = new AbortController();
     root.innerHTML = `
       <header class="or-santa-page-heading">
@@ -68,7 +69,10 @@ export default class SantaPage {
   error(error) {
     // eslint-disable-next-line no-console
     console.error('Santa page access failed.', { name: error.name, code: error.code, status: error.status });
-    this.login(error.status === 401 ? 'sessionExpired' : 'santaAccessFailed');
+    let message = error.status === 401 ? 'sessionExpired' : 'santaAccessFailed';
+    if (this.replayId && error.status === 410) message = 'santaReplayExpiredHelp';
+    if (this.replayId && error.status === 403) message = 'santaReplayForbidden';
+    this.login(message);
     this.gate.setAttribute('role', 'alert');
   }
 
@@ -91,7 +95,12 @@ export default class SantaPage {
       throw new ApiError('invalid');
     }
     this.client.confirmSession();
-    if (member.quizCompleted) await this.showGame(member, generation);
+    if (this.replayId) {
+      if (!member.owner && !member.permissions?.includes('quiz.manage')) {
+        throw new ApiError('santaReplayForbidden', '', 403);
+      }
+      await this.showReplay(member, generation);
+    } else if (member.quizCompleted) await this.showGame(member, generation);
     else this.quizRequired(member);
   }
 
@@ -130,13 +139,47 @@ export default class SantaPage {
     this.game = mountSantaGame({
       userId: member.user.id,
       startRun: (key) => this.client.request('/api/santa/runs', {
-        method: 'POST', body: { key, rulesVersion: 3 },
+        method: 'POST', body: { key, rulesVersion: 4 },
       }),
-      finishRun: (key, elapsedMs) => this.client.request('/api/santa/results', {
-        method: 'POST', body: { key, elapsedMs, rulesVersion: 3 },
+      finishRun: (key, elapsedMs, replay) => this.client.request('/api/santa/results', {
+        method: 'POST',
+        body: {
+          key, elapsedMs, replay, rulesVersion: 4,
+        },
       }),
     });
     this.stage.replaceChildren(this.game.element);
+    this.account.querySelector('span').textContent = member.user.displayName;
+    this.account.hidden = false;
+    this.gate.hidden = true;
+  }
+
+  async showReplay(member, generation) {
+    const [{ default: mountSantaGame }, { readReplay }] = await Promise.all([
+      import('./off-record-santa-game.js'), import('./off-record-santa-replay.js'),
+    ]);
+    const record = await this.client.request(`/api/santa/replays/${this.replayId}`);
+    const replay = await readReplay(record);
+    if (generation !== this.generation) return;
+    if (typeof record.userId !== 'string' || !/^\d{17,20}$/.test(record.userId)
+      || !Number.isSafeInteger(record.attempts) || record.attempts < 1
+      || !Number.isSafeInteger(record.createdAt)
+      || !Number.isFinite(new Date(record.createdAt).getTime())
+      || !Array.isArray(record.signals)) throw new ApiError('santaReplayInvalid');
+    const details = document.createElement('p');
+    details.className = 'or-santa-replay-details';
+    const reasons = {
+      REGULAR_INPUT: t('santaReplayRegular'),
+      REPEATED_SEQUENCE: t('santaReplaySequence'),
+      REPEATED_TRACE: t('santaReplayTrace'),
+    };
+    if (record.signals.some((signal) => !Object.hasOwn(reasons, signal))) {
+      throw new ApiError('santaReplayInvalid');
+    }
+    details.textContent = `${t('santaReplayMember')}: ${record.userId} · ${new Date(record.createdAt).toLocaleString('ko-KR')} · ${t('quizRewardAttempts')}: ${record.attempts} · ${t('santaReplaySignals')}: ${record.signals.map((signal) => reasons[signal]).join(', ') || t('santaReplayNone')}`;
+    this.game?.destroy();
+    this.game = mountSantaGame({ userId: record.userId, replay });
+    this.stage.replaceChildren(details, this.game.element);
     this.account.querySelector('span').textContent = member.user.displayName;
     this.account.hidden = false;
     this.gate.hidden = true;

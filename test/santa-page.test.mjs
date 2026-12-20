@@ -115,6 +115,7 @@ test('logout stops gameplay before awaiting the server and surfaces logout failu
   const { app, events } = harness({
     logout: () => new Promise((_resolve, fail) => { reject = fail; }),
   });
+
   app.game = { destroy: () => events.push('destroy') };
   const pending = app.logout();
   assert.deepEqual(events, ['destroy', 'clear']);
@@ -122,4 +123,30 @@ test('logout stops gameplay before awaiting the server and surfaces logout failu
   reject(Object.assign(new Error('Offline'), { status: 503 }));
   await pending;
   assert.deepEqual(events, ['destroy', 'clear', ['error', 503]]);
+});
+
+test('replay access depends on administrator permissions, not quiz eligibility, and never starts gameplay', async () => {
+  for (const permissions of [[], ['quiz.manage']]) {
+    const { app, events } = harness({
+      token: 'test-token',
+      request: async () => ({
+        user: { id: 'member' }, guildId: 'guild', quizCompleted: false, permissions,
+      }),
+      confirmSession() {},
+    });
+    app.replayId = 'a'.repeat(32);
+    app.showReplay = async () => events.push('replay');
+    await app.initialize();
+    assert.deepEqual(events, permissions.length ? ['replay'] : [['error', 403]]);
+  }
+});
+
+test('expired and forbidden replays display their specific explanation rather than a generic login failure', () => {
+  for (const [status, message] of [[410, 'santaReplayExpiredHelp'], [403, 'santaReplayForbidden']]) {
+    const { app, events } = harness();
+    app.gate.setAttribute = () => {};
+    app.replayId = 'a'.repeat(32);
+    SantaPage.prototype.error.call(app, Object.assign(new Error('Replay failed'), { status }));
+    assert.deepEqual(events, [['login', message]]);
+  }
 });
