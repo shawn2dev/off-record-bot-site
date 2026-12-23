@@ -204,29 +204,69 @@ export function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
     && Number(value) >= min && Number(value) <= max;
 }
 
-export function validPersonalRoleSettings(value) {
+export function personalRoleSettingsIssue(value) {
   const snowflake = (id) => typeof id === 'string' && /^\d{17,20}$/.test(id);
-  if (!value || !Number.isSafeInteger(value.promotionCostXp)
-    || value.promotionCostXp < 1 || value.promotionCostXp > 1000000000
-    || !Array.isArray(value.channelIds) || value.channelIds.length > 100
-    || value.channelIds.some((id) => !snowflake(id))
-    || new Set(value.channelIds).size !== value.channelIds.length
-    || !Array.isArray(value.owners) || value.owners.length > 100) return false;
-  const users = new Set();
-  const roles = new Set();
-  return value.owners.every((owner) => {
-    if (!owner || Object.keys(owner).sort().join(',') !== 'maxRecipients,personalRoleId,sharedRoleId,userId'
-      || !snowflake(owner.userId) || !snowflake(owner.personalRoleId)
-      || (owner.sharedRoleId !== null && !snowflake(owner.sharedRoleId))
-      || !Number.isSafeInteger(owner.maxRecipients) || owner.maxRecipients < 0
-      || owner.maxRecipients > 1000 || users.has(owner.userId)) return false;
-    users.add(owner.userId);
-    return [owner.personalRoleId, owner.sharedRoleId].filter(Boolean).every((id) => {
-      if (roles.has(id) || ['1522533166554943628', '1575755637856403456', '1559964813814272020'].includes(id)) return false;
-      roles.add(id);
-      return true;
-    });
+  const issue = (key, field, ownerIndex, extra = {}) => ({
+    key, field, ownerIndex, ...extra,
   });
+  if (!value) return issue('personalRoleInvalidStructure');
+  if (!Number.isSafeInteger(value.promotionCostXp)
+    || value.promotionCostXp < 1 || value.promotionCostXp > 1000000000) {
+    return issue('personalRoleInvalidCost', 'promotionCostXp');
+  }
+  if (!Array.isArray(value.channelIds) || value.channelIds.length > 100
+    || value.channelIds.some((id) => !snowflake(id))
+    || new Set(value.channelIds).size !== value.channelIds.length) {
+    return issue('personalRoleInvalidChannels', 'channelIds');
+  }
+  if (!Array.isArray(value.owners)) return issue('personalRoleInvalidStructure', 'owners');
+  if (value.owners.length > 100) return issue('personalRoleOwnerLimit', 'owners');
+  const users = new Map();
+  const roles = new Map();
+  for (let index = 0; index < value.owners.length; index += 1) {
+    const owner = value.owners[index];
+    if (!owner || Object.keys(owner).sort().join(',') !== 'maxRecipients,personalRoleId,sharedRoleId,userId') {
+      return issue('personalRoleInvalidStructure', 'owners', index);
+    }
+    if (!snowflake(owner.userId)) return issue('personalRoleInvalidUserId', 'userId', index);
+    if (users.has(owner.userId)) {
+      return issue('personalRoleDuplicateUser', 'userId', index, {
+        otherOwnerIndex: users.get(owner.userId),
+      });
+    }
+    users.set(owner.userId, index);
+    if (!owner.personalRoleId) return issue('personalRoleChoosePersonal', 'personalRoleId', index);
+    if (!snowflake(owner.personalRoleId)) return issue('personalRoleInvalidRoleId', 'personalRoleId', index);
+    if (owner.sharedRoleId !== null && !snowflake(owner.sharedRoleId)) {
+      return issue('personalRoleInvalidRoleId', 'sharedRoleId', index);
+    }
+    if (!Number.isSafeInteger(owner.maxRecipients)
+      || owner.maxRecipients < 0 || owner.maxRecipients > 1000) {
+      return issue('personalRoleInvalidQuota', 'maxRecipients', index);
+    }
+    const fields = ['personalRoleId', 'sharedRoleId'];
+    for (let fieldIndex = 0; fieldIndex < fields.length; fieldIndex += 1) {
+      const field = fields[fieldIndex];
+      const id = owner[field];
+      if (id) {
+        if (['1522533166554943628', '1575755637856403456', '1559964813814272020'].includes(id)) {
+          return issue('personalRoleReservedRole', field, index);
+        }
+        if (roles.has(id)) {
+          const previous = roles.get(id);
+          return issue('personalRoleDuplicateRole', field, index, {
+            otherOwnerIndex: previous.index, otherField: previous.field, roleId: id,
+          });
+        }
+        roles.set(id, { index, field });
+      }
+    }
+  }
+  return null;
+}
+
+export function validPersonalRoleSettings(value) {
+  return personalRoleSettingsIssue(value) === null;
 }
 
 export const DEFAULT_LEVEL_FORMULA = Object.freeze({

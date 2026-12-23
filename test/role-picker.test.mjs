@@ -169,7 +169,7 @@ test('personal role settings fetch authorized channels and move reviews without 
   });
 });
 
-test('personal role channels use independent checkboxes and restore an in-progress owner editor', async () => {
+test('personal role drafts stay collapsed on entry and reopen only when editing is requested', async () => {
   await withDom(() => {
     const channels = [
       { id: '123456789012345101', name: '봇-명령어', sendable: true },
@@ -183,20 +183,120 @@ test('personal role channels use independent checkboxes and restore an in-progre
       }],
     };
     const editor = Dashboard.personalRoleFields(value, roles, channels, { editingIndex: 0 });
+    assert.equal(descendants(editor.nodes).filter((node) => node.name === 'personalRoleOwner').length, 0);
+    descendants(editor.nodes).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('personalRoleEdit')).listeners.click[0]();
     const nodes = descendants(editor.nodes);
     const check = nodes.find((node) => node.type === 'checkbox' && node.value === channels[1].id);
     check.checked = true;
     check.dispatchEvent(new Event('input'));
     assert.deepEqual(editor.read().channelIds, channels.map((channel) => channel.id));
     assert.equal(nodes.find((node) => node.type === 'search').placeholder, t('channelSearch'));
-    assert.equal(editor.draftLayout, 'personalroles-v2:0');
+    assert.equal(editor.draftLayout, 'personalroles-v3:0');
     nodes.find((node) => node.name === 'personalRoleMaximum').value = '8';
-    const restored = Dashboard.personalRoleFields(editor.read(), roles, channels, { editingIndex: 0 });
+    const restored = Dashboard.personalRoleFields(editor.read(), roles, channels, {
+      editingIndex: 0, initialOwners: value.owners,
+    });
     assert.equal(restored.read().owners[0].maxRecipients, 8);
+    assert.equal(descendants(restored.nodes).filter((node) => node.name === 'personalRoleOwner').length, 0);
+    assert.ok(descendants(restored.nodes).some((node) => node.textContent === t('personalRoleUnsaved')));
+    descendants(restored.nodes).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('personalRoleEdit')).listeners.click[0]();
     assert.equal(descendants(restored.nodes).find((node) => node.name === 'personalRoleMaximum').value, '8');
     nodes.find((node) => node.tagName === 'BUTTON' && node.textContent === t('cancel')).listeners.click[0]();
     assert.equal(editor.read().owners[0].maxRecipients, 2);
     assert.deepEqual(editor.read().channelIds, channels.map((channel) => channel.id));
+  });
+});
+
+test('personal role validation identifies the exact registration and invalid field', async () => {
+  await withDom(() => {
+    const owner = {
+      userId: '123456789012345004', personalRoleId: roles[0].id,
+      sharedRoleId: null, maxRecipients: 2,
+    };
+    const value = { promotionCostXp: 25000, channelIds: [], owners: [owner] };
+    const available = [...roles, { id: '123456789012345003', name: '추가 개인역할' }];
+    const second = { ...owner, userId: '123456789012345005', personalRoleId: available[2].id };
+    const cases = [
+      [{ ...value, owners: [{ ...owner, userId: '123' }] }, available, ['유저 ID', '17~20자리']],
+      [{ ...value, owners: [owner, { ...second, userId: owner.userId }] }, available, ['유저 ID', '이미 등록']],
+      [{ ...value, owners: [owner, { ...second, personalRoleId: owner.personalRoleId }] }, available, ['개인역할', '첫 역할', '사용 중']],
+      [{ ...value, owners: [{ ...owner, maxRecipients: -1 }] }, available, ['나눔 인원 한도', '0~1,000']],
+      [{ ...value, owners: [{ ...owner, personalRoleId: '' }] }, available, ['개인역할', '선택']],
+      [value, available.map((role) => ({ ...role, productRegistered: role.id === owner.personalRoleId })), ['개인역할', '상점 상품']],
+      [value, available.map((role) => ({ ...role, managed: role.id === owner.personalRoleId })), ['개인역할', 'Discord 연동']],
+      [value, available.map((role) => ({ ...role, manageable: role.id !== owner.personalRoleId })), ['개인역할', '관리할 수 없']],
+      [value, available.map((role) => ({ ...role, dangerous: role.id === owner.personalRoleId })), ['개인역할', '안전정책']],
+      [value, available.filter((role) => role.id !== owner.personalRoleId), ['개인역할', '찾을 수 없']],
+      [{ ...value, promotionCostXp: 0 }, available, ['나눔역 순서 상승', '1~1,000,000,000']],
+      [{ ...value, channelIds: ['123456789012345009'] }, available, ['명령어 사용 가능 채널', '사용할 수 없']],
+    ];
+    for (const [settings, catalog, expected] of cases) {
+      const editor = Dashboard.personalRoleFields(settings, catalog, []);
+      assert.throws(() => editor.validate(editor.read()), (error) => (
+        error.message === 'personalRoleInvalid'
+        && expected.every((message) => error.validationMessage?.includes(message))
+      ), expected.join(' / '));
+    }
+  });
+});
+
+test('an empty recipient limit remains invalid after draft serialization instead of becoming zero', async () => {
+  await withDom(() => {
+    const value = {
+      promotionCostXp: 25000, channelIds: [],
+      owners: [{
+        userId: '123456789012345004', personalRoleId: roles[0].id,
+        sharedRoleId: null, maxRecipients: 2,
+      }],
+    };
+    const editor = Dashboard.personalRoleFields(value, roles, []);
+    descendants(editor.nodes).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('personalRoleEdit')).listeners.click[0]();
+    descendants(editor.nodes).find((node) => node.name === 'personalRoleMaximum').value = '';
+    const saved = JSON.parse(JSON.stringify(editor.read()));
+    assert.equal(saved.owners[0].maxRecipients, null);
+    const restored = Dashboard.personalRoleFields(saved, roles, []);
+    assert.equal(descendants(restored.nodes).filter((node) => node.name === 'personalRoleOwner').length, 0);
+    assert.throws(() => restored.validate(restored.read()), (error) => (
+      error.validationMessage?.includes('나눔 인원 한도')
+    ));
+  });
+});
+
+test('legacy active drafts retain empty limits and show precise unsaved-state validation while collapsed', async () => {
+  await withDom(() => {
+    const value = {
+      promotionCostXp: 25000, channelIds: [],
+      owners: [{
+        userId: '123456789012345004', personalRoleId: roles[0].id,
+        sharedRoleId: null, maxRecipients: 0,
+      }],
+    };
+    const saved = {
+      version: 3, value: structuredClone(value), layout: 'personalroles-v2:0',
+      rawValues: ['25000', [], value.owners[0].userId, roles[0].id, '', ''],
+    };
+    const notices = [];
+    const app = {
+      client: { draft: () => saved },
+      success: (message) => notices.push(message),
+      markDirty: () => {},
+    };
+    let editor;
+    const view = Dashboard.prototype.settingEditor.call(app, 'personalroles', { version: 3, value }, (current, baseline) => {
+      editor = Dashboard.personalRoleFields(current, roles, [], { initialOwners: baseline.owners });
+      return editor;
+    });
+    const nodes = descendants([view]);
+    assert.equal(nodes.filter((node) => node.name === 'personalRoleOwner').length, 0);
+    assert.equal(editor.read().owners[0].maxRecipients, null);
+    assert.ok(nodes.some((node) => node.textContent === t('personalRoleUnsaved')));
+    assert.ok(nodes.some((node) => node.classList.contains('or-validation')
+      && node.textContent.includes('나눔 인원 한도') && node.textContent.includes('빈칸')));
+    assert.deepEqual(notices, ['personalRoleDraftRestored']);
+    assert.equal(saved.value.owners[0].maxRecipients, 0);
   });
 });
 

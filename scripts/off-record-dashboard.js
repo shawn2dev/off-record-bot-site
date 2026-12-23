@@ -7,7 +7,7 @@ import {
   adminRolesFromPermissions, memberDisplayName, memberPresentation, SLOT_SYMBOLS,
   validActivitySettings, validLevelRoleSettings, validQuizSettings, xpForLevel, levelForXp,
   managementGroup, managementTabs, profileTheme, ledgerKind, embedUrl,
-  validPersonalRoleSettings,
+  personalRoleSettingsIssue,
 } from './off-record-core.js';
 import {
   t, number, xpNumber, date,
@@ -3339,7 +3339,6 @@ export class Dashboard {
           const options = {
             names: this.memberNames,
             initialOwners: baseline.owners,
-            editingIndex: Number(/^personalroles-v2:(\d+)$/.exec(personalDraft?.layout)?.[1] ?? -1),
           };
           return Dashboard.personalRoleFields(value, roles, channels.items, options);
         },
@@ -3497,6 +3496,12 @@ export class Dashboard {
     let baselineVersion = record.version;
     let initial = clone(record.value);
     let current = clone(saved?.value || initial);
+    const legacyPersonalRow = /^personalroles-v2:(\d+)$/.exec(saved?.layout);
+    if (section === 'personalroles' && legacyPersonalRow
+      && saved.rawValues?.length === 6 && saved.rawValues[5] === ''
+      && current.owners?.[Number(legacyPersonalRow[1])]) {
+      current.owners[Number(legacyPersonalRow[1])].maxRecipients = null;
+    }
     if (section === 'activity' && !Object.hasOwn(current, 'excludedRoleIds')) {
       current.excludedRoleIds = clone(initial.excludedRoleIds);
     }
@@ -3548,6 +3553,9 @@ export class Dashboard {
         if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel', 'invalidForumRewards', 'quizInvalid', 'personalRoleInvalid']
           .includes(error.message)) key = error.message;
         validation.textContent = `${error.gameKind ? `${t(error.gameKind)}: ` : ''}${t(key)}`;
+        if (section === 'personalroles' && error.message === 'personalRoleInvalid') {
+          validation.textContent = error.validationMessage || t(key);
+        }
         validation.classList.add('or-error');
       }
       const changed = canonical(current) !== canonical(initial) || (!valid && hasEdits);
@@ -3680,8 +3688,9 @@ export class Dashboard {
         if (form.isConnected) refresh(false);
       }
     });
-    if (saved && canonical(saved.value) !== canonical(initial)) {
+    if (saved && canonical(section === 'personalroles' ? current : saved.value) !== canonical(initial)) {
       let message = legacySlotDraft ? 'slotDraftUpdated' : 'restoreDraft';
+      if (section === 'personalroles') message = 'personalRoleDraftRestored';
       if (legacyPvpDrafts.length) message = 'pvpDraftUpdated';
       this.success(message);
       this.markDirty(id, true);
@@ -3690,7 +3699,7 @@ export class Dashboard {
   }
 
   static personalRoleFields(value, roles, channels, {
-    names = {}, initialOwners = value.owners, editingIndex = -1,
+    names = {}, initialOwners = value.owners,
   } = {}) {
     const cost = numeric('personalRoleCost', value.promotionCostXp, 1, 1000000000);
     const channelItems = channels.map((channel) => ({
@@ -3722,6 +3731,7 @@ export class Dashboard {
     ]);
     const personalRoles = selectable.filter((role) => !sharedIds.has(role.id));
     const priorRoles = new Map(initialOwners.map((owner) => [owner.userId, owner.personalRoleId]));
+    const savedOwners = new Map(initialOwners.map((owner) => [owner.userId, owner]));
     const list = element('div', { class: 'or-table-scroll' });
     const editorArea = element('div');
     let rows = clone(value.owners);
@@ -3735,7 +3745,7 @@ export class Dashboard {
       userId: active.user.input.value.trim(),
       personalRoleId: active.personal.read(),
       sharedRoleId: active.share.read() || null,
-      maxRecipients: active.maximum.read(),
+      maxRecipients: active.maximum.input.value.trim() ? active.maximum.read() : null,
     });
     const read = () => ({
       promotionCostXp: cost.read(),
@@ -3743,16 +3753,63 @@ export class Dashboard {
       owners: rows.map((owner, index) => (active?.index === index ? readOwner() : clone(owner))),
     });
     const validate = (next) => {
-      if (!validPersonalRoleSettings(next) || next.channelIds.some((id) => (
+      const labels = {
+        userId: 'personalRoleOwner',
+        personalRoleId: 'personalRolePersonal',
+        sharedRoleId: 'personalRoleShared',
+        maxRecipients: 'personalRoleMaximum',
+        promotionCostXp: 'personalRoleCost',
+        channelIds: 'personalRoleChannels',
+        owners: 'personalRoleOwners',
+      };
+      const registration = (index) => {
+        const name = names[next.owners?.[index]?.userId];
+        return `${t('personalRoleRegistration')} ${number(index + 1)}${name ? ` (${name})` : ''}`;
+      };
+      const invalid = (issue) => {
+        const context = [
+          issue.ownerIndex === undefined ? null : registration(issue.ownerIndex),
+          labels[issue.field] ? t(labels[issue.field]) : null,
+        ].filter(Boolean).join(' · ');
+        const reason = t(issue.key)
+          .replace('{other}', () => registration(issue.otherOwnerIndex))
+          .replace('{field}', () => t(labels[issue.otherField]))
+          .replace('{role}', () => roleName(issue.roleId))
+          .replace('{channel}', () => channels.find((channel) => channel.id === issue.channelId)?.name
+            || `${t('personalRoleChannelUnavailable')} (${issue.channelId})`);
+        throw Object.assign(new Error('personalRoleInvalid'), {
+          validationMessage: `${context ? `${context}: ` : ''}${reason}`,
+        });
+      };
+      const issue = personalRoleSettingsIssue(next);
+      if (issue) invalid(issue);
+      const unavailable = next.channelIds.find((id) => (
         !channels.some((channel) => channel.id === id && channel.sendable)
-      )) || (active && (!active.user.input.checkValidity()
-        || !active.maximum.input.checkValidity())) || next.owners.some((owner) => (
-        !safeRole(selectable.find((role) => role.id === owner.personalRoleId))
-        || (sharedIds.has(owner.personalRoleId)
-          && priorRoles.get(owner.userId) !== owner.personalRoleId)
-        || (owner.sharedRoleId && (!shared.some((role) => role.id === owner.sharedRoleId)
-          || !safeRole(selectable.find((role) => role.id === owner.sharedRoleId))))
-      ))) throw new Error('personalRoleInvalid');
+      ));
+      if (unavailable) {
+        invalid({ key: 'personalRoleChannelInvalid', field: 'channelIds', channelId: unavailable });
+      }
+      next.owners.forEach((owner, index) => {
+        ['personalRoleId', 'sharedRoleId'].forEach((roleFieldName) => {
+          const id = owner[roleFieldName];
+          if (!id) return;
+          const role = roles.find((item) => item.id === id);
+          const failRole = (key) => invalid({
+            key, field: roleFieldName, ownerIndex: index, roleId: id,
+          });
+          if (!role) failRole('personalRoleMissingRole');
+          if (role.productRegistered) failRole('personalRoleProductConflict');
+          if (role.managed) failRole('personalRoleManagedRole');
+          if (role.manageable === false) failRole('personalRoleUnmanageableRole');
+          if (role.dangerous) failRole('personalRoleUnsafeRole');
+          if (!safeRole(role)) failRole('personalRoleProtectedRole');
+          if (roleFieldName === 'personalRoleId' && sharedIds.has(id)
+            && priorRoles.get(owner.userId) !== id) failRole('personalRolePersonalInSharedRange');
+          if (roleFieldName === 'sharedRoleId' && !shared.some((item) => item.id === id)) {
+            failRole('personalRoleSharedRange');
+          }
+        });
+      });
     };
     const add = button('personalRoleAdd', () => {
       rows.push({
@@ -3766,15 +3823,21 @@ export class Dashboard {
       list.replaceChildren(rows.length ? element('table', {}, [
         element('thead', {}, [element('tr', {}, [
           'personalRoleOwnerName', 'personalRolePersonal', 'personalRoleShared',
-          'personalRoleMaximum', 'personalRoleEdit',
+          'personalRoleMaximum', 'personalRoleSaveStatus', 'personalRoleEdit',
         ].map((key) => element('th', { scope: 'col', text: t(key) })))]),
-        element('tbody', {}, rows.map((owner, index) => element('tr', {}, [
-          element('td', { text: ownerName(owner) }),
-          element('td', { text: roleName(owner.personalRoleId) }),
-          element('td', { text: roleName(owner.sharedRoleId) }),
-          element('td', { text: number(owner.maxRecipients) }),
-          element('td', {}, [button('personalRoleEdit', () => open(index), 'or-secondary', { disabled: !!active })]),
-        ]))),
+        element('tbody', {}, rows.map((owner, index) => {
+          let status = canonical(owner) === canonical(savedOwners.get(owner.userId))
+            ? 'personalRoleSaved' : 'personalRoleUnsaved';
+          if (active?.index === index) status = 'personalRoleEditing';
+          return element('tr', {}, [
+            element('td', { text: ownerName(owner) }),
+            element('td', { text: roleName(owner.personalRoleId) }),
+            element('td', { text: roleName(owner.sharedRoleId) }),
+            element('td', { text: owner.maxRecipients === null ? '—' : number(owner.maxRecipients) }),
+            element('td', { text: t(status) }),
+            element('td', {}, [button('personalRoleEdit', () => open(index), 'or-secondary', { disabled: !!active })]),
+          ]);
+        })),
       ]) : p('personalRoleNoOwners'));
     }
     function close() {
@@ -3785,15 +3848,22 @@ export class Dashboard {
     }
     function open(index, isNew = false) {
       const owner = rows[index];
+      const used = new Set(rows.filter((item, rowIndex) => rowIndex !== index)
+        .flatMap((item) => [item.personalRoleId, item.sharedRoleId]).filter(Boolean));
+      const choices = (items) => items.map((role) => ({
+        ...role,
+        name: used.has(role.id) ? `${role.name} · ${t('personalRoleInUse')}` : role.name,
+        disabled: used.has(role.id),
+      }));
       const user = field('personalRoleOwner', owner.userId, {
         required: true, pattern: '\\d{17,20}', maxlength: 20,
       });
-      const personal = roleField('personalRolePersonal', owner.personalRoleId, personalRoles, {
+      const personal = roleField('personalRolePersonal', owner.personalRoleId, choices(personalRoles), {
         restricted: true, searchable: true,
       });
-      const share = roleField('personalRoleShared', owner.sharedRoleId || '', selectable.filter(
+      const share = roleField('personalRoleShared', owner.sharedRoleId || '', choices(selectable.filter(
         (role) => shared.some((item) => item.id === role.id),
-      ), { restricted: true, searchable: true });
+      )), { restricted: true, searchable: true });
       const maximum = numeric('personalRoleMaximum', owner.maxRecipients, 0, 1000);
       const node = element('fieldset', { class: 'or-level-role' }, [
         element('legend', { text: t('personalRoleRegistration') }),
@@ -3803,11 +3873,14 @@ export class Dashboard {
         index, user, personal, share, maximum,
       };
       const error = element('p', { class: 'or-validation or-error', role: 'status' });
+      node.addEventListener('input', () => { error.textContent = ''; });
+      node.addEventListener('change', () => { error.textContent = ''; });
       node.append(error, element('div', { class: 'or-actions' }, [
         button('personalRoleFinish', () => {
           const next = read();
           try { validate(next); } catch (validationError) {
-            error.textContent = t(validationError.message);
+            if (validationError.message !== 'personalRoleInvalid') throw validationError;
+            error.textContent = validationError.validationMessage;
             return;
           }
           rows = next.owners;
@@ -3825,14 +3898,7 @@ export class Dashboard {
       editorArea.replaceChildren(node);
       paint();
     }
-    if (editingIndex >= 0 && editingIndex < rows.length) open(editingIndex);
-    else {
-      const invalid = rows.findIndex((owner) => !validPersonalRoleSettings({
-        ...value, owners: [owner],
-      }));
-      if (invalid >= 0) open(invalid);
-      else paint();
-    }
+    paint();
     return {
       nodes: [
         p('personalRoleHelp'), cost.node, p('personalRolePromotionHelp', 'or-muted'),
@@ -3840,7 +3906,7 @@ export class Dashboard {
         p('personalRoleQuotaHelp', 'or-muted'), heading('personalRoleOwners', 3),
         p('personalRoleTableHelp', 'or-muted'), list, add, editorArea,
       ],
-      get draftLayout() { return `personalroles-v2:${active?.index ?? 'list'}`; },
+      get draftLayout() { return `personalroles-v3:${active?.index ?? 'list'}`; },
       read,
       validate,
       preview: (next) => [

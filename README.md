@@ -159,6 +159,14 @@ personal role, optional shared role and recipient limit with searchable role
 pickers. Saved registrations appear in a server-nickname table with an edit
 button. Personal-role choices exclude the shared-role interval. Shared-role choices stay exclusively between the configured fixed
 marker roles. Limits include manual grants and bots but exclude the owner.
+The owner editor always starts collapsed, including restored or invalid drafts;
+use the row's edit button to continue. Table rows distinguish server-saved
+registrations from unsaved changes. **목록에 반영** stages browser-only changes;
+**변경사항 저장** is required to persist them on the server. Duplicate owners or
+roles, invalid IDs or limits, unavailable channels and unsafe role selections
+identify the affected registration and field instead of a catch-all error.
+Roles used by another registration are disabled in the role picker. Empty
+recipient limits stay invalid across draft restoration rather than becoming zero.
 Empty command-channel selection allows all server channels, including threads;
 an explicitly allowed parent permits its threads. Registration never grants
 or removes the owner's roles automatically.
@@ -174,7 +182,8 @@ inspect Discord's actual role order before resolving them. Refreshing this
 panel does not discard unsaved registration edits.
 
 Deploy schema-30 bot/API before this frontend; `/갠역관리` must be registered.
-The bot requires registration plus its eligibility role, opens a private panel,
+The bot requires current dashboard registration without a separate eligibility
+role. Commands, buttons and modal submissions recheck registration. It opens a private panel,
 and supports edits to both personal/shared names, colors and supported icons,
 shared-role giving/removal, promotion confirmation and clickable rankings.
 
