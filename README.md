@@ -158,7 +158,9 @@ independently by `personalroles.manage`. Register the owner's user ID, required
 personal role, optional shared role and recipient limit with searchable role
 pickers. Saved registrations appear in a server-nickname table with an edit
 button. Personal-role choices exclude the shared-role interval. Shared-role choices stay exclusively between the configured fixed
-marker roles. Limits include manual grants and bots but exclude the owner.
+marker roles. Limits include every actual holder, including the owner, manual
+grants and bots. Owners can optionally give the shared role to themselves within
+that same quota or remove it; registration does not grant it automatically.
 The owner editor always starts collapsed, including restored or invalid drafts;
 use the row's edit button to continue. Table rows distinguish server-saved
 registrations from unsaved changes. **목록에 반영** stages browser-only changes;
@@ -183,7 +185,9 @@ panel does not discard unsaved registration edits.
 
 Deploy schema-30 bot/API before this frontend; `/갠역관리` must be registered.
 The bot requires current dashboard registration without a separate eligibility
-role. Commands, buttons and modal submissions recheck registration. It opens a private panel,
+role. Commands, buttons and modal submissions recheck registration. Its panels,
+selection lists, results and errors are public with owner-bound controls
+(native Discord input modals remain invoker-only),
 and supports edits to both personal/shared names, colors and supported icons,
 shared-role giving/removal, promotion confirmation and clickable rankings.
 

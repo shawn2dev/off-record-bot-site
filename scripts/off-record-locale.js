@@ -5,7 +5,7 @@ const ko = {
   personalRolePersonal: '개인역할',
   personalRoleShared: '나눔역할 (선택)',
   personalRoleMaximum: '나눔 인원 한도',
-  personalRoleQuotaHelp: '주인 본인은 제외하며, 관리자가 수동 지급한 사람을 포함한 현재 역할 보유자 전체를 계산해요. 0명이면 새로 지급할 수 없어요.',
+  personalRoleQuotaHelp: '주인을 포함해 관리자가 수동 지급한 사람까지 현재 역할 보유자 전체를 계산해요. 0명이면 새로 지급할 수 없어요.',
   personalRoleChannels: '명령어 사용 가능 채널',
   channelSearch: '채널 검색',
   noChannelMatches: '검색된 채널이 없어요.',
