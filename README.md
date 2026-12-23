@@ -169,6 +169,9 @@ roles, invalid IDs or limits, unavailable channels and unsafe role selections
 identify the affected registration and field instead of a catch-all error.
 Roles used by another registration are disabled in the role picker. Empty
 recipient limits stay invalid across draft restoration rather than becoming zero.
+API-provided `displayName` fields are presentation-only. The editor excludes them
+from saved baselines, restored drafts, conflict reloads and write payloads without
+discarding registration edits or relaxing validation of actual settings fields.
 Empty command-channel selection allows all server channels, including threads;
 an explicitly allowed parent permits its threads. Registration never grants
 or removes the owner's roles automatically.

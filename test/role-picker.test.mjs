@@ -39,6 +39,9 @@ class TestNode {
   focus() { this.focused = true; }
   scrollIntoView() {}
   checkValidity() { return true; }
+
+  reportValidity() { return this.checkValidity(); }
+
   querySelectorAll(selector) {
     const nodes = descendants(this.children);
     if (selector === '[name="sortOrder"]') return nodes.filter((node) => node.name === 'sortOrder');
@@ -166,6 +169,139 @@ test('personal role settings fetch authorized channels and move reviews without 
     const view = await Dashboard.prototype.settingsPage.call(app, 'personalroles');
     assert.deepEqual(calls, ['/api/settings', '/api/channels', '/api/personalroles/moves']);
     assert.ok(view.textContent.includes(t('personalRoleNoPending')));
+  });
+});
+
+test('personal role editors exclude response-only nickname metadata from baselines and save payloads', async () => {
+  await withDom(async () => {
+    const value = {
+      promotionCostXp: 25000,
+      channelIds: [],
+      owners: [{
+        userId: '123456789012345004',
+        personalRoleId: roles[0].id,
+        sharedRoleId: null,
+        maxRecipients: 2,
+        displayName: '서버 닉네임',
+      }, {
+        userId: '123456789012345005',
+        personalRoleId: '123456789012345003',
+        sharedRoleId: null,
+        maxRecipients: 3,
+        displayName: null,
+      }],
+    };
+    const original = structuredClone(value);
+    const available = [...roles, { id: '123456789012345003', name: '추가 개인역할' }];
+    const names = { [value.owners[0].userId]: '서버 닉네임' };
+    const dirty = [];
+    const writes = [];
+    const notices = [];
+    const cleared = [];
+    let draft;
+    let editor;
+    const app = {
+      busy: false,
+      client: {
+        draft: (id, next) => {
+          if (next !== undefined) draft = next;
+          return draft;
+        },
+        clearDraft: (id) => cleared.push(id),
+      },
+      markDirty: (id, changed) => dirty.push(changed),
+      mutate: async (...args) => { writes.push(args); return {}; },
+      success: (message) => notices.push(message),
+      render: async () => {},
+    };
+    const view = Dashboard.prototype.settingEditor.call(app, 'personalroles', { version: 3, value }, (current, baseline) => {
+      editor = Dashboard.personalRoleFields(current, available, [], {
+        names, initialOwners: baseline.owners,
+      });
+      return editor;
+    });
+    const form = descendants([view]).find((node) => node.tagName === 'FORM');
+    const save = descendants([view]).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('save'));
+    assert.equal(dirty.at(-1), false);
+    assert.equal(save.disabled, true);
+    assert.equal(descendants([view]).filter((node) => node.textContent === t('personalRoleSaved')).length, 2);
+    assert.ok(!descendants([view]).some((node) => node.classList.contains('or-error')));
+    descendants(editor.nodes).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('personalRoleEdit')).listeners.click[0]();
+    descendants(editor.nodes).find((node) => node.name === 'personalRoleMaximum').value = '10';
+    descendants(editor.nodes).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('personalRoleFinish')).listeners.click[0]();
+    form.dispatchEvent(new Event('input'));
+    assert.equal(dirty.at(-1), true);
+    assert.equal(save.disabled, false);
+    assert.equal(draft.value.owners[0].maxRecipients, 10);
+    await form.listeners.submit[0]({ preventDefault() {} });
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0][1], '/api/settings/personalroles');
+    const request = writes[0][2];
+    assert.equal(request.version, 3);
+    assert.deepEqual(request.patch.owners, value.owners.map((owner, index) => ({
+      userId: owner.userId,
+      personalRoleId: owner.personalRoleId,
+      sharedRoleId: owner.sharedRoleId,
+      maxRecipients: index === 0 ? 10 : 3,
+    })));
+    assert.deepEqual(cleared, ['setting:personalroles']);
+    assert.deepEqual(notices, ['saved']);
+    assert.deepEqual(value, original);
+  });
+});
+
+test('personal role drafts retain edits while dropping response-only nickname metadata', async () => {
+  await withDom(() => {
+    const value = {
+      promotionCostXp: 25000,
+      channelIds: [],
+      owners: [{
+        userId: '123456789012345004',
+        personalRoleId: roles[0].id,
+        sharedRoleId: null,
+        maxRecipients: 2,
+        displayName: '현재 닉네임',
+      }],
+    };
+    const saved = {
+      version: 3,
+      layout: 'personalroles-v3:list',
+      value: {
+        ...structuredClone(value),
+        owners: [{ ...value.owners[0], displayName: '이전 닉네임', maxRecipients: 10 }],
+      },
+    };
+    const original = structuredClone(saved);
+    const notices = [];
+    const dirty = [];
+    const app = {
+      busy: false,
+      client: { draft: () => saved },
+      success: (message) => notices.push(message),
+      markDirty: (id, changed) => dirty.push(changed),
+    };
+    let editor;
+    const view = Dashboard.prototype.settingEditor.call(app, 'personalroles', { version: 3, value }, (current, baseline) => {
+      editor = Dashboard.personalRoleFields(current, roles, [], { initialOwners: baseline.owners });
+      return editor;
+    });
+    editor.validate(editor.read());
+    assert.deepEqual(editor.read().owners, [{
+      userId: value.owners[0].userId,
+      personalRoleId: roles[0].id,
+      sharedRoleId: null,
+      maxRecipients: 10,
+    }]);
+    assert.equal(dirty.at(-1), true);
+    assert.equal(descendants([view]).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('save')).disabled, false);
+    assert.equal(descendants([view]).filter((node) => node.name === 'personalRoleOwner').length, 0);
+    assert.ok(descendants([view]).some((node) => node.textContent === t('personalRoleUnsaved')));
+    assert.deepEqual(notices, ['personalRoleDraftRestored']);
+    assert.deepEqual(saved, original);
   });
 });
 

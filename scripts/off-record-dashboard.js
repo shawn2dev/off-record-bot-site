@@ -3491,11 +3491,20 @@ export class Dashboard {
   settingEditor(section, record, build, {
     id = `setting:${section}`, path = `/api/settings/${section}`, method = 'PUT', product = false,
   } = {}) {
+    const editableValue = (value) => {
+      const next = clone(value);
+      if (section === 'personalroles') {
+        next.owners = next.owners.map((owner) => Object.fromEntries(
+          Object.entries(owner).filter(([key]) => key !== 'displayName'),
+        ));
+      }
+      return next;
+    };
     const saved = this.client.draft(id);
     let version = saved?.version ?? record.version;
     let baselineVersion = record.version;
-    let initial = clone(record.value);
-    let current = clone(saved?.value || initial);
+    let initial = editableValue(record.value);
+    let current = editableValue(saved?.value || initial);
     const legacyPersonalRow = /^personalroles-v2:(\d+)$/.exec(saved?.layout);
     if (section === 'personalroles' && legacyPersonalRow
       && saved.rawValues?.length === 6 && saved.rawValues[5] === ''
@@ -3660,8 +3669,8 @@ export class Dashboard {
                     this.client.forget(id);
                     version = latest.version;
                     baselineVersion = latest.version;
-                    initial = clone(latestValue);
-                    current = clone(latestValue);
+                    initial = editableValue(latestValue);
+                    current = editableValue(latestValue);
                     hasEdits = false;
                     this.client.clearDraft(id);
                     rebuild();
@@ -3669,11 +3678,14 @@ export class Dashboard {
                     this.renderPending();
                   }, 'or-secondary'),
                   button('rebase', async () => {
-                    if (!(await confirmAction('rebase', [p('rebaseHelp'), details(current)]))) return;
+                    if (!(await confirmAction('rebase', [
+                      p('rebaseHelp'),
+                      ...(section === 'personalroles' ? editor.preview(current) : [details(current)]),
+                    ]))) return;
                     this.client.forget(id);
                     version = latest.version;
                     baselineVersion = latest.version;
-                    initial = clone(latestValue);
+                    initial = editableValue(latestValue);
                     refresh();
                     latestArea.replaceChildren();
                     this.renderPending();
