@@ -276,7 +276,7 @@ test('management groups keep independent tab permissions and existing route iden
     ['activityRewards', ['admin/attendance', 'admin/activity', 'admin/forumrewards']],
     ['levelAutomation', ['admin/nickname', 'admin/levelroles']],
     ['shopManagement', ['admin/products', 'admin/orders']],
-    ['commandSettings', ['admin/gift', 'admin/raffle', 'admin/casinobans', 'admin/quiz']],
+    ['commandSettings', ['admin/gift', 'admin/raffle', 'admin/casinobans', 'admin/quiz', 'admin/personalroles']],
   ]);
   for (const group of MANAGEMENT_GROUPS) {
     assert.deepEqual(managementTabs(group, { owner: true }), group.tabs);

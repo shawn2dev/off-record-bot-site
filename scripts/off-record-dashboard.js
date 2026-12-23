@@ -7,6 +7,7 @@ import {
   adminRolesFromPermissions, memberDisplayName, memberPresentation, SLOT_SYMBOLS,
   validActivitySettings, validLevelRoleSettings, validQuizSettings, xpForLevel, levelForXp,
   managementGroup, managementTabs, profileTheme, ledgerKind, embedUrl,
+  validPersonalRoleSettings,
 } from './off-record-core.js';
 import {
   t, number, xpNumber, date,
@@ -3281,12 +3282,12 @@ export class Dashboard {
 
   async settingsPage(section) {
     const needsRoles = [
-      'access', 'nickname', 'levelroles', 'forumrewards', 'quiz', 'games', 'raffle', 'casinoban',
+      'access', 'nickname', 'levelroles', 'forumrewards', 'quiz', 'personalroles', 'games', 'raffle', 'casinoban',
     ].includes(section);
     const [response, sectionRoles, channels, deliveries, forums] = await Promise.all([
       this.client.request('/api/settings'),
       needsRoles ? this.getRoles() : [],
-      section === 'logs' ? this.client.request('/api/channels') : null,
+      ['logs', 'personalroles'].includes(section) ? this.client.request('/api/channels') : null,
       section === 'logs' ? this.client.request('/api/logs') : null,
       section === 'forumrewards' ? this.client.request('/api/forums') : null,
     ]);
@@ -3321,6 +3322,7 @@ export class Dashboard {
         levelroles: (value) => Dashboard.levelRoleFields(value, roles),
         forumrewards: (value) => Dashboard.forumRewardFields(value, roles, forums.items),
         quiz: (value) => Dashboard.quizFields(value, roles, quizRewards),
+        personalroles: (value) => Dashboard.personalRoleFields(value, roles, channels.items),
         access: (value) => this.accessFields(value, roles),
         games: (value) => Dashboard.gameFields(value, roles),
         logs: (value) => Dashboard.logFields(value, channels.items),
@@ -3331,6 +3333,7 @@ export class Dashboard {
     }
     if (section === 'nickname') view.append(this.nicknameSyncPanel());
     if (section === 'levelroles') view.append(await this.levelRolesPanel());
+    if (section === 'personalroles') view.append(await this.personalRoleMovesPanel());
     if (section === 'forumrewards') view.append(await this.forumRewardsPanel(forums.items));
     if (section === 'logs') {
       view.append(card([
@@ -3522,7 +3525,7 @@ export class Dashboard {
       } catch (error) {
         valid = false;
         let key = section === 'games' ? 'invalidGame' : 'invalid';
-        if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel', 'invalidForumRewards', 'quizInvalid']
+        if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel', 'invalidForumRewards', 'quizInvalid', 'personalRoleInvalid']
           .includes(error.message)) key = error.message;
         validation.textContent = `${error.gameKind ? `${t(error.gameKind)}: ` : ''}${t(key)}`;
         validation.classList.add('or-error');
@@ -3664,6 +3667,139 @@ export class Dashboard {
       this.markDirty(id, true);
     }
     return card([form]);
+  }
+
+  static personalRoleFields(value, roles, channels) {
+    const cost = numeric('personalRoleCost', value.promotionCostXp, 1, 1000000000);
+    const channelItems = channels.map((channel) => ({
+      id: channel.id,
+      label: `#${channel.name}`,
+      disabled: !channel.sendable && !value.channelIds.includes(channel.id),
+    }));
+    value.channelIds.filter((id) => !channels.some((channel) => channel.id === id))
+      .forEach((id) => channelItems.push({ id, label: t('personalRoleChannelUnavailable') }));
+    const allowed = field('personalRoleChannels', value.channelIds, {
+      type: 'select',
+      multiple: true,
+      items: channelItems,
+    });
+    const sorted = [...roles].sort((a, b) => b.position - a.position
+      || (a.id.length - b.id.length) || a.id.localeCompare(b.id));
+    const upper = sorted.findIndex((role) => role.id === '1575755637856403456');
+    const lower = sorted.findIndex((role) => role.id === '1559964813814272020');
+    const shared = upper >= 0 && lower > upper ? sorted.slice(upper + 1, lower) : [];
+    const selectable = roles.map((role) => ({
+      ...role,
+      dangerous: role.dangerous || role.productRegistered
+        || ['1522533166554943628', '1575755637856403456', '1559964813814272020'].includes(role.id),
+    }));
+    const list = element('div');
+    const rows = [];
+    const notify = () => list.dispatchEvent(new Event('input', { bubbles: true }));
+    const add = button('personalRoleAdd', () => {
+      if (rows.length >= 100) return;
+      append({
+        userId: '', personalRoleId: '', sharedRoleId: null, maxRecipients: 0,
+      });
+      notify();
+    }, 'or-secondary');
+    function append(owner) {
+      const user = field('personalRoleOwner', owner.userId, {
+        required: true, pattern: '\\d{17,20}', maxlength: 20,
+      });
+      const personal = roleField('personalRolePersonal', owner.personalRoleId, selectable, {
+        restricted: true, searchable: true,
+      });
+      const share = roleField('personalRoleShared', owner.sharedRoleId || '', selectable.filter(
+        (role) => shared.some((item) => item.id === role.id),
+      ), { restricted: true, searchable: true });
+      const maximum = numeric('personalRoleMaximum', owner.maxRecipients, 0, 1000);
+      const node = element('fieldset', { class: 'or-level-role' }, [
+        element('legend', { text: t('personalRoleRegistration') }),
+        user.node, personal.node, share.node, maximum.node,
+      ]);
+      const entry = {
+        user, personal, share, maximum, node,
+      };
+      node.append(button('personalRoleDelete', () => {
+        rows.splice(rows.indexOf(entry), 1);
+        node.remove();
+        add.disabled = rows.length >= 100;
+        notify();
+      }, 'or-secondary'));
+      rows.push(entry);
+      list.append(node);
+      add.disabled = rows.length >= 100;
+    }
+    value.owners.forEach(append);
+    return {
+      nodes: [
+        p('personalRoleHelp'), cost.node, p('personalRolePromotionHelp', 'or-muted'),
+        allowed.node, p('personalRoleChannelsHelp', 'or-muted'),
+        p('personalRoleQuotaHelp', 'or-muted'), list, add,
+      ],
+      draftLayout: 'personalroles-v1',
+      read: () => ({
+        promotionCostXp: cost.read(),
+        channelIds: allowed.read(),
+        owners: rows.map((entry) => ({
+          userId: entry.user.input.value.trim(),
+          personalRoleId: entry.personal.read(),
+          sharedRoleId: entry.share.read() || null,
+          maxRecipients: entry.maximum.read(),
+        })),
+      }),
+      validate: (next) => {
+        if (!validPersonalRoleSettings(next) || next.channelIds.some((id) => (
+          !channels.some((channel) => channel.id === id && channel.sendable)
+        )) || rows.some((entry) => (
+          !entry.user.input.checkValidity() || !entry.maximum.input.checkValidity()
+          || !safeRole(selectable.find((role) => role.id === entry.personal.read()))
+          || (entry.share.read() && (!shared.some((role) => role.id === entry.share.read())
+            || !safeRole(selectable.find((role) => role.id === entry.share.read()))))
+        ))) throw new Error('personalRoleInvalid');
+      },
+      preview: (next) => [
+        p('personalRoleConfirm'),
+        pairs([['personalRoleCost', xpNumber(next.promotionCostXp)]]),
+        ...next.owners.map((owner) => element('p', {
+          text: `${owner.userId} · ${roles.find((role) => role.id === owner.personalRoleId)?.name || t('roleUnavailable')} · ${owner.sharedRoleId ? roles.find((role) => role.id === owner.sharedRoleId)?.name || t('roleUnavailable') : '—'} · ${number(owner.maxRecipients)}`,
+        })),
+      ],
+    };
+  }
+
+  async personalRoleMovesPanel() {
+    const path = '/api/personalroles/moves';
+    const list = element('div');
+    const load = async () => {
+      const data = await this.client.request(path);
+      if (!Array.isArray(data.items)) throw new Error(t('invalid'));
+      list.replaceChildren(...(data.items.length ? data.items.map((move) => (
+        card([
+          element('p', { text: `${move.userId} · ${move.roleId} · ${xpNumber(move.amountXp)}` }),
+          ...[['complete', 'personalRoleComplete'], ['refund', 'personalRoleRefund']].map(([resolution, label]) => (
+            button(label, async (event) => {
+              const control = event.currentTarget;
+              control.disabled = true;
+              try {
+                const result = await this.mutate(
+                  `personalroles:review:${move.requestId}`,
+                  '/api/personalroles/review',
+                  { requestId: move.requestId, resolution },
+                  {
+                    title: label, preview: p('personalRoleReviewConfirm'), keyed: false,
+                  },
+                );
+                if (result) await load();
+              } catch (error) { this.error(error, path); } finally { control.disabled = false; }
+            }, 'or-secondary')
+          )),
+        ])
+      )) : [p('personalRoleNoPending', 'or-muted')]));
+    };
+    await load();
+    return card([heading('personalRolePending'), p('personalRolePendingHelp'), list]);
   }
 
   static levelRoleFields(value, roles) {
@@ -5256,6 +5392,7 @@ function permissionLabel(id) {
     'levelroles.manage': 'levelroles',
     'forumrewards.manage': 'forumrewards',
     'quiz.manage': 'quiz',
+    'personalroles.manage': 'personalroles',
     'embeds.manage': 'embeds',
     'games.manage': 'games',
     'casinoban.manage': 'casinoban',

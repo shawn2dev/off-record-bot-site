@@ -11,6 +11,7 @@ export const ROUTES = [
   ['admin/activity', 'activity', 'activity.manage'],
   ['admin/forumrewards', 'forumrewards', 'forumrewards.manage'],
   ['admin/quiz', 'quiz', 'quiz.manage'],
+  ['admin/personalroles', 'personalroles', 'personalroles.manage'],
   ['admin/lifecycle', 'lifecycle', 'lifecycle.manage'], ['admin/gift', 'gift', 'gift.manage'],
   ['admin/nickname', 'nickname', 'nickname.manage'], ['admin/games', 'games', 'games.manage'],
   ['admin/levelroles', 'levelroles', 'levelroles.manage'],
@@ -104,6 +105,7 @@ export function ledgerKind(kind) {
     forum_revoke: 'ledgerForumRevoke',
     quiz_reward: 'ledgerQuizReward',
     santa_reward: 'ledgerSantaReward',
+    personal_role_promotion: 'personalRolePromotionLedger',
     reset: 'ledgerReset',
     legacy: 'ledgerLegacy',
     rounding: 'ledgerRounding',
@@ -138,6 +140,7 @@ export const MANAGEMENT_GROUPS = [
       ['admin/raffle', 'raffleTab'],
       ['admin/casinobans', 'casinoBanTab'],
       ['admin/quiz', 'quiz'],
+      ['admin/personalroles', 'personalroles'],
     ],
   },
 ];
@@ -200,6 +203,31 @@ export function managementTabs(group, me) {
 export function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
   return Number.isSafeInteger(Number(value)) && String(value).trim() !== ''
     && Number(value) >= min && Number(value) <= max;
+}
+
+export function validPersonalRoleSettings(value) {
+  const snowflake = (id) => typeof id === 'string' && /^\d{17,20}$/.test(id);
+  if (!value || !Number.isSafeInteger(value.promotionCostXp)
+    || value.promotionCostXp < 1 || value.promotionCostXp > 1000000000
+    || !Array.isArray(value.channelIds) || value.channelIds.length > 100
+    || value.channelIds.some((id) => !snowflake(id))
+    || new Set(value.channelIds).size !== value.channelIds.length
+    || !Array.isArray(value.owners) || value.owners.length > 100) return false;
+  const users = new Set();
+  const roles = new Set();
+  return value.owners.every((owner) => {
+    if (!owner || Object.keys(owner).sort().join(',') !== 'maxRecipients,personalRoleId,sharedRoleId,userId'
+      || !snowflake(owner.userId) || !snowflake(owner.personalRoleId)
+      || (owner.sharedRoleId !== null && !snowflake(owner.sharedRoleId))
+      || !Number.isSafeInteger(owner.maxRecipients) || owner.maxRecipients < 0
+      || owner.maxRecipients > 1000 || users.has(owner.userId)) return false;
+    users.add(owner.userId);
+    return [owner.personalRoleId, owner.sharedRoleId].filter(Boolean).every((id) => {
+      if (roles.has(id) || ['1522533166554943628', '1575755637856403456', '1559964813814272020'].includes(id)) return false;
+      roles.add(id);
+      return true;
+    });
+  });
 }
 
 export const DEFAULT_LEVEL_FORMULA = Object.freeze({

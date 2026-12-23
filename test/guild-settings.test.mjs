@@ -749,7 +749,7 @@ test('grouped pages render only their selected tab and preserve direct route tit
           assert.deepEqual(tabs.children.filter((child) => child['aria-current'] === 'page').map((child) => child.href), [`#/${id}`]);
         }
       }
-      assert.equal(loaded.length, 13);
+      assert.equal(loaded.length, 14);
       globalThis.window.location.hash = '#/admin/nickname/logs';
       await app.render();
       assert.equal(loaded.at(-1), 'nickname/logs');

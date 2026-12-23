@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Dashboard } from '../scripts/off-record-dashboard.js';
 import { t } from '../scripts/off-record-locale.js';
-import { can, routeFor, validLevelRoleSettings } from '../scripts/off-record-core.js';
+import {
+  can, routeFor, validLevelRoleSettings, validPersonalRoleSettings,
+} from '../scripts/off-record-core.js';
 
 class TestNode {
   constructor(tag) {
@@ -70,6 +72,85 @@ const roles = [
   { id: '123456789012345002', name: '두 번째 역할', dangerous: true },
 ];
 const categories = [{ id: 'default', name: '기본 카테고리' }, { id: 'special', name: '특별한 기록' }];
+
+test('personal role registration preserves optional sharing, explicit quotas and independent permissions', async () => {
+  const personal = '123456789012345001';
+  const share = '123456789012345003';
+  const value = {
+    promotionCostXp: 25000, channelIds: [],
+    owners: [{
+      userId: '123456789012345004', personalRoleId: personal, sharedRoleId: share, maxRecipients: 2,
+    }],
+  };
+  const available = [
+    { id: '1575755637856403456', position: 20, name: '위 기준' },
+    { id: share, position: 19, name: '나눔 역할' },
+    { id: '1559964813814272020', position: 10, name: '아래 기준' },
+    { id: personal, position: 5, name: '개인 역할' },
+  ];
+  assert.equal(validPersonalRoleSettings(value), true);
+  assert.equal(validPersonalRoleSettings({
+    ...value, owners: [...value.owners, ...value.owners],
+  }), false);
+  assert.equal(validPersonalRoleSettings({
+    ...value, owners: [{ ...value.owners[0], maxRecipients: -1 }],
+  }), false);
+  assert.equal(routeFor('#/admin/personalroles')[2], 'personalroles.manage');
+  assert.equal(can({ permissions: ['levelroles.manage'] }, 'personalroles.manage'), false);
+  await withDom(() => {
+    const editor = Dashboard.personalRoleFields(value, available, []);
+    assert.deepEqual(editor.read(), value);
+    editor.validate(editor.read());
+    const fields = descendants(editor.nodes);
+    const shared = fields.find((node) => node.name === 'personalRoleShared');
+    assert.deepEqual(shared.options.map((option) => option.value), ['', share]);
+    shared.value = '';
+    assert.equal(editor.read().owners[0].sharedRoleId, null);
+    editor.validate(editor.read());
+    const maximum = fields.find((node) => node.name === 'personalRoleMaximum');
+    maximum.value = '0';
+    editor.validate(editor.read());
+    maximum.value = '-1';
+    assert.throws(() => editor.validate(editor.read()), /personalRoleInvalid/);
+    maximum.value = '2';
+    assert.ok(editor.preview(editor.read()).some((node) => node.textContent.includes('개인 역할')));
+    const unsafe = Dashboard.personalRoleFields(value, available.map((role) => ({
+      ...role, productRegistered: role.id === personal,
+    })), []);
+    assert.throws(() => unsafe.validate(unsafe.read()), /personalRoleInvalid/);
+    const missingChannel = Dashboard.personalRoleFields({
+      ...value, channelIds: ['123456789012345009'],
+    }, available, []);
+    assert.deepEqual(missingChannel.read().channelIds, ['123456789012345009']);
+    assert.throws(() => missingChannel.validate(missingChannel.read()), /personalRoleInvalid/);
+  });
+});
+
+test('personal role settings fetch authorized channels and move reviews without unrelated permissions', async () => {
+  await withDom(async () => {
+    const calls = [];
+    const value = { promotionCostXp: 25000, owners: [], channelIds: [] };
+    const app = {
+      me: { permissions: ['personalroles.manage'] },
+      getRoles: async () => [],
+      client: { request: async (path) => {
+        calls.push(path);
+        if (path === '/api/channels') return { items: [] };
+        if (path === '/api/personalroles/moves') return { items: [] };
+        return { sections: { personalroles: { version: 1, value } } };
+      } },
+      settingEditor: (section, record, builder) => {
+        assert.equal(section, 'personalroles');
+        assert.deepEqual(builder(record.value).read(), value);
+        return new TestNode('form');
+      },
+      personalRoleMovesPanel: Dashboard.prototype.personalRoleMovesPanel,
+    };
+    const view = await Dashboard.prototype.settingsPage.call(app, 'personalroles');
+    assert.deepEqual(calls, ['/api/settings', '/api/channels', '/api/personalroles/moves']);
+    assert.ok(view.textContent.includes(t('personalRoleNoPending')));
+  });
+});
 
 test('level role rules preserve exclusive removal levels, optional limits and the independent management permission', async () => {
   const value = { enabled: true, rules: [{ roleId: roles[0].id, fromLevel: 0, removeLevel: 10 }] };

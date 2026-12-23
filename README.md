@@ -151,6 +151,30 @@ Code publishing, private login allowlist configuration and da.live content
 publishing are separate steps. The game itself is served by AEM, not by the
 dashboard Worker's asset allowlist.
 
+## Personal and shared role management
+
+The command-settings group includes `#/admin/personalroles`, authorized
+independently by `personalroles.manage`. Register the owner's user ID, required
+personal role, optional shared role and recipient limit with searchable role
+pickers. Shared-role choices stay exclusively between the configured fixed
+marker roles. Limits include manual grants and bots but exclude the owner.
+Empty command-channel selection allows all server channels, including threads;
+an explicitly allowed parent permits its threads. Registration never grants
+or removes the owner's roles automatically.
+
+The versioned settings editor controls promotion cost (default 25,000 XP) and
+allowed channels. A promotion moves one adjacent role, remains below the upper
+marker and is available once per owner per 12 hours after success. No XP or
+cooldown is consumed at the top or for definite failures. Uncertain operations
+appear separately with confirmed completion/refund actions; administrators must
+inspect Discord's actual role order before resolving them. Refreshing this
+panel does not discard unsaved registration edits.
+
+Deploy schema-29 bot/API and re-register `/갠역관리` before this frontend.
+The bot requires registration plus its eligibility role, opens a private panel,
+and supports edits to both personal/shared names, colors and supported icons,
+shared-role giving/removal, promotion confirmation and clickable rankings.
+
 ## Quiz command settings
 
 The command-settings group includes `#/admin/quiz`, authorized by `quiz.manage`.
