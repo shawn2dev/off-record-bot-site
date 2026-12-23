@@ -153,24 +153,27 @@ dashboard Worker's asset allowlist.
 
 ## Personal and shared role management
 
-The command-settings group includes `#/admin/personalroles`, authorized
+The standalone **서버 운영 → 갠역 관리** page (`#/admin/personalroles`) is authorized
 independently by `personalroles.manage`. Register the owner's user ID, required
 personal role, optional shared role and recipient limit with searchable role
-pickers. Shared-role choices stay exclusively between the configured fixed
+pickers. Saved registrations appear in a server-nickname table with an edit
+button. Personal-role choices exclude the shared-role interval. Shared-role choices stay exclusively between the configured fixed
 marker roles. Limits include manual grants and bots but exclude the owner.
 Empty command-channel selection allows all server channels, including threads;
 an explicitly allowed parent permits its threads. Registration never grants
 or removes the owner's roles automatically.
 
 The versioned settings editor controls promotion cost (default 25,000 XP) and
-allowed channels. A promotion moves one adjacent role, remains below the upper
+allowed channels using searchable multi-channel checkboxes. Nicknames use the
+existing cached member-name endpoint in batches of at most 50, without Discord
+member scans or periodic refreshes. A promotion moves one adjacent role, remains below the upper
 marker and is available once per owner per 12 hours after success. No XP or
 cooldown is consumed at the top or for definite failures. Uncertain operations
 appear separately with confirmed completion/refund actions; administrators must
 inspect Discord's actual role order before resolving them. Refreshing this
 panel does not discard unsaved registration edits.
 
-Deploy schema-29 bot/API and re-register `/갠역관리` before this frontend.
+Deploy schema-30 bot/API before this frontend; `/갠역관리` must be registered.
 The bot requires registration plus its eligibility role, opens a private panel,
 and supports edits to both personal/shared names, colors and supported icons,
 shared-role giving/removal, promotion confirmation and clickable rankings.
@@ -673,6 +676,12 @@ authorization boundary. Saves use `PUT /api/settings/rolepolicy` with the
 standard conflict, confirmation and draft-recovery flow.
 
 ## Category-local product ordering
+
+Saved-product editors include **상품 제거**, with confirmation and a versioned,
+idempotent DELETE request. Removal excludes the product from both shops and
+management/reorder lists; purchase records, already granted roles and historical
+role reservations remain intact. Unsaved new products have no removal action.
+The action uses the latest version after drag-and-drop ordering.
 
 Product order numbers are independent within each category. Dragging reassigns
 zero-based positions in both the source and destination categories and saves

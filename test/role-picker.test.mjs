@@ -98,10 +98,19 @@ test('personal role registration preserves optional sharing, explicit quotas and
   assert.equal(routeFor('#/admin/personalroles')[2], 'personalroles.manage');
   assert.equal(can({ permissions: ['levelroles.manage'] }, 'personalroles.manage'), false);
   await withDom(() => {
-    const editor = Dashboard.personalRoleFields(value, available, []);
+    const names = { [value.owners[0].userId]: '서버 닉네임' };
+    const editor = Dashboard.personalRoleFields(value, available, [], { names });
     assert.deepEqual(editor.read(), value);
     editor.validate(editor.read());
+    const table = descendants(editor.nodes).find((node) => node.tagName === 'TABLE');
+    assert.ok(table.textContent.includes('서버 닉네임'));
+    assert.ok(!table.textContent.includes(value.owners[0].userId));
+    assert.ok(!descendants(editor.nodes).some((node) => node.name === 'personalRoleOwner'));
+    descendants(editor.nodes).find((node) => node.textContent === t('personalRoleEdit')
+      && node.tagName === 'BUTTON').listeners.click[0]();
     const fields = descendants(editor.nodes);
+    const personalSelect = fields.find((node) => node.name === 'personalRolePersonal');
+    assert.ok(!personalSelect.options.some((option) => option.value === share));
     const shared = fields.find((node) => node.name === 'personalRoleShared');
     assert.deepEqual(shared.options.map((option) => option.value), ['', share]);
     shared.value = '';
@@ -114,6 +123,12 @@ test('personal role registration preserves optional sharing, explicit quotas and
     assert.throws(() => editor.validate(editor.read()), /personalRoleInvalid/);
     maximum.value = '2';
     assert.ok(editor.preview(editor.read()).some((node) => node.textContent.includes('개인 역할')));
+    assert.ok(editor.preview(editor.read()).some((node) => node.textContent.includes('서버 닉네임')));
+    assert.ok(editor.preview(editor.read()).every((node) => !node.textContent.includes(value.owners[0].userId)));
+    maximum.value = '7';
+    fields.find((node) => node.tagName === 'BUTTON' && node.textContent === t('personalRoleFinish')).listeners.click[0]();
+    assert.equal(editor.read().owners[0].maxRecipients, 7);
+    assert.ok(!descendants(editor.nodes).some((node) => node.name === 'personalRoleOwner'));
     const unsafe = Dashboard.personalRoleFields(value, available.map((role) => ({
       ...role, productRegistered: role.id === personal,
     })), []);
@@ -138,10 +153,12 @@ test('personal role settings fetch authorized channels and move reviews without 
         if (path === '/api/channels') return { items: [] };
         if (path === '/api/personalroles/moves') return { items: [] };
         return { sections: { personalroles: { version: 1, value } } };
-      } },
+      }, draft: () => undefined },
+      memberNames: {},
+      loadMemberNames: Dashboard.prototype.loadMemberNames,
       settingEditor: (section, record, builder) => {
         assert.equal(section, 'personalroles');
-        assert.deepEqual(builder(record.value).read(), value);
+        assert.deepEqual(builder(record.value, record.value).read(), value);
         return new TestNode('form');
       },
       personalRoleMovesPanel: Dashboard.prototype.personalRoleMovesPanel,
@@ -150,6 +167,55 @@ test('personal role settings fetch authorized channels and move reviews without 
     assert.deepEqual(calls, ['/api/settings', '/api/channels', '/api/personalroles/moves']);
     assert.ok(view.textContent.includes(t('personalRoleNoPending')));
   });
+});
+
+test('personal role channels use independent checkboxes and restore an in-progress owner editor', async () => {
+  await withDom(() => {
+    const channels = [
+      { id: '123456789012345101', name: '봇-명령어', sendable: true },
+      { id: '123456789012345102', name: '역할-관리', sendable: true },
+    ];
+    const value = {
+      promotionCostXp: 25000, channelIds: [channels[0].id],
+      owners: [{
+        userId: '123456789012345004', personalRoleId: roles[0].id,
+        sharedRoleId: null, maxRecipients: 2,
+      }],
+    };
+    const editor = Dashboard.personalRoleFields(value, roles, channels, { editingIndex: 0 });
+    const nodes = descendants(editor.nodes);
+    const check = nodes.find((node) => node.type === 'checkbox' && node.value === channels[1].id);
+    check.checked = true;
+    check.dispatchEvent(new Event('input'));
+    assert.deepEqual(editor.read().channelIds, channels.map((channel) => channel.id));
+    assert.equal(nodes.find((node) => node.type === 'search').placeholder, t('channelSearch'));
+    assert.equal(editor.draftLayout, 'personalroles-v2:0');
+    nodes.find((node) => node.name === 'personalRoleMaximum').value = '8';
+    const restored = Dashboard.personalRoleFields(editor.read(), roles, channels, { editingIndex: 0 });
+    assert.equal(restored.read().owners[0].maxRecipients, 8);
+    assert.equal(descendants(restored.nodes).find((node) => node.name === 'personalRoleMaximum').value, '8');
+    nodes.find((node) => node.tagName === 'BUTTON' && node.textContent === t('cancel')).listeners.click[0]();
+    assert.equal(editor.read().owners[0].maxRecipients, 2);
+    assert.deepEqual(editor.read().channelIds, channels.map((channel) => channel.id));
+  });
+});
+
+test('member nickname lookup batches all 100 owners without making an empty request', async () => {
+  const calls = [];
+  const ids = Array.from({ length: 100 }, (_, index) => String(123456789012345000n + BigInt(index)));
+  const app = {
+    memberNames: {},
+    client: { request: async (path) => {
+      const page = new URL(path, 'https://api.test').searchParams.get('ids').split(',');
+      calls.push(page);
+      return { items: page.map((userId) => ({ userId, displayName: `닉네임 ${userId.slice(-3)}` })) };
+    } },
+  };
+  await Dashboard.prototype.loadMemberNames.call(app, []);
+  assert.equal(calls.length, 0);
+  await Dashboard.prototype.loadMemberNames.call(app, [...ids, ids[0]]);
+  assert.deepEqual(calls.map((page) => page.length), [50, 50]);
+  assert.equal(Object.keys(app.memberNames).length, 100);
 });
 
 test('level role rules preserve exclusive removal levels, optional limits and the independent management permission', async () => {
@@ -614,6 +680,42 @@ test('product management hides versions and IDs and immediately saves a drop inc
     cards[0].listeners.dragstart[0](dragEvent());
     await cards[49].listeners.drop[0](dragEvent());
     assert.equal(app.mutations[1][2].items.find((item) => item.id === '1').version, 2);
+  });
+});
+
+test('saved product editors remove with the latest reordered version and do not expose removal for new products', async () => {
+  await withDom(async () => {
+    const app = productApp(makeProducts(2), (...args) => (
+      args[3].method === 'DELETE' ? { removed: true } : {
+        items: args[2].items.map((item, index) => ({
+          ...item, version: item.version + 1, sortOrder: index,
+        })),
+      }
+    ));
+    app.client.clearDraft = (id) => { app.cleared = id; };
+    app.success = (key) => { app.saved = key; };
+    app.render = async () => { app.rendered = true; };
+    const view = await Dashboard.prototype.products.call(app);
+    const editorArea = descendants([view]).find((node) => node.classList.contains('or-product-editor'));
+    const add = descendants([view]).find((node) => node.tagName === 'BUTTON' && node.textContent === t('addProduct'));
+    await add.listeners.click[0]();
+    assert.ok(!editorArea.textContent.includes(t('removeProduct')));
+    const cards = productCards(view);
+    const edit = descendants([cards[0]]).find((node) => node.tagName === 'BUTTON' && node.textContent === t('edit'));
+    await edit.listeners.click[0]();
+    const remove = descendants([editorArea]).find((node) => node.tagName === 'BUTTON' && node.textContent === t('removeProduct'));
+    assert.ok(remove);
+    cards[0].listeners.dragstart[0](dragEvent());
+    await cards[1].listeners.drop[0](dragEvent());
+    await remove.listeners.click[0]();
+    const mutation = app.mutations.at(-1);
+    assert.equal(mutation[1], '/api/products/1');
+    assert.deepEqual(mutation[2], { version: 2 });
+    assert.equal(mutation[3].method, 'DELETE');
+    assert.equal(mutation[3].title, 'removeProduct');
+    assert.ok(mutation[3].preview.some((node) => node.textContent.includes(t('removeProductConfirm'))));
+    assert.equal(app.saved, 'productRemoved');
+    assert.equal(app.rendered, true);
   });
 });
 

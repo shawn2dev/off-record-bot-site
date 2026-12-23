@@ -140,7 +140,6 @@ export const MANAGEMENT_GROUPS = [
       ['admin/raffle', 'raffleTab'],
       ['admin/casinobans', 'casinoBanTab'],
       ['admin/quiz', 'quiz'],
-      ['admin/personalroles', 'personalroles'],
     ],
   },
 ];

@@ -625,7 +625,7 @@ test('member navigation shows separate XP history between personal records and r
 test('server operations navigation sorts Korean titles while preserving other groups, permissions and routes', async () => {
   const originalRoutes = ROUTES.map((route) => [...route]);
   const ownerRoutes = [
-    'admin/lifecycle', 'admin/games', 'admin/xp', 'admin/audit',
+    'admin/lifecycle', 'admin/personalroles', 'admin/games', 'admin/xp', 'admin/audit',
     'admin/nickname', 'admin/logs', 'admin/gift', 'admin/products', 'admin', 'admin/embeds', 'admin/attendance',
   ];
   await withDom(async () => {
@@ -655,9 +655,9 @@ test('server operations navigation sorts Korean titles while preserving other gr
         ['#/me', '#/ledger', '#/ranking', '#/shop'],
       );
       if (account.owner) {
-        assert.equal(links.length, 11);
+        assert.equal(links.length, 12);
         assert.deepEqual(links.map((child) => child.textContent), [
-          'lifecycle', 'games', 'xp', 'audit',
+          'lifecycle', 'personalroles', 'games', 'xp', 'audit',
           'levelAutomation', 'logs', 'commandSettings', 'shopManagement', 'summary', 'embeds', 'activityRewards',
         ].map((key) => t(key)));
         assert.deepEqual(
@@ -749,7 +749,12 @@ test('grouped pages render only their selected tab and preserve direct route tit
           assert.deepEqual(tabs.children.filter((child) => child['aria-current'] === 'page').map((child) => child.href), [`#/${id}`]);
         }
       }
-      assert.equal(loaded.length, 14);
+      assert.equal(loaded.length, 13);
+      globalThis.window.location.hash = '#/admin/personalroles';
+      await app.render();
+      assert.equal(loaded.at(-1), 'personalroles');
+      assert.equal(find(app.content.children[0], 'H1').textContent, t('personalroles'));
+      assert.notEqual(app.content.children[1].tagName, 'NAV');
       globalThis.window.location.hash = '#/admin/nickname/logs';
       await app.render();
       assert.equal(loaded.at(-1), 'nickname/logs');

@@ -855,12 +855,13 @@ const toggle = (key, value) => field(key, value, { type: 'checkbox' });
 
 function roleField(key, value, roles, {
   multiple = false, locked = false, all = false, restricted = false, searchable = false,
-  labelKey = key,
+  labelKey = key, searchKey = 'roleSearch', noMatchesKey = 'noRoleMatches',
+  emptyKey = 'noRoleSelection', countKey = 'roleCount',
 } = {}) {
   const items = roles.map((role) => ({
     id: role.id,
     label: role.name,
-    disabled: (restricted && !safeRole(role))
+    disabled: role.disabled || (restricted && !safeRole(role))
       || (role.missing && !(value || []).includes(role.id)),
   }));
   if (multiple) {
@@ -886,9 +887,9 @@ function roleField(key, value, roles, {
     onclick: (event) => { if (locked) event.preventDefault(); },
   });
   const search = element('input', {
-    type: 'search', placeholder: t('roleSearch'), 'aria-label': t('roleSearch'),
+    type: 'search', placeholder: t(searchKey), 'aria-label': t(searchKey),
   });
-  const empty = p('noRoleMatches', 'or-muted');
+  const empty = p(noMatchesKey, 'or-muted');
   let picker;
   const options = [...control.input.options].map((option) => {
     const checkbox = element('input', {
@@ -921,9 +922,9 @@ function roleField(key, value, roles, {
   const update = () => {
     options.forEach(({ option, checkbox }) => { checkbox.checked = option.selected; });
     const selected = [...control.input.selectedOptions].map((option) => option.textContent);
-    const emptySelection = multiple ? 'noRoleSelection' : 'chooseRole';
+    const emptySelection = multiple ? emptyKey : 'chooseRole';
     summary.textContent = selected.length
-      ? `${selected[0]}${selected.length > 1 ? ` · ${number(selected.length)}${t('roleCount')}` : ''}`
+      ? `${selected[0]}${selected.length > 1 ? ` · ${number(selected.length)}${t(countKey)}` : ''}`
       : t(all ? 'allMembers' : emptySelection);
     summary.title = selected.join(', ');
   };
@@ -1503,8 +1504,14 @@ export class Dashboard {
 
   async loadMemberNames(ids) {
     const unique = [...new Set(ids)];
-    const response = await this.client.request(`/api/members?ids=${unique.join(',')}`);
-    response.items.forEach((member) => { this.memberNames[member.userId] = member.displayName; });
+    const pageCount = Math.ceil(unique.length / 50);
+    const pages = await Promise.all(Array.from({ length: pageCount }, (_, index) => {
+      const idsInPage = unique.slice(index * 50, (index + 1) * 50);
+      return this.client.request(`/api/members?ids=${idsInPage.join(',')}`);
+    }));
+    pages.forEach((response) => response.items.forEach((member) => {
+      this.memberNames[member.userId] = member.displayName;
+    }));
   }
 
   async refreshMember() {
@@ -3314,6 +3321,12 @@ export class Dashboard {
       throw new Error(t('activityTipsUpdateRequired'));
     }
     const roles = section === 'activity' ? await this.getRoles() : sectionRoles;
+    const personalDraft = section === 'personalroles' ? this.client.draft('setting:personalroles') : null;
+    if (section === 'personalroles') {
+      await this.loadMemberNames([
+        ...record.value.owners, ...(personalDraft?.value?.owners || []),
+      ].map((owner) => owner.userId).filter((id) => /^\d{17,20}$/.test(id)));
+    }
     const quizRewards = section === 'quiz' ? this.quizRewardHistory(roles) : null;
     const view = element('div');
     if (record && (section !== 'raffle' || can(this.me, 'raffle.manage'))) {
@@ -3322,7 +3335,14 @@ export class Dashboard {
         levelroles: (value) => Dashboard.levelRoleFields(value, roles),
         forumrewards: (value) => Dashboard.forumRewardFields(value, roles, forums.items),
         quiz: (value) => Dashboard.quizFields(value, roles, quizRewards),
-        personalroles: (value) => Dashboard.personalRoleFields(value, roles, channels.items),
+        personalroles: (value, baseline) => {
+          const options = {
+            names: this.memberNames,
+            initialOwners: baseline.owners,
+            editingIndex: Number(/^personalroles-v2:(\d+)$/.exec(personalDraft?.layout)?.[1] ?? -1),
+          };
+          return Dashboard.personalRoleFields(value, roles, channels.items, options);
+        },
         access: (value) => this.accessFields(value, roles),
         games: (value) => Dashboard.gameFields(value, roles),
         logs: (value) => Dashboard.logFields(value, channels.items),
@@ -3669,19 +3689,23 @@ export class Dashboard {
     return card([form]);
   }
 
-  static personalRoleFields(value, roles, channels) {
+  static personalRoleFields(value, roles, channels, {
+    names = {}, initialOwners = value.owners, editingIndex = -1,
+  } = {}) {
     const cost = numeric('personalRoleCost', value.promotionCostXp, 1, 1000000000);
     const channelItems = channels.map((channel) => ({
       id: channel.id,
-      label: `#${channel.name}`,
+      name: `#${channel.name}`,
       disabled: !channel.sendable && !value.channelIds.includes(channel.id),
     }));
     value.channelIds.filter((id) => !channels.some((channel) => channel.id === id))
-      .forEach((id) => channelItems.push({ id, label: t('personalRoleChannelUnavailable') }));
-    const allowed = field('personalRoleChannels', value.channelIds, {
-      type: 'select',
+      .forEach((id) => channelItems.push({ id, name: t('personalRoleChannelUnavailable') }));
+    const allowed = roleField('personalRoleChannels', value.channelIds, channelItems, {
       multiple: true,
-      items: channelItems,
+      searchKey: 'channelSearch',
+      noMatchesKey: 'noChannelMatches',
+      emptyKey: 'allChannels',
+      countKey: 'channelCount',
     });
     const sorted = [...roles].sort((a, b) => b.position - a.position
       || (a.id.length - b.id.length) || a.id.localeCompare(b.id));
@@ -3693,21 +3717,78 @@ export class Dashboard {
       dangerous: role.dangerous || role.productRegistered
         || ['1522533166554943628', '1575755637856403456', '1559964813814272020'].includes(role.id),
     }));
-    const list = element('div');
-    const rows = [];
+    const sharedIds = new Set([
+      ...shared.map((role) => role.id), ...value.owners.map((owner) => owner.sharedRoleId),
+    ]);
+    const personalRoles = selectable.filter((role) => !sharedIds.has(role.id));
+    const priorRoles = new Map(initialOwners.map((owner) => [owner.userId, owner.personalRoleId]));
+    const list = element('div', { class: 'or-table-scroll' });
+    const editorArea = element('div');
+    let rows = clone(value.owners);
+    let active;
+    const ownerName = (owner) => names[owner.userId] || t('personalRoleNamePending');
+    const roleName = (id) => (
+      id ? roles.find((role) => role.id === id)?.name || t('roleUnavailable') : '—'
+    );
     const notify = () => list.dispatchEvent(new Event('input', { bubbles: true }));
+    const readOwner = () => ({
+      userId: active.user.input.value.trim(),
+      personalRoleId: active.personal.read(),
+      sharedRoleId: active.share.read() || null,
+      maxRecipients: active.maximum.read(),
+    });
+    const read = () => ({
+      promotionCostXp: cost.read(),
+      channelIds: allowed.read(),
+      owners: rows.map((owner, index) => (active?.index === index ? readOwner() : clone(owner))),
+    });
+    const validate = (next) => {
+      if (!validPersonalRoleSettings(next) || next.channelIds.some((id) => (
+        !channels.some((channel) => channel.id === id && channel.sendable)
+      )) || (active && (!active.user.input.checkValidity()
+        || !active.maximum.input.checkValidity())) || next.owners.some((owner) => (
+        !safeRole(selectable.find((role) => role.id === owner.personalRoleId))
+        || (sharedIds.has(owner.personalRoleId)
+          && priorRoles.get(owner.userId) !== owner.personalRoleId)
+        || (owner.sharedRoleId && (!shared.some((role) => role.id === owner.sharedRoleId)
+          || !safeRole(selectable.find((role) => role.id === owner.sharedRoleId))))
+      ))) throw new Error('personalRoleInvalid');
+    };
     const add = button('personalRoleAdd', () => {
-      if (rows.length >= 100) return;
-      append({
+      rows.push({
         userId: '', personalRoleId: '', sharedRoleId: null, maxRecipients: 0,
       });
+      open(rows.length - 1, true);
       notify();
     }, 'or-secondary');
-    function append(owner) {
+    function paint() {
+      add.disabled = !!active || rows.length >= 100;
+      list.replaceChildren(rows.length ? element('table', {}, [
+        element('thead', {}, [element('tr', {}, [
+          'personalRoleOwnerName', 'personalRolePersonal', 'personalRoleShared',
+          'personalRoleMaximum', 'personalRoleEdit',
+        ].map((key) => element('th', { scope: 'col', text: t(key) })))]),
+        element('tbody', {}, rows.map((owner, index) => element('tr', {}, [
+          element('td', { text: ownerName(owner) }),
+          element('td', { text: roleName(owner.personalRoleId) }),
+          element('td', { text: roleName(owner.sharedRoleId) }),
+          element('td', { text: number(owner.maxRecipients) }),
+          element('td', {}, [button('personalRoleEdit', () => open(index), 'or-secondary', { disabled: !!active })]),
+        ]))),
+      ]) : p('personalRoleNoOwners'));
+    }
+    function close() {
+      active = null;
+      editorArea.replaceChildren();
+      paint();
+      notify();
+    }
+    function open(index, isNew = false) {
+      const owner = rows[index];
       const user = field('personalRoleOwner', owner.userId, {
         required: true, pattern: '\\d{17,20}', maxlength: 20,
       });
-      const personal = roleField('personalRolePersonal', owner.personalRoleId, selectable, {
+      const personal = roleField('personalRolePersonal', owner.personalRoleId, personalRoles, {
         restricted: true, searchable: true,
       });
       const share = roleField('personalRoleShared', owner.sharedRoleId || '', selectable.filter(
@@ -3718,52 +3799,55 @@ export class Dashboard {
         element('legend', { text: t('personalRoleRegistration') }),
         user.node, personal.node, share.node, maximum.node,
       ]);
-      const entry = {
-        user, personal, share, maximum, node,
+      active = {
+        index, user, personal, share, maximum,
       };
-      node.append(button('personalRoleDelete', () => {
-        rows.splice(rows.indexOf(entry), 1);
-        node.remove();
-        add.disabled = rows.length >= 100;
-        notify();
-      }, 'or-secondary'));
-      rows.push(entry);
-      list.append(node);
-      add.disabled = rows.length >= 100;
+      const error = element('p', { class: 'or-validation or-error', role: 'status' });
+      node.append(error, element('div', { class: 'or-actions' }, [
+        button('personalRoleFinish', () => {
+          const next = read();
+          try { validate(next); } catch (validationError) {
+            error.textContent = t(validationError.message);
+            return;
+          }
+          rows = next.owners;
+          close();
+        }, 'or-secondary'),
+        button('cancel', () => {
+          if (isNew) rows.splice(index, 1);
+          close();
+        }, 'or-secondary'),
+        button('personalRoleDelete', () => {
+          rows.splice(index, 1);
+          close();
+        }, 'or-secondary'),
+      ]));
+      editorArea.replaceChildren(node);
+      paint();
     }
-    value.owners.forEach(append);
+    if (editingIndex >= 0 && editingIndex < rows.length) open(editingIndex);
+    else {
+      const invalid = rows.findIndex((owner) => !validPersonalRoleSettings({
+        ...value, owners: [owner],
+      }));
+      if (invalid >= 0) open(invalid);
+      else paint();
+    }
     return {
       nodes: [
         p('personalRoleHelp'), cost.node, p('personalRolePromotionHelp', 'or-muted'),
         allowed.node, p('personalRoleChannelsHelp', 'or-muted'),
-        p('personalRoleQuotaHelp', 'or-muted'), list, add,
+        p('personalRoleQuotaHelp', 'or-muted'), heading('personalRoleOwners', 3),
+        p('personalRoleTableHelp', 'or-muted'), list, add, editorArea,
       ],
-      draftLayout: 'personalroles-v1',
-      read: () => ({
-        promotionCostXp: cost.read(),
-        channelIds: allowed.read(),
-        owners: rows.map((entry) => ({
-          userId: entry.user.input.value.trim(),
-          personalRoleId: entry.personal.read(),
-          sharedRoleId: entry.share.read() || null,
-          maxRecipients: entry.maximum.read(),
-        })),
-      }),
-      validate: (next) => {
-        if (!validPersonalRoleSettings(next) || next.channelIds.some((id) => (
-          !channels.some((channel) => channel.id === id && channel.sendable)
-        )) || rows.some((entry) => (
-          !entry.user.input.checkValidity() || !entry.maximum.input.checkValidity()
-          || !safeRole(selectable.find((role) => role.id === entry.personal.read()))
-          || (entry.share.read() && (!shared.some((role) => role.id === entry.share.read())
-            || !safeRole(selectable.find((role) => role.id === entry.share.read()))))
-        ))) throw new Error('personalRoleInvalid');
-      },
+      get draftLayout() { return `personalroles-v2:${active?.index ?? 'list'}`; },
+      read,
+      validate,
       preview: (next) => [
         p('personalRoleConfirm'),
         pairs([['personalRoleCost', xpNumber(next.promotionCostXp)]]),
         ...next.owners.map((owner) => element('p', {
-          text: `${owner.userId} · ${roles.find((role) => role.id === owner.personalRoleId)?.name || t('roleUnavailable')} · ${owner.sharedRoleId ? roles.find((role) => role.id === owner.sharedRoleId)?.name || t('roleUnavailable') : '—'} · ${number(owner.maxRecipients)}`,
+          text: `${ownerName(owner)} · ${roleName(owner.personalRoleId)} · ${roleName(owner.sharedRoleId)} · ${number(owner.maxRecipients)}`,
         })),
       ],
     };
@@ -5073,6 +5157,9 @@ export class Dashboard {
     const view = element('div', { class: 'or-product-management' });
     const editorArea = element('div', { class: 'or-product-editor' });
     let activeEditor;
+    const requestId = 'products:reorder';
+    let saving = false;
+    const available = () => !saving && !this.busy && !this.client.state.requests[requestId];
     const open = async (product, restoring = false) => {
       if (!restoring && this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) return;
       const value = product || {
@@ -5095,21 +5182,44 @@ export class Dashboard {
         product: true,
       });
       editorArea.replaceChildren(heading(product ? 'editProduct' : 'addProduct'), editor);
-      activeEditor = product ? { id: product.id, form: editor.querySelector('form') } : null;
+      const remove = product ? button('removeProduct', async () => {
+        if (!available()) return;
+        try {
+          const current = products.find((item) => item.id === product.id);
+          if (!current) throw new Error(t('stale'));
+          const result = await this.mutate(`${id}:remove`, `/api/products/${encodeURIComponent(product.id)}`, {
+            version: current.version,
+          }, {
+            method: 'DELETE',
+            title: 'removeProduct',
+            actionLabel: 'removeProduct',
+            draftId: id,
+            preview: [element('p', { text: current.title }), p('removeProductConfirm')],
+          });
+          if (result) {
+            if (this.client.draft('products:editor')?.id === product.id) {
+              this.client.clearDraft('products:editor');
+            }
+            this.success('productRemoved');
+            await this.render();
+          }
+        } catch (error) { this.error(error); }
+      }, 'or-secondary or-danger') : null;
+      if (remove) editorArea.append(element('div', { class: 'or-actions' }, [remove]));
+      activeEditor = product ? { id: product.id, form: editor.querySelector('form'), remove } : null;
+      updateControls();
       editorArea.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     const list = element('div', { class: 'or-category-groups' });
     const cards = new Map();
-    const requestId = 'products:reorder';
     let dragging;
-    let saving = false;
-    const available = () => !saving && !this.busy && !this.client.state.requests[requestId];
-    const updateControls = () => {
+    function updateControls() {
       list.setAttribute('aria-busy', String(saving));
+      if (activeEditor) activeEditor.remove.disabled = !available();
       cards.forEach((node) => {
         node.setAttribute('draggable', String(available()));
       });
-    };
+    }
     const clearDrag = () => {
       dragging = null;
       cards.forEach((node) => node.classList.remove('or-drop-target', 'or-dragging'));
