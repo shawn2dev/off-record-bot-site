@@ -4614,32 +4614,13 @@ export class Dashboard {
     ]);
     const warningRows = element('tbody');
     let rank = 0;
-    const appendWarnings = (items) => items.forEach((item) => {
-      rank += 1;
-      warningRows.append(element('tr', {}, [
-        element('td', { text: number(rank) }),
-        element('td', { text: memberDisplayName(item) }),
-        element('td', { text: number(item.count) }),
-        element('td', { text: number(item.verbalCount) }),
-        element('td', { text: date(item.updatedAt) }),
-      ]));
-    });
+    const historyLabels = ['createdAt', 'sanctionMember', 'sanctionKind', 'sanctionAmount',
+      'sanctionCountAfter', 'reason', 'sanctionActor', 'status'];
     const makeTable = (labels, body) => element('div', { class: 'or-table-scroll' }, [
       element('table', {}, [element('thead', {}, [element('tr', {}, labels.map((key) => (
         element('th', { scope: 'col', text: t(key) })
       )))]), body]),
     ]);
-    appendWarnings(warnings.items);
-    const next = button('loadMore', async () => {
-      next.disabled = true;
-      try {
-        const cursor = warnings.nextCursor;
-        const result = await this.client.request(`${path}?count=${cursor.count}&userId=${encodeURIComponent(cursor.userId)}`);
-        appendWarnings(result.items);
-        warnings.nextCursor = result.nextCursor;
-        next.hidden = !result.nextCursor;
-      } catch (error) { this.error(error); } finally { next.disabled = false; }
-    }, 'or-secondary', { hidden: !warnings.nextCursor });
     const historyRows = element('tbody');
     const systemReason = (reason) => ({
       kick: t('sanction_kind_kick'),
@@ -4647,7 +4628,7 @@ export class Dashboard {
       SANCTION_THRESHOLD_CHANGED: t('sanctionThresholdChanged'),
       SANCTION_THRESHOLD_REACHED: t('sanctionThresholdReached'),
     }[reason] || reason);
-    const appendHistory = (items) => items.forEach((item) => {
+    const appendHistory = (items, rows = historyRows) => items.forEach((item) => {
       const retry = item.state === 'failed' ? button('sanctionRetry', async () => {
         try {
           const result = await this.mutate(`sanctions:retry:${item.id}`, `${path}/retry`, { id: item.id }, {
@@ -4656,7 +4637,7 @@ export class Dashboard {
           if (result) await this.render();
         } catch (error) { this.error(error); }
       }, 'or-secondary') : null;
-      historyRows.append(element('tr', {}, [
+      rows.append(element('tr', {}, [
         element('td', { text: date(item.createdAt) }),
         element('td', { text: memberDisplayName(item) }),
         element('td', { text: t(`sanction_kind_${item.warningType === 'verbal' ? `verbal_${item.kind}` : item.kind}`) }),
@@ -4673,12 +4654,67 @@ export class Dashboard {
           }[item.errorCode] || 'sanctionDeliveryError', 'or-error') : null, retry]),
       ]));
     });
+    const appendWarnings = (items) => items.forEach((item) => {
+      rank += 1;
+      const memberDetails = element('div', { id: `or-sanction-history-${item.userId}` });
+      const detailRow = element('tr', {}, [element('td', { colspan: 5 }, [memberDetails])]);
+      detailRow.hidden = true;
+      let expanded = false;
+      let loaded = false;
+      let toggleHistory;
+      const historyPath = `${path}/history?userId=${encodeURIComponent(item.userId)}`;
+      const load = async () => {
+        toggleHistory.disabled = true;
+        memberDetails.replaceChildren(p('loading'));
+        try {
+          const data = await this.client.request(historyPath);
+          const rows = element('tbody');
+          appendHistory(data.items, rows);
+          const panel = card([heading('sanctionMemberHistory', 3),
+            makeTable(historyLabels, rows),
+            data.items.length ? null : p('sanctionMemberHistoryEmpty')]);
+          this.appendMore(panel, data, historyPath, (records) => appendHistory(records, rows));
+          memberDetails.replaceChildren(panel);
+          loaded = true;
+        } catch (error) {
+          memberDetails.replaceChildren(
+            p('sanctionMemberHistoryError', 'or-error'),
+            button('retry', load, 'or-secondary'),
+          );
+          this.error(error);
+        } finally { toggleHistory.disabled = false; }
+      };
+      toggleHistory = button('sanctionShowHistory', async () => {
+        expanded = !expanded;
+        toggleHistory.setAttribute('aria-expanded', String(expanded));
+        toggleHistory.textContent = t(expanded ? 'sanctionHideHistory' : 'sanctionShowHistory');
+        detailRow.hidden = !expanded;
+        if (expanded && !loaded) await load();
+      }, 'or-secondary', { 'aria-expanded': 'false', 'aria-controls': memberDetails.id });
+      warningRows.append(element('tr', {}, [
+        element('td', { text: number(rank) }),
+        element('td', {}, [memberDisplayName(item), ' ', toggleHistory]),
+        element('td', { text: number(item.count) }),
+        element('td', { text: number(item.verbalCount) }),
+        element('td', { text: date(item.updatedAt) }),
+      ]), detailRow);
+    });
+    appendWarnings(warnings.items);
+    const next = button('loadMore', async () => {
+      next.disabled = true;
+      try {
+        const cursor = warnings.nextCursor;
+        const result = await this.client.request(`${path}?count=${cursor.count}&userId=${encodeURIComponent(cursor.userId)}`);
+        appendWarnings(result.items);
+        warnings.nextCursor = result.nextCursor;
+        next.hidden = !result.nextCursor;
+      } catch (error) { this.error(error); } finally { next.disabled = false; }
+    }, 'or-secondary', { hidden: !warnings.nextCursor });
     appendHistory(history.items);
     const historyCard = card([heading('sanctionHistory', 2),
-      makeTable(['createdAt', 'sanctionMember', 'sanctionKind', 'sanctionAmount',
-        'sanctionCountAfter', 'reason', 'sanctionActor', 'status'], historyRows),
+      makeTable(historyLabels, historyRows),
       history.items.length ? null : p('sanctionHistoryEmpty')]);
-    this.appendMore(historyCard, history, `${path}/history`, appendHistory);
+    this.appendMore(historyCard, history, `${path}/history`, (items) => appendHistory(items));
     return element('div', {}, [settings, card([
       heading('sanctionWarnings', 2), p('sanctionWarningsHelp'),
       makeTable(['rank', 'sanctionMember', 'sanctionWarningCount', 'sanctionVerbalCount', 'sanctionUpdatedAt'], warningRows),

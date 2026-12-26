@@ -163,6 +163,10 @@ unchecked changes apply only when a new warning is issued.
 The warning table lists all current members with positive ordinary or verbal
 warning counts, in separate columns, ordered by ordinary count descending and
 user ID ascending with 50-row cursor pagination (including zero ordinary counts).
+Each member row expands into detailed ordinary/verbal warning and deduction
+history, including reasons, operators, times and count-after values. History loads
+only on expansion, retains its member filter when paginating and is cached until
+the page reloads. Failed reads show an explicit error and a retry button.
 Verbal warnings never contribute to automatic bans. A second
 table shows server-wide typed event history, reasons, operators, count-after values,
 delivery failures and retry actions. Counts survive leave/rejoin. API-provided

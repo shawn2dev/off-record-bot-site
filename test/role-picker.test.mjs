@@ -35,6 +35,7 @@ class TestNode {
   }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
+  remove() { this.removed = true; }
   contains(node) { return this === node || this.children.some((child) => child.contains(node)); }
   focus() { this.focused = true; }
   scrollIntoView() {}
@@ -257,6 +258,94 @@ test('sanction tables display member names, ranked warning pagination and explic
     assert.equal(calls.at(-1), '/api/sanctions?count=5&userId=123456789012345004');
     assert.equal(more.hidden, true);
     assert.ok(view.textContent.includes('두 번째 회원'));
+  });
+});
+
+test('member warning rows lazily expand, paginate only that member and reuse loaded details', async () => {
+  await withDom(async () => {
+    const calls = [];
+    const memberPath = '/api/sanctions/history?userId=123456789012345004';
+    const event = (id, kind, warningType, reason) => ({
+      id, kind, warningType, reason, userId: '123456789012345004',
+      displayName: '회원', actorDisplayName: '상담 관리자',
+      actorId: '123456789012345005', amount: 1, countAfter: 2,
+      createdAt: 1, state: 'recorded',
+    });
+    const app = {
+      settingsPage: async () => new TestNode('form'),
+      client: { request: async (path) => {
+        calls.push(path);
+        if (path === '/api/sanctions') return {
+          items: [{ userId: '123456789012345004', displayName: '회원', count: 2, verbalCount: 1, updatedAt: 1 }],
+          nextCursor: null,
+        };
+        if (path === '/api/sanctions/history') return { items: [], nextCursor: null };
+        if (path === memberPath) return {
+          items: [event(9, 'warn', 'verbal', '구두 안내'), event(8, 'deduct', 'warn', '경고 차감')],
+          nextCursor: 8,
+        };
+        assert.equal(path, `${memberPath}&before=8`);
+        return { items: [event(7, 'warn', 'warn', '이전 경고 사유')], nextCursor: null };
+      } },
+      appendMore: Dashboard.prototype.appendMore,
+      error: (error) => { throw error; },
+    };
+    const view = await Dashboard.prototype.sanctionsPage.call(app);
+    const nodes = () => descendants([view]);
+    const toggle = nodes().find((node) => node.tagName === 'BUTTON' && node.textContent === t('sanctionShowHistory'));
+    const detailRow = nodes().find((node) => node.tagName === 'TR' && node.children[0]?.colspan === '5');
+    assert.equal(detailRow.hidden, true);
+    assert.ok(!calls.includes(memberPath));
+    await toggle.listeners.click[0]();
+    assert.equal(toggle['aria-expanded'], 'true');
+    assert.equal(detailRow.hidden, false);
+    assert.ok(detailRow.textContent.includes('구두 안내'));
+    assert.ok(detailRow.textContent.includes('상담 관리자'));
+    assert.ok(detailRow.textContent.includes(t('sanction_kind_verbal_warn')));
+    const more = nodes().find((node) => node.tagName === 'BUTTON' && node.textContent === t('loadMore'));
+    await more.listeners.click[0]();
+    assert.equal(calls.at(-1), `${memberPath}&before=8`);
+    assert.ok(detailRow.textContent.includes('이전 경고 사유'));
+    assert.equal(more.removed, true);
+    await toggle.listeners.click[0]();
+    assert.equal(detailRow.hidden, true);
+    await toggle.listeners.click[0]();
+    assert.equal(detailRow.hidden, false);
+    assert.equal(calls.filter((path) => path === memberPath).length, 1);
+  });
+});
+
+test('failed individual warning loads show an explicit error and allow retry with an empty result', async () => {
+  await withDom(async () => {
+    let attempts = 0;
+    const errors = [];
+    const app = {
+      settingsPage: async () => new TestNode('form'),
+      client: { request: async (path) => {
+        if (path === '/api/sanctions') return {
+          items: [{ userId: '123456789012345004', displayName: '회원', count: 1, verbalCount: 0, updatedAt: 1 }],
+          nextCursor: null,
+        };
+        if (path === '/api/sanctions/history') return { items: [], nextCursor: null };
+        attempts += 1;
+        if (attempts === 1) throw new Error('Simulated connection failure');
+        return { items: [], nextCursor: null };
+      } },
+      appendMore: Dashboard.prototype.appendMore,
+      error: (error) => errors.push(error.message),
+    };
+    const view = await Dashboard.prototype.sanctionsPage.call(app);
+    const nodes = () => descendants([view]);
+    const toggle = nodes().find((node) => node.tagName === 'BUTTON' && node.textContent === t('sanctionShowHistory'));
+    await toggle.listeners.click[0]();
+    assert.ok(view.textContent.includes(t('sanctionMemberHistoryError')));
+    assert.deepEqual(errors, ['Simulated connection failure']);
+    assert.equal(toggle.disabled, false);
+    const retry = nodes().find((node) => node.tagName === 'BUTTON' && node.textContent === t('retry'));
+    await retry.listeners.click[0]();
+    assert.equal(attempts, 2);
+    assert.ok(!view.textContent.includes(t('sanctionMemberHistoryError')));
+    assert.ok(view.textContent.includes(t('sanctionMemberHistoryEmpty')));
   });
 });
 
