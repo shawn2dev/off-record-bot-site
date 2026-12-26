@@ -8,6 +8,7 @@ import {
   validActivitySettings, validLevelRoleSettings, validQuizSettings, xpForLevel, levelForXp,
   managementGroup, managementTabs, profileTheme, ledgerKind, embedUrl,
   personalRoleSettingsIssue,
+  validSanctionSettings,
 } from './off-record-core.js';
 import {
   t, number, xpNumber, date,
@@ -1735,6 +1736,7 @@ export class Dashboard {
       else if (id === 'owner/rolepolicy') view = await this.rolePolicyPage();
       else if (id === 'admin/nickname/logs') view = await this.nicknameLogs();
       else if (id === 'admin/casinobans') view = await this.casinoBansPage();
+      else if (id === 'admin/sanctions') view = await this.sanctionsPage();
       else view = await this.settingsPage(id.split('/')[1]);
       if (generation !== this.generation) return;
       this.pendingView = null;
@@ -1942,7 +1944,7 @@ export class Dashboard {
       : ['id', 'createdAt', 'auditLevel', 'action', 'auditActor', 'auditSummary', 'recordDetails'];
     const saved = this[filterKey] || {};
     const sources = ['audit', 'interaction', 'api', 'gateway', 'game', 'pvp', 'nickname',
-      'levelrole', 'order', 'raffle', 'log', 'runtime'];
+      'levelrole', 'order', 'raffle', 'log', 'sanctions', 'runtime'];
     const controls = {
       window: field('auditWindow', saved.window || '30', {
         type: 'select',
@@ -3289,7 +3291,7 @@ export class Dashboard {
 
   async settingsPage(section) {
     const needsRoles = [
-      'access', 'nickname', 'levelroles', 'forumrewards', 'quiz', 'personalroles', 'games', 'raffle', 'casinoban',
+      'access', 'nickname', 'levelroles', 'forumrewards', 'quiz', 'personalroles', 'sanctions', 'games', 'raffle', 'casinoban',
     ].includes(section);
     const [response, sectionRoles, channels, deliveries, forums] = await Promise.all([
       this.client.request('/api/settings'),
@@ -3342,6 +3344,7 @@ export class Dashboard {
           };
           return Dashboard.personalRoleFields(value, roles, channels.items, options);
         },
+        sanctions: (value) => Dashboard.sanctionFields(value, roles),
         access: (value) => this.accessFields(value, roles),
         games: (value) => Dashboard.gameFields(value, roles),
         logs: (value) => Dashboard.logFields(value, channels.items),
@@ -3559,6 +3562,7 @@ export class Dashboard {
       } catch (error) {
         valid = false;
         let key = section === 'games' ? 'invalidGame' : 'invalid';
+        if (error.message === 'sanctionInvalid') key = error.message;
         if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel', 'invalidForumRewards', 'quizInvalid', 'personalRoleInvalid']
           .includes(error.message)) key = error.message;
         validation.textContent = `${error.gameKind ? `${t(error.gameKind)}: ` : ''}${t(key)}`;
@@ -3567,7 +3571,8 @@ export class Dashboard {
         }
         validation.classList.add('or-error');
       }
-      const changed = canonical(current) !== canonical(initial) || (!valid && hasEdits);
+      const changed = canonical(current) !== canonical(initial) || (!valid && hasEdits)
+        || Boolean(editor.changed?.());
       this.markDirty(id, changed);
       state.textContent = t(changed ? 'dirty' : 'unchanged');
       save.disabled = !changed || !valid || this.busy;
@@ -3627,11 +3632,12 @@ export class Dashboard {
       if (!valid || !form.reportValidity() || this.busy || save.disabled) return;
       save.disabled = true;
       try {
-        const request = product ? { product: current, version } : { version, patch: current };
+        const request = product ? { product: current, version }
+          : { version, patch: current, ...editor.request?.() };
         const result = await this.mutate(id, path, request, {
           method,
           keyed: product,
-          title: ['access', 'lifecycle', 'rolepolicy', 'activity', 'levelroles', 'forumrewards'].includes(section) ? 'danger' : 'save',
+          title: ['access', 'lifecycle', 'rolepolicy', 'activity', 'levelroles', 'forumrewards', 'sanctions'].includes(section) ? 'danger' : 'save',
           preview: editor.preview ? editor.preview(current) : [
             p(section === 'access' ? 'accessHelp' : 'danger'), details(current),
           ],
@@ -4560,6 +4566,123 @@ export class Dashboard {
     ]);
     this.appendMore(view, data, path, append, 'after');
     return view;
+  }
+
+  static sanctionFields(value, roles) {
+    const threshold = numeric('sanctionThreshold', value.banThreshold, 0, 1000000);
+    const apply = toggle('sanctionApplyExisting', false);
+    const commands = ['warn', 'deduct', 'kick', 'ban', 'check'];
+    const controls = commands.map((command) => (
+      roleField(`sanction_${command}`, value.commandRoles[command], roles, { multiple: true })
+    ));
+    return {
+      nodes: [p('sanctionsHelp'), threshold.node, p('sanctionThresholdHelp', 'or-muted'),
+        apply.node, p('sanctionApplyExistingHelp', 'or-muted'), p('sanctionRolesHelp'),
+        ...controls.map((control) => control.node)],
+      draftLayout: 'sanctions-v1',
+      read: () => ({
+        banThreshold: threshold.read(),
+        commandRoles: Object.fromEntries(commands.map((key, index) => (
+          [key, controls[index].read()]
+        ))),
+      }),
+      changed: () => apply.read(),
+      request: () => ({ applyExisting: apply.read() }),
+      validate: (next) => {
+        if (!validSanctionSettings(next) || !threshold.input.value.trim()
+          || Object.values(next.commandRoles).flat()
+            .some((id) => !roles.some((role) => role.id === id))) {
+          throw new Error('sanctionInvalid');
+        }
+      },
+      preview: (next) => [
+        p('sanctionRolesHelp'),
+        pairs([['sanctionThreshold', number(next.banThreshold)],
+          ['sanctionApplyExisting', t(apply.read() ? 'enabled' : 'disabled')]]),
+        ...commands.map((key) => element('p', {
+          text: `${t(`sanction_${key}`)}: ${next.commandRoles[key].map((id) => roles.find((role) => role.id === id)?.name).join(', ') || t('sanctionEveryone')}`,
+        })),
+      ],
+    };
+  }
+
+  async sanctionsPage() {
+    const path = '/api/sanctions';
+    const [settings, warnings, history] = await Promise.all([
+      this.settingsPage('sanctions'), this.client.request(path),
+      this.client.request(`${path}/history`),
+    ]);
+    const warningRows = element('tbody');
+    let rank = 0;
+    const appendWarnings = (items) => items.forEach((item) => {
+      rank += 1;
+      warningRows.append(element('tr', {}, [
+        element('td', { text: number(rank) }),
+        element('td', { text: memberDisplayName(item) }),
+        element('td', { text: number(item.count) }),
+        element('td', { text: date(item.updatedAt) }),
+      ]));
+    });
+    const makeTable = (labels, body) => element('div', { class: 'or-table-scroll' }, [
+      element('table', {}, [element('thead', {}, [element('tr', {}, labels.map((key) => (
+        element('th', { scope: 'col', text: t(key) })
+      )))]), body]),
+    ]);
+    appendWarnings(warnings.items);
+    const next = button('loadMore', async () => {
+      next.disabled = true;
+      try {
+        const cursor = warnings.nextCursor;
+        const result = await this.client.request(`${path}?count=${cursor.count}&userId=${encodeURIComponent(cursor.userId)}`);
+        appendWarnings(result.items);
+        warnings.nextCursor = result.nextCursor;
+        next.hidden = !result.nextCursor;
+      } catch (error) { this.error(error); } finally { next.disabled = false; }
+    }, 'or-secondary', { hidden: !warnings.nextCursor });
+    const historyRows = element('tbody');
+    const systemReason = (reason) => ({
+      kick: t('sanction_kind_kick'),
+      ban: t('sanction_kind_ban'),
+      SANCTION_THRESHOLD_CHANGED: t('sanctionThresholdChanged'),
+      SANCTION_THRESHOLD_REACHED: t('sanctionThresholdReached'),
+    }[reason] || reason);
+    const appendHistory = (items) => items.forEach((item) => {
+      const retry = item.state === 'failed' ? button('sanctionRetry', async () => {
+        try {
+          const result = await this.mutate(`sanctions:retry:${item.id}`, `${path}/retry`, { id: item.id }, {
+            title: 'sanctionRetry', preview: [p('sanctionRetryHelp')],
+          });
+          if (result) await this.render();
+        } catch (error) { this.error(error); }
+      }, 'or-secondary') : null;
+      historyRows.append(element('tr', {}, [
+        element('td', { text: date(item.createdAt) }),
+        element('td', { text: memberDisplayName(item) }),
+        element('td', { text: t(`sanction_kind_${item.kind}`) }),
+        element('td', { text: number(item.amount) }),
+        element('td', { text: number(item.countAfter) }),
+        element('td', { text: systemReason(item.reason) }),
+        element('td', { text: memberDisplayName(item, 'actorId') }),
+        element('td', {}, [t(`sanction_state_${item.state}`),
+          item.errorCode ? p({
+            SANCTION_TARGET_PROTECTED: 'sanctionProtectedError',
+            SANCTION_TARGET_CHANGED: 'sanctionChangedError',
+            SANCTION_FORBIDDEN: 'sanctionForbiddenError',
+            SANCTION_BOT_PERMISSION: 'sanctionBotPermissionError',
+          }[item.errorCode] || 'sanctionDeliveryError', 'or-error') : null, retry]),
+      ]));
+    });
+    appendHistory(history.items);
+    const historyCard = card([heading('sanctionHistory', 2),
+      makeTable(['createdAt', 'sanctionMember', 'sanctionKind', 'sanctionAmount',
+        'sanctionCountAfter', 'reason', 'sanctionActor', 'status'], historyRows),
+      history.items.length ? null : p('sanctionHistoryEmpty')]);
+    this.appendMore(historyCard, history, `${path}/history`, appendHistory);
+    return element('div', {}, [settings, card([
+      heading('sanctionWarnings', 2), p('sanctionWarningsHelp'),
+      makeTable(['rank', 'sanctionMember', 'sanctionWarningCount', 'sanctionUpdatedAt'], warningRows),
+      warnings.items.length ? null : p('sanctionEmpty'), next,
+    ]), historyCard]);
   }
 
   simpleFields(section, value, roles) {
@@ -5581,6 +5704,7 @@ function permissionLabel(id) {
     'forumrewards.manage': 'forumrewards',
     'quiz.manage': 'quiz',
     'personalroles.manage': 'personalroles',
+    'sanctions.manage': 'sanctions',
     'embeds.manage': 'embeds',
     'games.manage': 'games',
     'casinoban.manage': 'casinoban',

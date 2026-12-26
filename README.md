@@ -151,6 +151,22 @@ Code publishing, private login allowlist configuration and da.live content
 publishing are separate steps. The game itself is served by AEM, not by the
 dashboard Worker's asset allowlist.
 
+## Warning and sanctions settings
+
+**서버 운영 → 제재 설정** (`#/admin/sanctions`) requires `sanctions.manage`.
+The versioned editor controls the automatic-ban threshold (0 disables it) and
+separate multi-role lists for `/경고`, `/경고차감`, `/추방`, `/차단` and
+`/경고확인`. An empty list deliberately allows every server member to use that
+command. Each save offers a one-time existing-member enforcement checkbox;
+unchecked changes apply only when a new warning is issued.
+
+The warning table lists all current members with positive warning counts, ordered
+by count descending and user ID ascending with 50-row cursor pagination. A second
+table shows server-wide event history, reasons, operators, count-after values,
+delivery failures and retry actions. Counts survive leave/rejoin. API-provided
+member names remain presentation-only. Publish the schema-31 backend and register
+the new guild commands before publishing this dashboard.
+
 ## Personal and shared role management
 
 The standalone **서버 운영 → 갠역 관리** page (`#/admin/personalroles`) is authorized

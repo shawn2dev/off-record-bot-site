@@ -12,6 +12,7 @@ export const ROUTES = [
   ['admin/forumrewards', 'forumrewards', 'forumrewards.manage'],
   ['admin/quiz', 'quiz', 'quiz.manage'],
   ['admin/personalroles', 'personalroles', 'personalroles.manage'],
+  ['admin/sanctions', 'sanctions', 'sanctions.manage'],
   ['admin/lifecycle', 'lifecycle', 'lifecycle.manage'], ['admin/gift', 'gift', 'gift.manage'],
   ['admin/nickname', 'nickname', 'nickname.manage'], ['admin/games', 'games', 'games.manage'],
   ['admin/levelroles', 'levelroles', 'levelroles.manage'],
@@ -267,6 +268,18 @@ export function personalRoleSettingsIssue(value) {
 
 export function validPersonalRoleSettings(value) {
   return personalRoleSettingsIssue(value) === null;
+}
+
+export function validSanctionSettings(value) {
+  const commands = ['warn', 'deduct', 'kick', 'ban', 'check'];
+  return Boolean(value && Number.isSafeInteger(value.banThreshold)
+    && value.banThreshold >= 0 && value.banThreshold <= 1000000
+    && value.commandRoles && !Array.isArray(value.commandRoles)
+    && Object.keys(value.commandRoles).sort().join(',') === commands.sort().join(',')
+    && commands.every((command) => Array.isArray(value.commandRoles[command])
+      && value.commandRoles[command].length <= 100
+      && value.commandRoles[command].every((id) => typeof id === 'string' && /^\d{17,20}$/.test(id))
+      && new Set(value.commandRoles[command]).size === value.commandRoles[command].length));
 }
 
 export const DEFAULT_LEVEL_FORMULA = Object.freeze({

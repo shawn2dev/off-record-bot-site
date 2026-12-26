@@ -144,6 +144,91 @@ test('personal role registration preserves optional sharing, explicit quotas and
   });
 });
 
+test('sanction settings keep five independent role lists and an explicit non-persistent retroactivity choice', async () => {
+  await withDom(() => {
+    const value = {
+      banThreshold: 0,
+      commandRoles: { warn: [], deduct: [], kick: [], ban: [], check: [] },
+    };
+    assert.equal(routeFor('#/admin/sanctions')[2], 'sanctions.manage');
+    const editor = Dashboard.sanctionFields(value, roles);
+    editor.validate(editor.read());
+    assert.deepEqual(editor.read(), value);
+    assert.deepEqual(editor.request(), { applyExisting: false });
+    assert.equal(editor.changed(), false);
+    const nodes = descendants(editor.nodes);
+    nodes.find((node) => node.name === 'sanctionThreshold').value = '3';
+    nodes.find((node) => node.name === 'sanctionApplyExisting').checked = true;
+    assert.equal(editor.read().banThreshold, 3);
+    assert.equal(editor.changed(), true);
+    assert.deepEqual(editor.request(), { applyExisting: true });
+    assert.ok(!Object.hasOwn(editor.read(), 'applyExisting'));
+    assert.ok(editor.preview(editor.read()).some((node) => node.textContent.includes('모든 서버원')));
+    nodes.find((node) => node.name === 'sanctionThreshold').value = '';
+    assert.throws(() => editor.validate(editor.read()), /sanctionInvalid/);
+    const invalid = Dashboard.sanctionFields({
+      ...value,
+      commandRoles: { ...value.commandRoles, ban: ['999999999999999999'] },
+    }, roles);
+    assert.throws(() => invalid.validate(invalid.read()), /sanctionInvalid/);
+  });
+});
+
+test('sanction tables display member names, ranked warning pagination and explicit delivery failures', async () => {
+  await withDom(async () => {
+    const calls = [];
+    const data = {
+      items: [{ userId: '123456789012345004', displayName: '첫 회원', count: 5, updatedAt: 1 }],
+      nextCursor: { count: 5, userId: '123456789012345004' },
+    };
+    const app = {
+      settingsPage: async (section) => {
+        assert.equal(section, 'sanctions');
+        return new TestNode('form');
+      },
+      client: { request: async (path) => {
+        calls.push(path);
+        if (path === '/api/sanctions') return data;
+        if (path === '/api/sanctions/history') return {
+          items: [{
+            id: 1,
+            userId: '123456789012345004',
+            displayName: '첫 회원',
+            actorId: '123456789012345005',
+            actorDisplayName: '관리자',
+            kind: 'auto-ban',
+            amount: 0,
+            countAfter: 5,
+            reason: 'SANCTION_THRESHOLD_REACHED',
+            state: 'failed',
+            errorCode: 'SANCTION_TARGET_PROTECTED',
+            createdAt: 1,
+          }],
+          nextCursor: null,
+        };
+        return {
+          items: [{ userId: '123456789012345006', displayName: '두 번째 회원', count: 2, updatedAt: 1 }],
+          nextCursor: null,
+        };
+      } },
+      appendMore: Dashboard.prototype.appendMore,
+      error: (error) => { throw error; },
+    };
+    const view = await Dashboard.prototype.sanctionsPage.call(app);
+    const nodes = descendants([view]);
+    assert.ok(view.textContent.includes('첫 회원'));
+    assert.ok(view.textContent.includes('관리자'));
+    assert.ok(!view.textContent.includes('123456789012345004'));
+    assert.ok(nodes.some((node) => node.textContent === t('sanctionRetry')));
+    assert.ok(view.textContent.includes(t('sanctionProtectedError')));
+    const more = nodes.find((node) => node.tagName === 'BUTTON' && node.textContent === t('loadMore'));
+    await more.listeners.click[0]();
+    assert.equal(calls.at(-1), '/api/sanctions?count=5&userId=123456789012345004');
+    assert.equal(more.hidden, true);
+    assert.ok(view.textContent.includes('두 번째 회원'));
+  });
+});
+
 test('personal role settings fetch authorized channels and move reviews without unrelated permissions', async () => {
   await withDom(async () => {
     const calls = [];
