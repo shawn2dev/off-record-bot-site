@@ -160,11 +160,13 @@ separate multi-role lists for `/경고`, `/경고차감`, `/추방`, `/차단` a
 command. Each save offers a one-time existing-member enforcement checkbox;
 unchecked changes apply only when a new warning is issued.
 
-The warning table lists all current members with positive warning counts, ordered
-by count descending and user ID ascending with 50-row cursor pagination. A second
-table shows server-wide event history, reasons, operators, count-after values,
+The warning table lists all current members with positive ordinary or verbal
+warning counts, in separate columns, ordered by ordinary count descending and
+user ID ascending with 50-row cursor pagination (including zero ordinary counts).
+Verbal warnings never contribute to automatic bans. A second
+table shows server-wide typed event history, reasons, operators, count-after values,
 delivery failures and retry actions. Counts survive leave/rejoin. API-provided
-member names remain presentation-only. Publish the schema-31 backend and register
+member names remain presentation-only. Publish the schema-32 backend and register
 the new guild commands before publishing this dashboard.
 
 ## Personal and shared role management

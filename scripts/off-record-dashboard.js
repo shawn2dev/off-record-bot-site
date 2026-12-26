@@ -4620,6 +4620,7 @@ export class Dashboard {
         element('td', { text: number(rank) }),
         element('td', { text: memberDisplayName(item) }),
         element('td', { text: number(item.count) }),
+        element('td', { text: number(item.verbalCount) }),
         element('td', { text: date(item.updatedAt) }),
       ]));
     });
@@ -4658,7 +4659,7 @@ export class Dashboard {
       historyRows.append(element('tr', {}, [
         element('td', { text: date(item.createdAt) }),
         element('td', { text: memberDisplayName(item) }),
-        element('td', { text: t(`sanction_kind_${item.kind}`) }),
+        element('td', { text: t(`sanction_kind_${item.warningType === 'verbal' ? `verbal_${item.kind}` : item.kind}`) }),
         element('td', { text: number(item.amount) }),
         element('td', { text: number(item.countAfter) }),
         element('td', { text: systemReason(item.reason) }),
@@ -4680,7 +4681,7 @@ export class Dashboard {
     this.appendMore(historyCard, history, `${path}/history`, appendHistory);
     return element('div', {}, [settings, card([
       heading('sanctionWarnings', 2), p('sanctionWarningsHelp'),
-      makeTable(['rank', 'sanctionMember', 'sanctionWarningCount', 'sanctionUpdatedAt'], warningRows),
+      makeTable(['rank', 'sanctionMember', 'sanctionWarningCount', 'sanctionVerbalCount', 'sanctionUpdatedAt'], warningRows),
       warnings.items.length ? null : p('sanctionEmpty'), next,
     ]), historyCard]);
   }

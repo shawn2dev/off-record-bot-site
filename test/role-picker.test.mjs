@@ -178,7 +178,7 @@ test('sanction tables display member names, ranked warning pagination and explic
   await withDom(async () => {
     const calls = [];
     const data = {
-      items: [{ userId: '123456789012345004', displayName: '첫 회원', count: 5, updatedAt: 1 }],
+      items: [{ userId: '123456789012345004', displayName: '첫 회원', count: 5, verbalCount: 3, updatedAt: 1 }],
       nextCursor: { count: 5, userId: '123456789012345004' },
     };
     const app = {
@@ -203,11 +203,37 @@ test('sanction tables display member names, ranked warning pagination and explic
             state: 'failed',
             errorCode: 'SANCTION_TARGET_PROTECTED',
             createdAt: 1,
+          }, {
+            id: 2,
+            userId: '123456789012345006',
+            displayName: '구두 회원',
+            actorId: '123456789012345005',
+            actorDisplayName: '관리자',
+            kind: 'warn',
+            warningType: 'verbal',
+            amount: 4,
+            countAfter: 4,
+            reason: '구두 안내 사유',
+            state: 'recorded',
+            createdAt: 1,
+          }, {
+            id: 3,
+            userId: '123456789012345006',
+            displayName: '구두 회원',
+            actorId: '123456789012345005',
+            actorDisplayName: '관리자',
+            kind: 'deduct',
+            warningType: 'verbal',
+            amount: 1,
+            countAfter: 3,
+            reason: '구두 차감 사유',
+            state: 'recorded',
+            createdAt: 1,
           }],
           nextCursor: null,
         };
         return {
-          items: [{ userId: '123456789012345006', displayName: '두 번째 회원', count: 2, updatedAt: 1 }],
+          items: [{ userId: '123456789012345006', displayName: '두 번째 회원', count: 0, verbalCount: 3, updatedAt: 1 }],
           nextCursor: null,
         };
       } },
@@ -221,6 +247,11 @@ test('sanction tables display member names, ranked warning pagination and explic
     assert.ok(!view.textContent.includes('123456789012345004'));
     assert.ok(nodes.some((node) => node.textContent === t('sanctionRetry')));
     assert.ok(view.textContent.includes(t('sanctionProtectedError')));
+    assert.ok(view.textContent.includes(t('sanctionVerbalCount')));
+    assert.ok(view.textContent.includes(t('sanction_kind_verbal_warn')));
+    assert.ok(view.textContent.includes(t('sanction_kind_verbal_deduct')));
+    const firstRow = nodes.find((node) => node.tagName === 'TR' && node.textContent.includes('첫 회원'));
+    assert.deepEqual(firstRow.children.slice(2, 4).map((node) => node.textContent), ['5', '3']);
     const more = nodes.find((node) => node.tagName === 'BUTTON' && node.textContent === t('loadMore'));
     await more.listeners.click[0]();
     assert.equal(calls.at(-1), '/api/sanctions?count=5&userId=123456789012345004');
