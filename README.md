@@ -159,6 +159,12 @@ separate multi-role lists for `/경고`, `/경고차감`, `/추방`, `/차단` a
 `/경고확인`. An empty list deliberately allows every server member to use that
 command. Each save offers a one-time existing-member enforcement checkbox;
 unchecked changes apply only when a new warning is issued.
+The separate **구두경고 조회 관리자 역할** picker controls which roles may see
+verbal counts and events in `/경고확인`; an empty list allows nobody, unlike the
+command-role lists. Matching members must still pass the ordinary check-command
+role gate. Legacy drafts inherit the current viewer list without losing other
+edits. Deploy the matching backend defaults and validator before this frontend;
+no schema migration or command registration change is required.
 
 The warning table lists all current members with positive ordinary or verbal
 warning counts, in separate columns, ordered by ordinary count descending and

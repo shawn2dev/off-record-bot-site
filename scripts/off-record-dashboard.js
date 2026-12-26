@@ -3523,6 +3523,12 @@ export class Dashboard {
     if (section === 'activity' && !Object.hasOwn(current, 'levelTips')) {
       current.levelTips = clone(initial.levelTips);
     }
+    if (section === 'sanctions') {
+      if (!Object.hasOwn(initial, 'verbalCheckRoles')) initial.verbalCheckRoles = [];
+      if (!Object.hasOwn(current, 'verbalCheckRoles')) {
+        current.verbalCheckRoles = clone(initial.verbalCheckRoles);
+      }
+    }
     if (section === 'quiz') {
       initial.ending ??= { content: t('quizEndingDefault') };
       if (!Object.hasOwn(initial, 'showEndingForCompleted')) initial.showEndingForCompleted = false;
@@ -4575,13 +4581,16 @@ export class Dashboard {
     const controls = commands.map((command) => (
       roleField(`sanction_${command}`, value.commandRoles[command], roles, { multiple: true })
     ));
+    const verbalViewers = roleField('sanctionVerbalCheckRoles', value.verbalCheckRoles, roles, { multiple: true });
     return {
       nodes: [p('sanctionsHelp'), threshold.node, p('sanctionThresholdHelp', 'or-muted'),
         apply.node, p('sanctionApplyExistingHelp', 'or-muted'), p('sanctionRolesHelp'),
-        ...controls.map((control) => control.node)],
+        ...controls.map((control) => control.node),
+        verbalViewers.node, p('sanctionVerbalCheckHelp', 'or-muted')],
       draftLayout: 'sanctions-v1',
       read: () => ({
         banThreshold: threshold.read(),
+        verbalCheckRoles: verbalViewers.read(),
         commandRoles: Object.fromEntries(commands.map((key, index) => (
           [key, controls[index].read()]
         ))),
@@ -4590,7 +4599,7 @@ export class Dashboard {
       request: () => ({ applyExisting: apply.read() }),
       validate: (next) => {
         if (!validSanctionSettings(next) || !threshold.input.value.trim()
-          || Object.values(next.commandRoles).flat()
+          || [...Object.values(next.commandRoles).flat(), ...next.verbalCheckRoles]
             .some((id) => !roles.some((role) => role.id === id))) {
           throw new Error('sanctionInvalid');
         }
@@ -4602,6 +4611,9 @@ export class Dashboard {
         ...commands.map((key) => element('p', {
           text: `${t(`sanction_${key}`)}: ${next.commandRoles[key].map((id) => roles.find((role) => role.id === id)?.name).join(', ') || t('sanctionEveryone')}`,
         })),
+        element('p', {
+          text: `${t('sanctionVerbalCheckRoles')}: ${next.verbalCheckRoles.map((id) => roles.find((role) => role.id === id)?.name).join(', ') || t('sanctionNoVerbalViewers')}`,
+        }),
       ],
     };
   }

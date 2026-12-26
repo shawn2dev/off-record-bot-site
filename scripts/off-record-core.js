@@ -272,14 +272,15 @@ export function validPersonalRoleSettings(value) {
 
 export function validSanctionSettings(value) {
   const commands = ['warn', 'deduct', 'kick', 'ban', 'check'];
+  const validRoles = (ids) => Array.isArray(ids) && ids.length <= 100
+    && ids.every((id) => typeof id === 'string' && /^\d{17,20}$/.test(id))
+    && new Set(ids).size === ids.length;
   return Boolean(value && Number.isSafeInteger(value.banThreshold)
     && value.banThreshold >= 0 && value.banThreshold <= 1000000
+    && validRoles(value.verbalCheckRoles)
     && value.commandRoles && !Array.isArray(value.commandRoles)
     && Object.keys(value.commandRoles).sort().join(',') === commands.sort().join(',')
-    && commands.every((command) => Array.isArray(value.commandRoles[command])
-      && value.commandRoles[command].length <= 100
-      && value.commandRoles[command].every((id) => typeof id === 'string' && /^\d{17,20}$/.test(id))
-      && new Set(value.commandRoles[command]).size === value.commandRoles[command].length));
+    && commands.every((command) => validRoles(value.commandRoles[command])));
 }
 
 export const DEFAULT_LEVEL_FORMULA = Object.freeze({

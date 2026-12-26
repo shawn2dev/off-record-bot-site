@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Dashboard } from '../scripts/off-record-dashboard.js';
 import { t } from '../scripts/off-record-locale.js';
 import {
-  can, routeFor, validLevelRoleSettings, validPersonalRoleSettings,
+  can, routeFor, validLevelRoleSettings, validPersonalRoleSettings, validSanctionSettings,
 } from '../scripts/off-record-core.js';
 
 class TestNode {
@@ -149,6 +149,7 @@ test('sanction settings keep five independent role lists and an explicit non-per
   await withDom(() => {
     const value = {
       banThreshold: 0,
+      verbalCheckRoles: [],
       commandRoles: { warn: [], deduct: [], kick: [], ban: [], check: [] },
     };
     assert.equal(routeFor('#/admin/sanctions')[2], 'sanctions.manage');
@@ -165,6 +166,19 @@ test('sanction settings keep five independent role lists and an explicit non-per
     assert.deepEqual(editor.request(), { applyExisting: true });
     assert.ok(!Object.hasOwn(editor.read(), 'applyExisting'));
     assert.ok(editor.preview(editor.read()).some((node) => node.textContent.includes('모든 서버원')));
+    assert.ok(editor.preview(editor.read()).some((node) => node.textContent.includes(t('sanctionNoVerbalViewers'))));
+    const viewers = nodes.find((node) => node.name === 'sanctionVerbalCheckRoles');
+    viewers.options.forEach((option) => { option.selected = true; });
+    assert.deepEqual(editor.read().verbalCheckRoles, roles.map(({ id }) => id));
+    editor.validate(editor.read());
+    assert.deepEqual(editor.read().commandRoles.check, []);
+    assert.ok(editor.preview(editor.read()).some((node) => roles.every((role) => node.textContent.includes(role.name))));
+    for (const invalidRoles of [
+      null, 'invalid', ['invalid'], [roles[0].id, roles[0].id],
+      Array.from({ length: 101 }, (_, index) => String(500000000000000000n + BigInt(index))),
+    ]) {
+      assert.equal(validSanctionSettings({ ...value, verbalCheckRoles: invalidRoles }), false);
+    }
     nodes.find((node) => node.name === 'sanctionThreshold').value = '';
     assert.throws(() => editor.validate(editor.read()), /sanctionInvalid/);
     const invalid = Dashboard.sanctionFields({
@@ -172,6 +186,49 @@ test('sanction settings keep five independent role lists and an explicit non-per
       commandRoles: { ...value.commandRoles, ban: ['999999999999999999'] },
     }, roles);
     assert.throws(() => invalid.validate(invalid.read()), /sanctionInvalid/);
+    const missingViewer = Dashboard.sanctionFields({
+      ...value, verbalCheckRoles: ['999999999999999999'],
+    }, roles);
+    assert.throws(() => missingViewer.validate(missingViewer.read()), /sanctionInvalid/);
+  });
+});
+
+test('legacy sanction drafts inherit current viewer roles and preserve old positional form edits', async () => {
+  await withDom(() => {
+    const legacy = {
+      banThreshold: 0,
+      commandRoles: { warn: [], deduct: [], kick: [], ban: [], check: [] },
+    };
+    const value = { ...legacy, verbalCheckRoles: [roles[0].id] };
+    const saved = {
+      version: 3,
+      layout: 'sanctions-v1',
+      value: { ...legacy, banThreshold: 3 },
+      rawValues: ['4', false, [], [], [], [], []],
+    };
+    const original = structuredClone(saved);
+    const dirty = [];
+    const app = {
+      busy: false,
+      client: { draft: () => saved },
+      success: () => {},
+      markDirty: (id, changed) => dirty.push(changed),
+    };
+    let editor;
+    Dashboard.prototype.settingEditor.call(app, 'sanctions', { version: 3, value }, (current) => {
+      editor = Dashboard.sanctionFields(current, roles);
+      return editor;
+    });
+    editor.validate(editor.read());
+    assert.equal(editor.read().banThreshold, 4);
+    assert.deepEqual(editor.read().verbalCheckRoles, [roles[0].id]);
+    assert.equal(dirty.at(-1), true);
+    assert.deepEqual(saved, original);
+    Dashboard.prototype.settingEditor.call(app, 'sanctions', { version: 3, value: legacy }, (current) => {
+      editor = Dashboard.sanctionFields(current, roles);
+      return editor;
+    });
+    assert.deepEqual(editor.read().verbalCheckRoles, []);
   });
 });
 
