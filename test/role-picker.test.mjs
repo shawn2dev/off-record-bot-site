@@ -145,12 +145,12 @@ test('personal role registration preserves optional sharing, explicit quotas and
   });
 });
 
-test('sanction settings keep five independent role lists and an explicit non-persistent retroactivity choice', async () => {
+test('sanction settings keep six independent role lists and an explicit non-persistent retroactivity choice', async () => {
   await withDom(() => {
     const value = {
       banThreshold: 0,
       verbalCheckRoles: [],
-      commandRoles: { warn: [], deduct: [], kick: [], ban: [], check: [] },
+      commandRoles: { warn: [], deduct: [], kick: [], ban: [], check: [], timeout: [] },
     };
     assert.equal(routeFor('#/admin/sanctions')[2], 'sanctions.manage');
     const editor = Dashboard.sanctionFields(value, roles);
@@ -172,6 +172,10 @@ test('sanction settings keep five independent role lists and an explicit non-per
     assert.deepEqual(editor.read().verbalCheckRoles, roles.map(({ id }) => id));
     editor.validate(editor.read());
     assert.deepEqual(editor.read().commandRoles.check, []);
+    const timeout = nodes.find((node) => node.name === 'sanction_timeout');
+    timeout.options[0].selected = true;
+    assert.deepEqual(editor.read().commandRoles.timeout, [roles[0].id]);
+    editor.validate(editor.read());
     assert.ok(editor.preview(editor.read()).some((node) => roles.every((role) => node.textContent.includes(role.name))));
     for (const invalidRoles of [
       null, 'invalid', ['invalid'], [roles[0].id, roles[0].id],
@@ -199,7 +203,10 @@ test('legacy sanction drafts inherit current viewer roles and preserve old posit
       banThreshold: 0,
       commandRoles: { warn: [], deduct: [], kick: [], ban: [], check: [] },
     };
-    const value = { ...legacy, verbalCheckRoles: [roles[0].id] };
+    const value = {
+      ...legacy, verbalCheckRoles: [roles[0].id],
+      commandRoles: { ...legacy.commandRoles, timeout: [roles[1].id] },
+    };
     const saved = {
       version: 3,
       layout: 'sanctions-v1',
@@ -222,6 +229,7 @@ test('legacy sanction drafts inherit current viewer roles and preserve old posit
     editor.validate(editor.read());
     assert.equal(editor.read().banThreshold, 4);
     assert.deepEqual(editor.read().verbalCheckRoles, [roles[0].id]);
+    assert.deepEqual(editor.read().commandRoles.timeout, [roles[1].id]);
     assert.equal(dirty.at(-1), true);
     assert.deepEqual(saved, original);
     Dashboard.prototype.settingEditor.call(app, 'sanctions', { version: 3, value: legacy }, (current) => {
@@ -229,6 +237,7 @@ test('legacy sanction drafts inherit current viewer roles and preserve old posit
       return editor;
     });
     assert.deepEqual(editor.read().verbalCheckRoles, []);
+    assert.deepEqual(editor.read().commandRoles.timeout, []);
   });
 });
 
@@ -315,6 +324,33 @@ test('sanction tables display member names, ranked warning pagination and explic
     assert.equal(calls.at(-1), '/api/sanctions?count=5&userId=123456789012345004');
     assert.equal(more.hidden, true);
     assert.ok(view.textContent.includes('두 번째 회원'));
+  });
+});
+
+test('timeout history renders normalized day-hour-minute durations instead of a warning amount', async () => {
+  await withDom(async () => {
+    const app = {
+      settingsPage: async () => new TestNode('form'),
+      client: { request: async (path) => {
+        if (path === '/api/sanctions') return { items: [], nextCursor: null };
+        assert.equal(path, '/api/sanctions/history');
+        return {
+          items: [{
+            id: 1, userId: '123456789012345004', displayName: '회원',
+            actorId: '123456789012345005', actorDisplayName: '관리자',
+            kind: 'timeout', warningType: 'warn', amount: 0, durationMs: 90600000,
+            countAfter: 2, reason: 'timeout', state: 'succeeded', createdAt: 1,
+          }],
+          nextCursor: null,
+        };
+      } },
+      appendMore: () => {},
+    };
+    const view = await Dashboard.prototype.sanctionsPage.call(app);
+    assert.ok(view.textContent.includes('1일 1시간 10분'));
+    assert.ok(view.textContent.includes(t('sanction_kind_timeout')));
+    assert.ok(view.textContent.includes(t('sanctionAmount')));
+    assert.ok(!view.textContent.includes('{days}'));
   });
 });
 

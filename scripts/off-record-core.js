@@ -271,7 +271,7 @@ export function validPersonalRoleSettings(value) {
 }
 
 export function validSanctionSettings(value) {
-  const commands = ['warn', 'deduct', 'kick', 'ban', 'check'];
+  const commands = ['warn', 'deduct', 'kick', 'ban', 'check', 'timeout'];
   const validRoles = (ids) => Array.isArray(ids) && ids.length <= 100
     && ids.every((id) => typeof id === 'string' && /^\d{17,20}$/.test(id))
     && new Set(ids).size === ids.length;

@@ -155,28 +155,33 @@ dashboard Worker's asset allowlist.
 
 **서버 운영 → 제재 설정** (`#/admin/sanctions`) requires `sanctions.manage`.
 The versioned editor controls the automatic-ban threshold (0 disables it) and
-separate multi-role lists for `/경고`, `/경고차감`, `/추방`, `/차단` and
-`/경고확인`. An empty list deliberately allows every server member to use that
+separate multi-role lists for `/경고`, `/경고차감`, `/추방`, `/차단`, `/타임아웃` and
+`/제재기록` (replacing `/경고확인` without resetting its check-role list).
+An empty list deliberately allows every server member to use that
 command. Each save offers a one-time existing-member enforcement checkbox;
 unchecked changes apply only when a new warning is issued.
 The separate **구두경고 조회 관리자 역할** picker controls which roles may see
-verbal counts and events in `/경고확인`; an empty list allows nobody, unlike the
+verbal counts and events in `/제재기록`; an empty list allows nobody, unlike the
 command-role lists. Matching members must still pass the ordinary check-command
 role gate. Legacy drafts inherit the current viewer list without losing other
 edits. Deploy the matching backend defaults and validator before this frontend;
-no schema migration or command registration change is required.
+schema 33 and the updated guild commands are required. The timeout control is
+appended after existing controls so legacy positional drafts retain their edits
+and inherit the currently configured timeout-role list.
 
 The warning table lists all current members with positive ordinary or verbal
 warning counts, in separate columns, ordered by ordinary count descending and
 user ID ascending with 50-row cursor pagination (including zero ordinary counts).
-Each member row expands into detailed ordinary/verbal warning and deduction
+Each member row expands into detailed ordinary/verbal warning, deduction and timeout
 history, including reasons, operators, times and count-after values. History loads
 only on expansion, retains its member filter when paginating and is cached until
 the page reloads. Failed reads show an explicit error and a retry button.
 Verbal warnings never contribute to automatic bans. A second
 table shows server-wide typed event history, reasons, operators, count-after values,
-delivery failures and retry actions. Counts survive leave/rejoin. API-provided
-member names remain presentation-only. Publish the schema-32 backend and register
+delivery failures and retry actions. Timeout durations use `x일 x시간 x분`, with
+a 1-minute to 28-day total; retries retain the recorded expiry rather than
+extending the timeout. Counts survive leave/rejoin. API-provided
+member names remain presentation-only. Publish the schema-33 backend and register
 the new guild commands before publishing this dashboard.
 
 ## Personal and shared role management

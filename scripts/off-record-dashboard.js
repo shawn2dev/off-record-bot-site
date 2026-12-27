@@ -3528,6 +3528,10 @@ export class Dashboard {
       if (!Object.hasOwn(current, 'verbalCheckRoles')) {
         current.verbalCheckRoles = clone(initial.verbalCheckRoles);
       }
+      if (!Object.hasOwn(initial.commandRoles, 'timeout')) initial.commandRoles.timeout = [];
+      if (!Object.hasOwn(current.commandRoles, 'timeout')) {
+        current.commandRoles.timeout = clone(initial.commandRoles.timeout);
+      }
     }
     if (section === 'quiz') {
       initial.ending ??= { content: t('quizEndingDefault') };
@@ -4577,7 +4581,7 @@ export class Dashboard {
   static sanctionFields(value, roles) {
     const threshold = numeric('sanctionThreshold', value.banThreshold, 0, 1000000);
     const apply = toggle('sanctionApplyExisting', false);
-    const commands = ['warn', 'deduct', 'kick', 'ban', 'check'];
+    const commands = ['warn', 'deduct', 'kick', 'ban', 'check', 'timeout'];
     const controls = commands.map((command) => (
       roleField(`sanction_${command}`, value.commandRoles[command], roles, { multiple: true })
     ));
@@ -4585,8 +4589,9 @@ export class Dashboard {
     return {
       nodes: [p('sanctionsHelp'), threshold.node, p('sanctionThresholdHelp', 'or-muted'),
         apply.node, p('sanctionApplyExistingHelp', 'or-muted'), p('sanctionRolesHelp'),
-        ...controls.map((control) => control.node),
-        verbalViewers.node, p('sanctionVerbalCheckHelp', 'or-muted')],
+        ...controls.slice(0, -1).map((control) => control.node),
+        verbalViewers.node, p('sanctionVerbalCheckHelp', 'or-muted'),
+        controls.at(-1).node, p('sanctionTimeoutHelp', 'or-muted')],
       draftLayout: 'sanctions-v1',
       read: () => ({
         banThreshold: threshold.read(),
@@ -4634,9 +4639,14 @@ export class Dashboard {
       )))]), body]),
     ]);
     const historyRows = element('tbody');
+    const duration = (milliseconds) => t('sanctionDuration')
+      .replace('{days}', Math.floor(milliseconds / 86400000))
+      .replace('{hours}', Math.floor(milliseconds / 3600000) % 24)
+      .replace('{minutes}', Math.floor(milliseconds / 60000) % 60);
     const systemReason = (reason) => ({
       kick: t('sanction_kind_kick'),
       ban: t('sanction_kind_ban'),
+      timeout: t('sanction_kind_timeout'),
       SANCTION_THRESHOLD_CHANGED: t('sanctionThresholdChanged'),
       SANCTION_THRESHOLD_REACHED: t('sanctionThresholdReached'),
     }[reason] || reason);
@@ -4653,7 +4663,7 @@ export class Dashboard {
         element('td', { text: date(item.createdAt) }),
         element('td', { text: memberDisplayName(item) }),
         element('td', { text: t(`sanction_kind_${item.warningType === 'verbal' ? `verbal_${item.kind}` : item.kind}`) }),
-        element('td', { text: number(item.amount) }),
+        element('td', { text: item.kind === 'timeout' ? duration(item.durationMs) : number(item.amount) }),
         element('td', { text: number(item.countAfter) }),
         element('td', { text: systemReason(item.reason) }),
         element('td', { text: memberDisplayName(item, 'actorId') }),
