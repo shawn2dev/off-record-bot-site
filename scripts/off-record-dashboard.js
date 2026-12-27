@@ -3573,7 +3573,7 @@ export class Dashboard {
         valid = false;
         let key = section === 'games' ? 'invalidGame' : 'invalid';
         if (error.message === 'sanctionInvalid') key = error.message;
-        if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'invalidLogChannel', 'invalidForumRewards', 'quizInvalid', 'personalRoleInvalid']
+        if (['invalid', 'invalidLevelRoles', 'invalidActivity', 'invalidProduct', 'invalidGame', 'invalidPvpGame', 'pvpUpdateRequired', 'gamePrecision', 'gameProbabilities', 'missingRoleHelp', 'categoryInvalid', 'categoryNotEmpty', 'invalidLogChannel', 'invalidForumRewards', 'quizInvalid', 'personalRoleInvalid']
           .includes(error.message)) key = error.message;
         validation.textContent = `${error.gameKind ? `${t(error.gameKind)}: ` : ''}${t(key)}`;
         if (section === 'personalroles' && error.message === 'personalRoleInvalid') {
@@ -5416,7 +5416,8 @@ export class Dashboard {
     const categories = shopCategories(data);
     const view = element('div', { class: 'or-product-management' });
     const editorArea = element('div', { class: 'or-product-editor' });
-    let activeEditor;
+    let activeEditor; let
+      categoryEditor;
     const requestId = 'products:reorder';
     let saving = false;
     const available = () => !saving && !this.busy && !this.client.state.requests[requestId];
@@ -5479,6 +5480,7 @@ export class Dashboard {
       cards.forEach((node) => {
         node.setAttribute('draggable', String(available()));
       });
+      categoryEditor?.update();
     }
     const clearDrag = () => {
       dragging = null;
@@ -5619,11 +5621,13 @@ export class Dashboard {
     if (settings.sections?.shop) {
       view.append(this.settingEditor('shop', settings.sections.shop, (value) => {
         const simple = this.simpleFields('shop', value, roles);
-        const category = Dashboard.categoryFields(value.categories);
+        const category = Dashboard.categoryFields(value.categories, () => products, available);
+        categoryEditor = category;
         return {
           nodes: [...simple.nodes, ...category.nodes],
           read: () => ({ ...simple.read(), categories: category.read() }),
           validate: (next) => { simple.validate(next); category.validate(next.categories); },
+          update: category.update,
         };
       }));
     }
@@ -5645,22 +5649,49 @@ export class Dashboard {
     return view;
   }
 
-  static categoryFields(categories) {
+  static categoryFields(categories, getProducts = () => [], available = () => true) {
     const list = element('div', { class: 'or-category-editor' });
     const controls = [];
+    let add;
+    const update = () => {
+      if (add) add.disabled = controls.length >= 100 || !available();
+      controls.forEach(({ id, remove, note }) => {
+        let reason = controls.length <= 1 ? 'categoryLast' : null;
+        if (getProducts().some((product) => product.categoryId === id)) reason = 'categoryNotEmpty';
+        remove.disabled = Boolean(reason) || !available();
+        remove.title = reason ? t(reason) : '';
+        note.textContent = reason ? t(reason) : '';
+        note.hidden = !reason;
+      });
+    };
     const append = (category) => {
       const name = field('categoryName', category.name, { required: true, maxlength: 100 });
-      controls.push({ id: category.id, name });
-      list.append(name.node);
+      const note = p('categoryLast', 'or-muted');
+      const node = element('div', { class: 'or-category-row' });
+      const remove = button('removeCategory', () => {
+        update();
+        if (remove.disabled) return;
+        controls.splice(controls.findIndex(({ id }) => id === category.id), 1);
+        node.remove();
+        update();
+        list.dispatchEvent(new Event('input', { bubbles: true }));
+      }, 'or-secondary or-danger');
+      controls.push({
+        id: category.id, name, remove, note,
+      });
+      node.append(name.node, remove, note);
+      list.append(node);
+      update();
       return name.input;
     };
     categories.forEach(append);
-    const add = button('addCategory', () => {
+    add = button('addCategory', () => {
       const input = append({ id: crypto.randomUUID(), name: '' });
-      add.disabled = controls.length >= 100;
+      update();
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.focus();
     }, 'or-secondary', { disabled: categories.length >= 100 });
+    update();
     return {
       nodes: [heading('categories'), p('categoryHelp', 'or-muted'), list, add],
       read: () => controls.map(({ id, name }) => ({ id, name: name.read().trim() })),
@@ -5670,7 +5701,12 @@ export class Dashboard {
           || new Set(next.map(({ name }) => name)).size !== next.length) {
           throw new Error('categoryInvalid');
         }
+        const retained = new Set(next.map(({ id }) => id));
+        if (getProducts().some(({ categoryId }) => !retained.has(categoryId))) {
+          throw new Error('categoryNotEmpty');
+        }
       },
+      update,
     };
   }
 

@@ -786,6 +786,23 @@ body.off-record-page main > .section > div {
   margin-bottom: 22px;
 }
 
+.off-record .or-category-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.off-record .or-category-row > .or-field {
+  min-width: 0;
+  margin: 0;
+}
+
+.off-record .or-category-row > .or-muted {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .off-record .or-field label,
 .off-record .or-field-label {
   color: #44495f;

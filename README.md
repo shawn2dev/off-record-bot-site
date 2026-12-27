@@ -987,7 +987,12 @@ top-to-bottom role hierarchy after all role pages are loaded, retaining disabled
 unsafe options, duplicate-role filtering and locked existing selections.
 
 The shop settings form above **새 상품** edits the shop introduction and creates
-or renames categories. Category names are unique, 1–100 characters; 1–100
+or renames categories. Each category also has a delete control; occupied categories
+(including disabled products) and the last remaining category cannot be deleted.
+Deletion changes the local draft and only takes effect after saving; discarding
+restores it. The complete product snapshot is checked, and moving products refreshes
+delete availability. The server rechecks occupancy atomically against concurrent changes.
+Category names are unique, 1–100 characters; 1–100
 categories can be saved. Save category changes before selecting them for a
 product. Every product requires a saved category. Schema v7 assigns existing
 uncategorized products to the editable first/default category **열람권** without changing

@@ -1356,7 +1356,7 @@ test('new-product drafts retain the selected category and its default order on e
 test('category editors add stable identities, edit names and reject empty or duplicate categories while shop copy stays editable', async () => {
   await withDom(() => {
     const editor = Dashboard.categoryFields(categories);
-    const add = descendants(editor.nodes).find((node) => node.tagName === 'BUTTON');
+    const add = descendants(editor.nodes).find((node) => node.tagName === 'BUTTON' && node.textContent === t('addCategory'));
     add.dispatchEvent(new Event('click'));
     const names = descendants(editor.nodes).filter((node) => node.name === 'categoryName');
     assert.equal(names.length, 3);
@@ -1391,6 +1391,50 @@ test('product categories are required and unsaved category IDs cannot be selecte
     const category = descendants(editor.nodes).find((node) => node.name === 'categoryId');
     assert.ok(Object.hasOwn(category, 'required'));
     assert.deepEqual(category.options.map((option) => option.value), ['', 'default', 'special']);
+  });
+
+});
+
+test('category deletion uses all current products, signals a draft change and preserves a final category', async () => {
+  await withDom(() => {
+    let products = [{ categoryId: 'default', enabled: false }];
+    const editor = Dashboard.categoryFields(categories, () => products);
+    const removals = descendants(editor.nodes).filter((node) => node.tagName === 'BUTTON' && node.textContent === t('removeCategory'));
+    assert.equal(removals[0].disabled, true);
+    assert.equal(removals[0].title, t('categoryNotEmpty'));
+    assert.equal(removals[1].disabled, false);
+    let changed = 0;
+    const list = editor.nodes.find((node) => node.classList?.contains('or-category-editor'));
+    list.addEventListener('input', () => { changed += 1; });
+    removals[1].dispatchEvent(new Event('click'));
+    assert.deepEqual(editor.read(), [categories[0]]);
+    assert.equal(changed, 1);
+    assert.equal(removals[0].disabled, true);
+    products = [];
+    editor.update();
+    assert.equal(removals[0].title, t('categoryLast'));
+    removals[0].dispatchEvent(new Event('click'));
+    assert.deepEqual(editor.read(), [categories[0]]);
+    assert.equal(changed, 1);
+    const restored = Dashboard.categoryFields(editor.read());
+    assert.deepEqual(restored.read(), [categories[0]]);
+    assert.throws(() => editor.validate([]), /categoryInvalid/);
+  });
+});
+
+test('moving the last product enables category deletion and a new product in a deleted draft category invalidates save', async () => {
+  await withDom(() => {
+    let products = [{ categoryId: 'special' }];
+    const editor = Dashboard.categoryFields(categories, () => products);
+    const remove = descendants(editor.nodes).filter((node) => node.tagName === 'BUTTON' && node.textContent === t('removeCategory'))[1];
+    assert.equal(remove.disabled, true);
+    products = [{ categoryId: 'default' }];
+    editor.update();
+    assert.equal(remove.disabled, false);
+    remove.dispatchEvent(new Event('click'));
+    assert.doesNotThrow(() => editor.validate(editor.read()));
+    products = [{ categoryId: 'special' }];
+    assert.throws(() => editor.validate(editor.read()), /categoryNotEmpty/);
   });
 });
 
