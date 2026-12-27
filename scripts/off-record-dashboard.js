@@ -8,6 +8,7 @@ import {
   validActivitySettings, validLevelRoleSettings, validQuizSettings, xpForLevel, levelForXp,
   managementGroup, managementTabs, profileTheme, ledgerKind, embedUrl,
   personalRoleSettingsIssue,
+  PERSONAL_ROLE_SHOP_DEFAULTS,
   validSanctionSettings,
 } from './off-record-core.js';
 import {
@@ -3497,8 +3498,10 @@ export class Dashboard {
     const editableValue = (value) => {
       const next = clone(value);
       if (section === 'personalroles') {
+        next.shop ??= clone(PERSONAL_ROLE_SHOP_DEFAULTS);
         next.owners = next.owners.map((owner) => Object.fromEntries(
-          Object.entries(owner).filter(([key]) => key !== 'displayName'),
+          Object.entries({ hasDedicatedChannel: false, ...owner })
+            .filter(([key]) => key !== 'displayName'),
         ));
       }
       return next;
@@ -3730,6 +3733,12 @@ export class Dashboard {
     names = {}, initialOwners = value.owners,
   } = {}) {
     const cost = numeric('personalRoleCost', value.promotionCostXp, 1, 1000000000);
+    const shopValue = value.shop ?? PERSONAL_ROLE_SHOP_DEFAULTS;
+    const quotaCost = numeric('personalRoleQuotaCost', shopValue.quotaCostXp, 1, 1000000000);
+    const channelCost = numeric('personalRoleChannelCost', shopValue.channelCostXp, 1, 1000000000);
+    const promotionEnabled = toggle('personalRolePromotionEnabled', shopValue.promotionEnabled);
+    const quotaEnabled = toggle('personalRoleQuotaEnabled', shopValue.quotaEnabled);
+    const channelEnabled = toggle('personalRoleChannelEnabled', shopValue.channelEnabled);
     const channelItems = channels.map((channel) => ({
       id: channel.id,
       name: `#${channel.name}`,
@@ -3759,10 +3768,12 @@ export class Dashboard {
     ]);
     const personalRoles = selectable.filter((role) => !sharedIds.has(role.id));
     const priorRoles = new Map(initialOwners.map((owner) => [owner.userId, owner.personalRoleId]));
-    const savedOwners = new Map(initialOwners.map((owner) => [owner.userId, owner]));
+    const savedOwners = new Map(initialOwners.map((owner) => [
+      owner.userId, { hasDedicatedChannel: false, ...owner },
+    ]));
     const list = element('div', { class: 'or-table-scroll' });
     const editorArea = element('div');
-    let rows = clone(value.owners);
+    let rows = value.owners.map((owner) => ({ hasDedicatedChannel: false, ...clone(owner) }));
     let active;
     const ownerName = (owner) => names[owner.userId] || t('personalRoleNamePending');
     const roleName = (id) => (
@@ -3774,9 +3785,17 @@ export class Dashboard {
       personalRoleId: active.personal.read(),
       sharedRoleId: active.share.read() || null,
       maxRecipients: active.maximum.input.value.trim() ? active.maximum.read() : null,
+      hasDedicatedChannel: active.dedicated.read(),
     });
     const read = () => ({
       promotionCostXp: cost.read(),
+      shop: {
+        quotaCostXp: quotaCost.read(),
+        channelCostXp: channelCost.read(),
+        promotionEnabled: promotionEnabled.read(),
+        quotaEnabled: quotaEnabled.read(),
+        channelEnabled: channelEnabled.read(),
+      },
       channelIds: allowed.read(),
       owners: rows.map((owner, index) => (active?.index === index ? readOwner() : clone(owner))),
     });
@@ -3787,6 +3806,9 @@ export class Dashboard {
         sharedRoleId: 'personalRoleShared',
         maxRecipients: 'personalRoleMaximum',
         promotionCostXp: 'personalRoleCost',
+        quotaCostXp: 'personalRoleQuotaCost',
+        channelCostXp: 'personalRoleChannelCost',
+        shop: 'personalRoleShop',
         channelIds: 'personalRoleChannels',
         owners: 'personalRoleOwners',
       };
@@ -3841,7 +3863,11 @@ export class Dashboard {
     };
     const add = button('personalRoleAdd', () => {
       rows.push({
-        userId: '', personalRoleId: '', sharedRoleId: null, maxRecipients: 0,
+        userId: '',
+        personalRoleId: '',
+        sharedRoleId: null,
+        maxRecipients: 0,
+        hasDedicatedChannel: false,
       });
       open(rows.length - 1, true);
       notify();
@@ -3851,7 +3877,7 @@ export class Dashboard {
       list.replaceChildren(rows.length ? element('table', {}, [
         element('thead', {}, [element('tr', {}, [
           'personalRoleOwnerName', 'personalRolePersonal', 'personalRoleShared',
-          'personalRoleMaximum', 'personalRoleSaveStatus', 'personalRoleEdit',
+          'personalRoleMaximum', 'personalRoleDedicatedChannel', 'personalRoleSaveStatus', 'personalRoleEdit',
         ].map((key) => element('th', { scope: 'col', text: t(key) })))]),
         element('tbody', {}, rows.map((owner, index) => {
           let status = canonical(owner) === canonical(savedOwners.get(owner.userId))
@@ -3862,6 +3888,7 @@ export class Dashboard {
             element('td', { text: roleName(owner.personalRoleId) }),
             element('td', { text: roleName(owner.sharedRoleId) }),
             element('td', { text: owner.maxRecipients === null ? '—' : number(owner.maxRecipients) }),
+            element('td', { text: t(owner.hasDedicatedChannel ? 'personalRoleChannelOwned' : 'personalRoleChannelNotOwned') }),
             element('td', { text: t(status) }),
             element('td', {}, [button('personalRoleEdit', () => open(index), 'or-secondary', { disabled: !!active })]),
           ]);
@@ -3893,12 +3920,13 @@ export class Dashboard {
         (role) => shared.some((item) => item.id === role.id),
       )), { restricted: true, searchable: true });
       const maximum = numeric('personalRoleMaximum', owner.maxRecipients, 0, 1000);
+      const dedicated = toggle('personalRoleDedicatedChannel', owner.hasDedicatedChannel);
       const node = element('fieldset', { class: 'or-level-role' }, [
         element('legend', { text: t('personalRoleRegistration') }),
-        user.node, personal.node, share.node, maximum.node,
+        user.node, personal.node, share.node, maximum.node, dedicated.node,
       ]);
       active = {
-        index, user, personal, share, maximum,
+        index, user, personal, share, maximum, dedicated,
       };
       const error = element('p', { class: 'or-validation or-error', role: 'status' });
       node.addEventListener('input', () => { error.textContent = ''; });
@@ -3929,7 +3957,10 @@ export class Dashboard {
     paint();
     return {
       nodes: [
-        p('personalRoleHelp'), cost.node, p('personalRolePromotionHelp', 'or-muted'),
+        p('personalRoleHelp'), heading('personalRoleShop', 3),
+        cost.node, promotionEnabled.node, p('personalRolePromotionHelp', 'or-muted'),
+        quotaCost.node, quotaEnabled.node, channelCost.node, channelEnabled.node,
+        p('personalRoleShopHelp', 'or-muted'),
         allowed.node, p('personalRoleChannelsHelp', 'or-muted'),
         p('personalRoleQuotaHelp', 'or-muted'), heading('personalRoleOwners', 3),
         p('personalRoleTableHelp', 'or-muted'), list, add, editorArea,
@@ -3939,9 +3970,16 @@ export class Dashboard {
       validate,
       preview: (next) => [
         p('personalRoleConfirm'),
-        pairs([['personalRoleCost', xpNumber(next.promotionCostXp)]]),
+        pairs([
+          ['personalRoleCost', xpNumber(next.promotionCostXp)],
+          ['personalRoleQuotaCost', xpNumber(next.shop.quotaCostXp)],
+          ['personalRoleChannelCost', xpNumber(next.shop.channelCostXp)],
+          ['personalRolePromotionEnabled', t(next.shop.promotionEnabled ? 'enabled' : 'disabled')],
+          ['personalRoleQuotaEnabled', t(next.shop.quotaEnabled ? 'enabled' : 'disabled')],
+          ['personalRoleChannelEnabled', t(next.shop.channelEnabled ? 'enabled' : 'disabled')],
+        ]),
         ...next.owners.map((owner) => element('p', {
-          text: `${ownerName(owner)} · ${roleName(owner.personalRoleId)} · ${roleName(owner.sharedRoleId)} · ${number(owner.maxRecipients)}`,
+          text: `${ownerName(owner)} · ${roleName(owner.personalRoleId)} · ${roleName(owner.sharedRoleId)} · ${number(owner.maxRecipients)} · ${t(owner.hasDedicatedChannel ? 'personalRoleChannelOwned' : 'personalRoleChannelNotOwned')}`,
         })),
       ],
     };

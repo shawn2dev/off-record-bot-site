@@ -104,7 +104,14 @@ test('personal role registration preserves optional sharing, explicit quotas and
   await withDom(() => {
     const names = { [value.owners[0].userId]: '서버 닉네임' };
     const editor = Dashboard.personalRoleFields(value, available, [], { names });
-    assert.deepEqual(editor.read(), value);
+    assert.deepEqual(editor.read(), {
+      ...value,
+      shop: {
+        quotaCostXp: 100000, channelCostXp: 500000,
+        promotionEnabled: true, quotaEnabled: true, channelEnabled: true,
+      },
+      owners: value.owners.map((owner) => ({ hasDedicatedChannel: false, ...owner })),
+    });
     editor.validate(editor.read());
     const table = descendants(editor.nodes).find((node) => node.tagName === 'TABLE');
     assert.ok(table.textContent.includes('서버 닉네임'));
@@ -194,6 +201,48 @@ test('sanction settings keep six independent role lists and an explicit non-pers
       ...value, verbalCheckRoles: ['999999999999999999'],
     }, roles);
     assert.throws(() => missingViewer.validate(missingViewer.read()), /sanctionInvalid/);
+  });
+});
+
+test('personal shop prices, availability and dedicated-channel ownership use registration drafts and validation', async () => {
+  await withDom(() => {
+    const value = {
+      promotionCostXp: 25000, channelIds: [],
+      shop: {
+        quotaCostXp: 100000, channelCostXp: 500000,
+        promotionEnabled: true, quotaEnabled: true, channelEnabled: true,
+      },
+      owners: [{
+        userId: '123456789012345004', personalRoleId: roles[0].id,
+        sharedRoleId: null, maxRecipients: 2, hasDedicatedChannel: false,
+      }],
+    };
+    const editor = Dashboard.personalRoleFields(value, roles, []);
+    assert.deepEqual(editor.read(), value);
+    const fields = descendants(editor.nodes);
+    assert.ok(fields.find((node) => node.tagName === 'TH' && node.textContent === t('personalRoleDedicatedChannel')));
+    fields.find((node) => node.name === 'personalRoleQuotaCost').value = '123456';
+    fields.find((node) => node.name === 'personalRoleChannelEnabled').checked = false;
+    fields.find((node) => node.tagName === 'BUTTON' && node.textContent === t('personalRoleEdit')).listeners.click[0]();
+    const active = descendants(editor.nodes);
+    active.find((node) => node.name === 'personalRoleDedicatedChannel').checked = true;
+    active.find((node) => node.tagName === 'BUTTON' && node.textContent === t('personalRoleFinish')).listeners.click[0]();
+    const draft = editor.read();
+    assert.equal(draft.shop.quotaCostXp, 123456);
+    assert.equal(draft.shop.channelEnabled, false);
+    assert.equal(draft.owners[0].hasDedicatedChannel, true);
+    assert.equal(value.owners[0].hasDedicatedChannel, false);
+    assert.ok(descendants(editor.nodes).find((node) => node.tagName === 'TABLE').textContent.includes(t('personalRoleChannelOwned')));
+    const restored = Dashboard.personalRoleFields(JSON.parse(JSON.stringify(draft)), roles, [], { initialOwners: value.owners });
+    assert.deepEqual(restored.read(), draft);
+    restored.validate(draft);
+    assert.ok(restored.preview(draft).some((node) => node.textContent.includes('123,456')));
+    assert.throws(() => restored.validate({
+      ...draft, shop: { ...draft.shop, channelCostXp: 0 },
+    }), (error) => error.validationMessage.includes(t('personalRoleChannelCost')));
+    assert.equal(validPersonalRoleSettings({
+      ...draft, owners: [{ ...draft.owners[0], hasDedicatedChannel: 'true' }],
+    }), false);
   });
 });
 
@@ -445,7 +494,13 @@ test('failed individual warning loads show an explicit error and allow retry wit
 test('personal role settings fetch authorized channels and move reviews without unrelated permissions', async () => {
   await withDom(async () => {
     const calls = [];
-    const value = { promotionCostXp: 25000, owners: [], channelIds: [] };
+    const value = {
+      promotionCostXp: 25000, owners: [], channelIds: [],
+      shop: {
+        quotaCostXp: 100000, channelCostXp: 500000,
+        promotionEnabled: true, quotaEnabled: true, channelEnabled: true,
+      },
+    };
     const app = {
       me: { permissions: ['personalroles.manage'] },
       getRoles: async () => [],
@@ -544,6 +599,7 @@ test('personal role editors exclude response-only nickname metadata from baselin
       personalRoleId: owner.personalRoleId,
       sharedRoleId: owner.sharedRoleId,
       maxRecipients: index === 0 ? 10 : 3,
+      hasDedicatedChannel: false,
     })));
     assert.deepEqual(cleared, ['setting:personalroles']);
     assert.deepEqual(notices, ['saved']);
@@ -592,6 +648,7 @@ test('personal role drafts retain edits while dropping response-only nickname me
       personalRoleId: roles[0].id,
       sharedRoleId: null,
       maxRecipients: 10,
+      hasDedicatedChannel: false,
     }]);
     assert.equal(dirty.at(-1), true);
     assert.equal(descendants([view]).find((node) => node.tagName === 'BUTTON'

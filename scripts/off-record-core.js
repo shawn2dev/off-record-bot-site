@@ -205,6 +205,14 @@ export function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
     && Number(value) >= min && Number(value) <= max;
 }
 
+export const PERSONAL_ROLE_SHOP_DEFAULTS = Object.freeze({
+  quotaCostXp: 100000,
+  channelCostXp: 500000,
+  promotionEnabled: true,
+  quotaEnabled: true,
+  channelEnabled: true,
+});
+
 export function personalRoleSettingsIssue(value) {
   const snowflake = (id) => typeof id === 'string' && /^\d{17,20}$/.test(id);
   const issue = (key, field, ownerIndex, extra = {}) => ({
@@ -214,6 +222,19 @@ export function personalRoleSettingsIssue(value) {
   if (!Number.isSafeInteger(value.promotionCostXp)
     || value.promotionCostXp < 1 || value.promotionCostXp > 1000000000) {
     return issue('personalRoleInvalidCost', 'promotionCostXp');
+  }
+  if (Object.hasOwn(value, 'shop')) {
+    const { shop } = value;
+    if (!shop || Object.keys(shop).sort().join(',') !== 'channelCostXp,channelEnabled,promotionEnabled,quotaCostXp,quotaEnabled') {
+      return issue('personalRoleInvalidStructure', 'shop');
+    }
+    const invalidCost = ['quotaCostXp', 'channelCostXp'].find((key) => (
+      !Number.isSafeInteger(shop[key]) || shop[key] < 1 || shop[key] > 1000000000
+    ));
+    if (invalidCost) return issue('personalRoleInvalidCost', invalidCost);
+    if (['promotionEnabled', 'quotaEnabled', 'channelEnabled'].some((key) => typeof shop[key] !== 'boolean')) {
+      return issue('personalRoleInvalidStructure', 'shop');
+    }
   }
   if (!Array.isArray(value.channelIds) || value.channelIds.length > 100
     || value.channelIds.some((id) => !snowflake(id))
@@ -226,7 +247,8 @@ export function personalRoleSettingsIssue(value) {
   const roles = new Map();
   for (let index = 0; index < value.owners.length; index += 1) {
     const owner = value.owners[index];
-    if (!owner || Object.keys(owner).sort().join(',') !== 'maxRecipients,personalRoleId,sharedRoleId,userId') {
+    if (!owner || Object.keys(owner).filter((key) => key !== 'hasDedicatedChannel').sort().join(',') !== 'maxRecipients,personalRoleId,sharedRoleId,userId'
+      || (Object.hasOwn(owner, 'hasDedicatedChannel') && typeof owner.hasDedicatedChannel !== 'boolean')) {
       return issue('personalRoleInvalidStructure', 'owners', index);
     }
     if (!snowflake(owner.userId)) return issue('personalRoleInvalidUserId', 'userId', index);

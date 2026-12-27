@@ -219,7 +219,17 @@ appear separately with confirmed completion/refund actions; administrators must
 inspect Discord's actual role order before resolving them. Refreshing this
 panel does not discard unsaved registration edits.
 
-Deploy schema-30 bot/API before this frontend; `/갠역관리` must be registered.
+The same page includes **갠역 상점 관리**: promotion price and availability,
+quota-upgrade price (default 100,000 XP) and availability, and dedicated-channel
+price (default 500,000 XP) and availability. Registrations show **전용 채널 유무**,
+which administrators can edit for existing channels. Purchases increase the
+quota by one or mark the dedicated channel as owned; actual creation is manual,
+with an automatic administrator mention in the purchase channel.
+All controls use the existing save, confirmation, draft and conflict handling.
+A purchase increments the settings version, so older dashboard drafts cannot
+overwrite its upgraded quota or channel status.
+
+Deploy schema-34 bot/API before this frontend; `/갠역관리` must be registered.
 The bot requires current dashboard registration without a separate eligibility
 role. Commands, buttons and modal submissions recheck registration. Its panels,
 selection lists, results and errors are public with owner-bound controls
