@@ -515,9 +515,25 @@ body.off-record-page main > .section > div {
 
 .off-record .or-account {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 16px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 13px;
+}
+
+.off-record .or-account button.or-clear-drafts {
+  border-color: #e8b52d;
+  background: #ffd54f;
+  color: #332600;
+}
+
+.off-record .or-account button.or-clear-drafts:disabled {
+  border-color: #e9d88f;
+  background: #fff2bd;
+  color: #847344;
 }
 
 .off-record .or-menu-button {

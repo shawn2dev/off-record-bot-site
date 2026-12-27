@@ -610,6 +610,7 @@ test('member navigation shows separate XP history between personal records and r
         me: { ...account, user: { displayName: '회원' } },
         nav: new TestNode('nav'), account: new TestNode('div'), renderPending() {},
         currentRoute: 'ranking',
+        client: { hasDrafts: () => false },
       };
       Dashboard.prototype.navigation.call(app);
       const heading = app.nav.children.findIndex((child) => child.textContent === t('member'));
@@ -639,6 +640,7 @@ test('server operations navigation sorts Korean titles while preserving other gr
         me: { ...account, user: { displayName: '회원' } },
         nav: new TestNode('nav'), account: new TestNode('div'), renderPending() {},
         currentRoute: 'admin/xp',
+        client: { hasDrafts: () => false },
       };
       Dashboard.prototype.navigation.call(app);
       assert.deepEqual(
@@ -679,6 +681,7 @@ test('grouped menus open permitted tabs and stay active for direct and nested ro
           me: { permissions: [routeFor(`#/${id}`)[2]], user: { displayName: '관리자' } },
           nav: new TestNode('nav'), account: new TestNode('div'), renderPending() {},
           currentRoute: id,
+          client: { hasDrafts: () => false },
         };
         Dashboard.prototype.navigation.call(app);
         const management = app.nav.children.findIndex((child) => child.textContent === t('management'));
@@ -702,6 +705,7 @@ test('grouped menus open permitted tabs and stay active for direct and nested ro
         me: { owner: true, user: { displayName: '오너' } },
         nav: new TestNode('nav'), account: new TestNode('div'), renderPending() {},
         currentRoute,
+        client: { hasDrafts: () => false },
       };
       Dashboard.prototype.navigation.call(app);
       const group = MANAGEMENT_GROUPS.find(({ tabs }) => (
@@ -719,7 +723,7 @@ test('grouped pages render only their selected tab and preserve direct route tit
   try {
     await withDom(async () => {
       globalThis.window = { location: { hash: '' } };
-      const app = new Dashboard(new TestNode('div'), {});
+      const app = new Dashboard(new TestNode('div'), { hasDrafts: () => false });
       app.me = { owner: true, user: { displayName: '오너' } };
       app.renderPending = () => {};
       app.shell();
@@ -785,7 +789,7 @@ test('grouped tabs stay available during slow reads and read failures', async ()
   try {
     await withDom(async () => {
       globalThis.window = { location: { hash: '#/admin/attendance' } };
-      const app = new Dashboard(new TestNode('div'), {});
+      const app = new Dashboard(new TestNode('div'), { hasDrafts: () => false });
       app.me = { owner: true, user: { displayName: '오너' } };
       app.renderPending = () => {};
       app.shell();
@@ -820,6 +824,7 @@ test('server management is owner-only and cannot be delegated through administra
     const app = {
       me: { owner: true, user: { displayName: '오너' } },
       nav: new TestNode('nav'), account: new TestNode('div'), renderPending() {},
+      client: { hasDrafts: () => false },
     };
     Dashboard.prototype.navigation.call(app);
     const ownerHeader = app.nav.children.findIndex((child) => child.textContent === t('ownerGroup'));

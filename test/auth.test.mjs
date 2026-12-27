@@ -32,6 +32,35 @@ function harness(overrides = {}) {
   return { client, memory, storage, requests, navigations };
 }
 
+test('bulk draft clearing is scoped, atomic and notifies live controls', () => {
+  const { client, storage } = harness();
+  client.bindActor('operator', '111111111111111111');
+  client.draft('setting:xp', { value: 1 });
+  client.bindActor('other', '111111111111111111');
+  client.draft('setting:shop', { value: 2 });
+  client.bindActor('operator', '111111111111111111');
+  client.prepare('request', '/api/xp/adjust/role', { amount: 50 });
+  const accounts = structuredClone(client.state.accounts);
+  const pending = structuredClone(client.state.requests);
+  const messages = [];
+  client.onDraftChange = () => messages.push(client.hasDrafts());
+  client.draft('setting:attendance', { value: 3 });
+  const persist = storage.setItem;
+  storage.setItem = () => { throw new Error('storage failure'); };
+  assert.throws(() => client.clearDrafts(), /storageFailed/);
+  assert.equal(client.hasDrafts(), true);
+  assert.deepEqual(messages, [true]);
+  storage.setItem = persist;
+  client.clearDrafts();
+  assert.equal(client.hasDrafts(), false);
+  assert.deepEqual(messages, [true, false]);
+  assert.deepEqual(client.state.accounts, accounts);
+  assert.deepEqual(client.state.requests, pending);
+  const restored = harness({ storage }).client;
+  assert.deepEqual(restored.state.drafts, {});
+  restored.bindActor('other', '111111111111111111');
+  assert.deepEqual(restored.draft('setting:shop'), { value: 2 });
+});
 test('a dedicated game entry can use its explicit login return path without relaxing the dashboard default', async () => {
   const location = { href: 'https://site.example.test/events/santa?discard=1', hash: '' };
   const { client, navigations } = harness({ location, appPath: '/events/santa' });

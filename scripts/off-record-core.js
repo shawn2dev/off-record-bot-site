@@ -215,6 +215,18 @@ export const PERSONAL_ROLE_SHOP_DEFAULTS = Object.freeze({
   channelEnabled: true,
 });
 
+export const PERSONAL_ROLE_OWNER_DEFAULTS = Object.freeze({
+  hasDedicatedChannel: false,
+  dedicatedChannelId: null,
+  welcomeMessage: '',
+});
+
+export function validPersonalRoleWelcome(value) {
+  return typeof value === 'string' && value.length <= 2000
+    && value.replaceAll('{유저}', 'x'.repeat(23))
+      .replaceAll('{채널}', 'x'.repeat(200)).length <= 2000;
+}
+
 export function personalRoleSettingsIssue(value) {
   const snowflake = (id) => typeof id === 'string' && /^\d{17,20}$/.test(id);
   const issue = (key, field, ownerIndex, extra = {}) => ({
@@ -257,9 +269,15 @@ export function personalRoleSettingsIssue(value) {
   const roles = new Map();
   for (let index = 0; index < value.owners.length; index += 1) {
     const owner = value.owners[index];
-    if (!owner || Object.keys(owner).filter((key) => key !== 'hasDedicatedChannel').sort().join(',') !== 'maxRecipients,personalRoleId,sharedRoleId,userId'
+    if (!owner || Object.keys(owner).filter((key) => !['hasDedicatedChannel', 'dedicatedChannelId', 'welcomeMessage'].includes(key)).sort().join(',') !== 'maxRecipients,personalRoleId,sharedRoleId,userId'
       || (Object.hasOwn(owner, 'hasDedicatedChannel') && typeof owner.hasDedicatedChannel !== 'boolean')) {
       return issue('personalRoleInvalidStructure', 'owners', index);
+    }
+    if (Object.hasOwn(owner, 'dedicatedChannelId') && owner.dedicatedChannelId !== null && !snowflake(owner.dedicatedChannelId)) {
+      return issue('personalRoleInvalidWelcomeChannel', 'dedicatedChannelId', index);
+    }
+    if (Object.hasOwn(owner, 'welcomeMessage') && !validPersonalRoleWelcome(owner.welcomeMessage)) {
+      return issue('personalRoleInvalidWelcomeMessage', 'welcomeMessage', index);
     }
     if (!snowflake(owner.userId)) return issue('personalRoleInvalidUserId', 'userId', index);
     if (users.has(owner.userId)) {

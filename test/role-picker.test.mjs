@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Dashboard } from '../scripts/off-record-dashboard.js';
+import { OffRecordClient } from '../scripts/off-record-auth.js';
 import { t } from '../scripts/off-record-locale.js';
 import {
   can, routeFor, validLevelRoleSettings, validPersonalRoleSettings, validSanctionSettings,
+  PERSONAL_ROLE_OWNER_DEFAULTS,
 } from '../scripts/off-record-core.js';
 
 class TestNode {
@@ -20,7 +22,10 @@ class TestNode {
     };
   }
 
-  setAttribute(key, value) { this[key] = key === 'selected' ? true : String(value); }
+  setAttribute(key, value) {
+    this[key] = key === 'selected' || (key === 'disabled' && this.tagName === 'BUTTON')
+      ? true : String(value);
+  }
   set textContent(value) { this.text = String(value); }
   get textContent() { return this.text ?? this.children.map((child) => child.textContent).join(''); }
   get options() { return this.children.filter((child) => child.tagName === 'OPTION'); }
@@ -39,6 +44,8 @@ class TestNode {
   contains(node) { return this === node || this.children.some((child) => child.contains(node)); }
   focus() { this.focused = true; }
   scrollIntoView() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   checkValidity() { return true; }
 
   reportValidity() { return this.checkValidity(); }
@@ -49,6 +56,7 @@ class TestNode {
     if (selector === '[name="categoryId"]') return nodes.filter((node) => node.name === 'categoryId');
     if (selector.startsWith('.')) return nodes.filter((node) => node.classList.contains(selector.slice(1)));
     if (selector === 'form') return nodes.filter((node) => node.tagName === 'FORM');
+    if (selector === 'button') return nodes.filter((node) => node.tagName === 'BUTTON');
     return nodes.filter((node) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(node.tagName) && node.name);
   }
   querySelector(selector) { return this.querySelectorAll(selector)[0]; }
@@ -61,6 +69,7 @@ async function withDom(callback) {
   const previousNode = globalThis.Node;
   globalThis.Node = TestNode;
   globalThis.document = {
+    body: new TestNode('body'),
     createElement: (tag) => new TestNode(tag),
     createTextNode: (value) => Object.assign(new TestNode(), { textContent: String(value) }),
   };
@@ -76,6 +85,134 @@ const roles = [
   { id: '123456789012345002', name: '두 번째 역할', dangerous: true },
 ];
 const categories = [{ id: 'default', name: '기본 카테고리' }, { id: 'special', name: '특별한 기록' }];
+
+test('operators can clear all drafts from the header without affecting member-only accounts', async () => {
+  await withDom(async () => {
+    const memory = new Map();
+    const storage = {
+      getItem: (key) => memory.get(key),
+      setItem: (key, value) => memory.set(key, value),
+    };
+    const client = new OffRecordClient({
+      origin: 'https://api.example.test', storage,
+      fetcher: async () => Response.json({}), navigate() {},
+      location: { href: 'https://site.example.test/', hash: '#/admin/personalroles' },
+    });
+    client.bindActor('operator', '111111111111111111');
+    const successes = [];
+    const errors = [];
+    let renders = 0;
+    const app = Object.assign(Object.create(Dashboard.prototype), {
+      client, root: new TestNode('div'), nav: new TestNode('nav'),
+      account: new TestNode('div'), currentRoute: 'admin/personalroles',
+      me: { permissions: ['personalroles.manage'], user: { displayName: '운영자' } },
+      busy: false, clearingDrafts: false, dirtyForms: new Set(['setting:personalroles']),
+      renderPending() {}, success: (value) => successes.push(value), error: (error) => errors.push(error),
+      async render() { renders += 1; this.editorValue = 'saved'; this.navigation(); },
+    });
+    client.onDraftChange = () => app.updateDraftButton();
+    app.navigation();
+    assert.deepEqual(app.account.children.map((node) => node.textContent),
+      ['운영자', t('clearDrafts'), t('logout')]);
+    assert.equal(app.clearDraftsButton.disabled, true);
+    client.draft('setting:personalroles', { value: { promotionCostXp: 7 } });
+    assert.equal(app.clearDraftsButton.disabled, false);
+    app.editorValue = 'unsaved';
+    let clearing = app.clearDrafts();
+    assert.equal(app.clearDraftsButton.disabled, true);
+    let dialog = document.body.children.at(-1);
+    descendants([dialog]).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('cancel')).listeners.click[0]();
+    await clearing;
+    assert.equal(client.hasDrafts(), true);
+    assert.equal(renders, 0);
+    assert.equal(app.editorValue, 'unsaved');
+    clearing = app.clearDrafts();
+    dialog = document.body.children.at(-1);
+    descendants([dialog]).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('clearDrafts')).listeners.click[0]();
+    await clearing;
+    assert.equal(client.hasDrafts(), false);
+    assert.equal(app.dirtyForms.size, 0);
+    assert.equal(app.editorValue, 'saved');
+    assert.equal(renders, 1);
+    assert.deepEqual(successes, ['draftsCleared']);
+    assert.deepEqual(errors, []);
+    assert.equal(app.clearDraftsButton.disabled, true);
+    client.draft('setting:personalroles', { value: 9 });
+    app.dirtyForms.add('setting:personalroles');
+    storage.setItem = () => { throw new Error('storage failure'); };
+    clearing = app.clearDrafts();
+    dialog = document.body.children.at(-1);
+    descendants([dialog]).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('clearDrafts')).listeners.click[0]();
+    await clearing;
+    assert.equal(errors[0].message, 'storageFailed');
+    assert.equal(client.hasDrafts(), true);
+    assert.equal(app.dirtyForms.size, 1);
+    assert.equal(renders, 1);
+    for (const permissions of [[], ['access.manage']]) {
+      app.me = { permissions, user: { displayName: '회원' } };
+      app.navigation();
+      assert.equal(app.clearDraftsButton, null);
+      assert.deepEqual(app.account.children.map((node) => node.textContent), ['회원', t('logout')]);
+    }
+  });
+});
+
+test('owner welcome controls retain templates, validate destinations and preserve legacy draft edits', async () => {
+  await withDom(() => {
+    const channel = '123456789012345009';
+    const channels = [{ id: channel, name: '환영 채널', sendable: true }];
+    const value = {
+      promotionCostXp: 25000, channelIds: [],
+      owners: [{ userId: '123456789012345004', personalRoleId: roles[0].id,
+        sharedRoleId: null, maxRecipients: 2, hasDedicatedChannel: true,
+        dedicatedChannelId: channel, welcomeMessage: '기존 {유저}' }],
+    };
+    const editor = Dashboard.personalRoleFields(value, roles, channels);
+    descendants(editor.nodes).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('personalRoleEdit')).listeners.click[0]();
+    let fields = descendants(editor.nodes);
+    const message = fields.find((node) => node.name === 'personalRoleWelcomeMessage');
+    assert.equal(message.value, '기존 {유저}');
+    assert.equal(message.placeholder, '{유저}님 {채널}에 어서오세요!');
+    assert.equal(fields.find((node) => node.name === 'personalRoleWelcomeChannel').value, channel);
+    assert.equal(fields.find((node) => node.name === 'personalRoleWelcomeChannel').options[0].textContent, '미지정');
+    message.value = '{유저}님 {채널}에 어서오세요!';
+    editor.validate(editor.read());
+    assert.throws(() => editor.validate({
+      ...editor.read(), owners: [{ ...editor.read().owners[0], welcomeMessage: `${'x'.repeat(1801)}{채널}` }],
+    }), (error) => error.validationMessage.includes(t('personalRoleWelcomeMessage')));
+    assert.throws(() => editor.validate({
+      ...editor.read(), owners: [{ ...editor.read().owners[0], dedicatedChannelId: '123456789012345008' }],
+    }), (error) => error.validationMessage.includes(t('personalRoleWelcomeChannel')));
+    fields.find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('personalRoleFinish')).listeners.click[0]();
+    const preview = editor.preview(editor.read()).map((node) => node.textContent).join('\n');
+    assert.ok(preview.includes('환영 채널'));
+    assert.ok(preview.includes('{유저}님 {채널}에 어서오세요!'));
+    descendants(editor.nodes).find((node) => node.tagName === 'BUTTON'
+      && node.textContent === t('personalRoleEdit')).listeners.click[0]();
+    fields = descendants(editor.nodes);
+    fields.find((node) => node.name === 'personalRoleWelcomeMessage').value = '';
+    assert.equal(editor.read().owners[0].welcomeMessage, '');
+    const saved = { version: 3, layout: 'personalroles-v4:0', rawValues: ['wrong'],
+      value: { ...value, owners: [{ userId: value.owners[0].userId, personalRoleId: roles[0].id,
+        sharedRoleId: null, maxRecipients: 7, hasDedicatedChannel: true }] } };
+    let restored;
+    Dashboard.prototype.settingEditor.call({
+      client: { draft: () => saved }, markDirty() {}, success() {}, busy: false,
+    }, 'personalroles', { version: 3, value }, (current, baseline) => {
+      restored = Dashboard.personalRoleFields(current, roles, channels, { initialOwners: baseline.owners });
+      return restored;
+    });
+    assert.equal(restored.read().owners[0].maxRecipients, 7);
+    assert.equal(restored.read().owners[0].dedicatedChannelId, channel);
+    assert.equal(restored.read().owners[0].welcomeMessage, '기존 {유저}');
+    assert.equal(restored.draftLayout, 'personalroles-v5:list');
+  });
+});
 
 test('personal role registration preserves optional sharing, explicit quotas and independent permissions', async () => {
   const personal = '123456789012345001';
@@ -112,7 +249,7 @@ test('personal role registration preserves optional sharing, explicit quotas and
         channelMinRecipients: 5,
         promotionEnabled: true, quotaEnabled: true, channelEnabled: true,
       },
-      owners: value.owners.map((owner) => ({ hasDedicatedChannel: false, ...owner })),
+      owners: value.owners.map((owner) => ({ ...PERSONAL_ROLE_OWNER_DEFAULTS, ...owner })),
     });
     editor.validate(editor.read());
     const table = descendants(editor.nodes).find((node) => node.tagName === 'TABLE');
@@ -219,6 +356,7 @@ test('personal shop prices, availability and dedicated-channel ownership use reg
       owners: [{
         userId: '123456789012345004', personalRoleId: roles[0].id,
         sharedRoleId: null, maxRecipients: 2, hasDedicatedChannel: false,
+        dedicatedChannelId: null, welcomeMessage: '',
       }],
     };
     const editor = Dashboard.personalRoleFields(value, roles, []);
@@ -624,6 +762,8 @@ test('personal role editors exclude response-only nickname metadata from baselin
       sharedRoleId: owner.sharedRoleId,
       maxRecipients: index === 0 ? 10 : 3,
       hasDedicatedChannel: false,
+      dedicatedChannelId: null,
+      welcomeMessage: '',
     })));
     assert.deepEqual(cleared, ['setting:personalroles']);
     assert.deepEqual(notices, ['saved']);
@@ -673,6 +813,8 @@ test('personal role drafts retain edits while dropping response-only nickname me
       sharedRoleId: null,
       maxRecipients: 10,
       hasDedicatedChannel: false,
+      dedicatedChannelId: null,
+      welcomeMessage: '',
     }]);
     assert.equal(dirty.at(-1), true);
     assert.equal(descendants([view]).find((node) => node.tagName === 'BUTTON'
@@ -749,7 +891,7 @@ test('personal role drafts stay collapsed on entry and reopen only when editing 
     check.dispatchEvent(new Event('input'));
     assert.deepEqual(editor.read().channelIds, channels.map((channel) => channel.id));
     assert.equal(nodes.find((node) => node.type === 'search').placeholder, t('channelSearch'));
-    assert.equal(editor.draftLayout, 'personalroles-v4:0');
+    assert.equal(editor.draftLayout, 'personalroles-v5:0');
     nodes.find((node) => node.name === 'personalRoleMaximum').value = '8';
     const restored = Dashboard.personalRoleFields(editor.read(), roles, channels, {
       editingIndex: 0, initialOwners: value.owners,

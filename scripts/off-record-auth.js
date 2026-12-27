@@ -77,13 +77,29 @@ export class OffRecordClient {
   draft(id, value) {
     if (value === undefined) return this.state.drafts[id];
     this.state.drafts[id] = value;
-    this.persist();
+    try { this.persist(); } finally { this.onDraftChange?.(); }
     return value;
   }
 
   clearDraft(id) {
     delete this.state.drafts[id];
-    this.persist();
+    try { this.persist(); } finally { this.onDraftChange?.(); }
+  }
+
+  hasDrafts() {
+    return Object.keys(this.state.drafts).length > 0;
+  }
+
+  clearDrafts() {
+    const previous = this.state.drafts;
+    this.state.drafts = {};
+    try {
+      this.persist();
+    } catch (error) {
+      this.state.drafts = previous;
+      throw error;
+    }
+    this.onDraftChange?.();
   }
 
   confirmSession() {

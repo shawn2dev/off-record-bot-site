@@ -142,6 +142,7 @@ test('log route requires nickname management permission and is absent from the s
       me: { owner: true, user: { displayName: '오너' } },
       nav: new TestNode('nav'),
       account: new TestNode('div'),
+      client: { hasDrafts: () => false },
       renderPending() {},
     };
     Dashboard.prototype.navigation.call(app);

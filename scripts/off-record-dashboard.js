@@ -9,6 +9,7 @@ import {
   managementGroup, managementTabs, profileTheme, ledgerKind, embedUrl,
   personalRoleSettingsIssue,
   PERSONAL_ROLE_SHOP_DEFAULTS,
+  PERSONAL_ROLE_OWNER_DEFAULTS,
   validSanctionSettings,
 } from './off-record-core.js';
 import {
@@ -1195,6 +1196,9 @@ export class Dashboard {
     this.memberNames = {};
     this.pendingView = null;
     this.shopCategory = '';
+    this.clearingDrafts = false;
+    this.canClearDrafts = false;
+    this.client.onDraftChange = () => this.updateDraftButton();
   }
 
   get dirty() {
@@ -1334,6 +1338,8 @@ export class Dashboard {
   }
 
   navigation() {
+    this.canClearDrafts = false;
+    this.clearDraftsButton = null;
     this.nav.replaceChildren();
     const current = ROUTES.find(([id]) => id === this.currentRoute);
     const activeGroup = current && can(this.me, current[2])
@@ -1348,6 +1354,7 @@ export class Dashboard {
         id !== 'admin/nickname/logs' && can(this.me, permission)
       ));
       if (!visible.length) return;
+      if (label === 'management') this.canClearDrafts = true;
       const included = new Set();
       const items = visible.flatMap(([id, title]) => {
         const group = label === 'management' ? managementGroup(id) : undefined;
@@ -1381,8 +1388,15 @@ export class Dashboard {
     if (this.me) {
       this.account.append(
         element('span', { text: this.me.user.displayName }),
-        button('logout', () => this.logout(), 'or-secondary'),
       );
+      if (this.canClearDrafts) {
+        this.clearDraftsButton = button('clearDrafts', () => this.clearDrafts(), 'or-clear-drafts', {
+          disabled: this.busy || this.clearingDrafts || !this.client.hasDrafts(),
+          title: t('clearDraftsHelp'),
+        });
+        this.account.append(this.clearDraftsButton);
+      }
+      this.account.append(button('logout', () => this.logout(), 'or-secondary'));
     }
     this.renderPending();
   }
@@ -1463,6 +1477,36 @@ export class Dashboard {
     if (this.dirty && !(await confirmAction('dirty', p('leaveConfirm')))) return;
     try { await this.client.logout(); } catch (error) { this.error(error); }
     this.login();
+  }
+
+  updateDraftButton() {
+    if (this.clearDraftsButton) {
+      this.clearDraftsButton.disabled = this.busy || this.clearingDrafts
+        || !this.client.hasDrafts();
+    }
+  }
+
+  async clearDrafts() {
+    if (!this.canClearDrafts || this.busy || this.clearingDrafts
+      || !this.client.hasDrafts()) return;
+    this.clearingDrafts = true;
+    this.updateDraftButton();
+    try {
+      if (!(await confirmAction('clearDrafts', p('clearDraftsConfirm'), 'clearDrafts'))) return;
+      if (!this.canClearDrafts || this.busy) return;
+      this.client.clearDrafts();
+      this.dirtyForms.clear();
+      this.success('draftsCleared');
+      await this.render();
+    } catch (error) {
+      this.error(error);
+    } finally {
+      this.clearingDrafts = false;
+      this.updateDraftButton();
+      if (this.clearDraftsButton && !this.clearDraftsButton.disabled) {
+        this.clearDraftsButton.focus();
+      }
+    }
   }
 
   async loadMember() {
@@ -1632,6 +1676,7 @@ export class Dashboard {
   } = {}) {
     if (this.busy) return null;
     this.busy = true;
+    if (this.clearDraftsButton) this.updateDraftButton();
     try {
       if (body.userId) {
         await this.loadMemberNames([body.userId]);
@@ -1671,7 +1716,10 @@ export class Dashboard {
     } catch (error) {
       this.error(error, path);
       throw error;
-    } finally { this.busy = false; }
+    } finally {
+      this.busy = false;
+      if (this.clearDraftsButton) this.updateDraftButton();
+    }
   }
 
   async render() {
@@ -3505,7 +3553,14 @@ export class Dashboard {
           }
         });
         next.owners = next.owners.map((owner) => Object.fromEntries(
-          Object.entries({ hasDedicatedChannel: false, ...owner })
+          Object.entries({
+            ...PERSONAL_ROLE_OWNER_DEFAULTS,
+            dedicatedChannelId: record.value.owners.find(
+              (row) => row.userId === owner.userId,
+            )?.dedicatedChannelId ?? null,
+            welcomeMessage: record.value.owners.find((row) => row.userId === owner.userId)?.welcomeMessage ?? '',
+            ...owner,
+          })
             .filter(([key]) => key !== 'displayName'),
         ));
       }
@@ -3790,11 +3845,11 @@ export class Dashboard {
     const personalRoles = selectable.filter((role) => !sharedIds.has(role.id));
     const priorRoles = new Map(initialOwners.map((owner) => [owner.userId, owner.personalRoleId]));
     const savedOwners = new Map(initialOwners.map((owner) => [
-      owner.userId, { hasDedicatedChannel: false, ...owner },
+      owner.userId, { ...PERSONAL_ROLE_OWNER_DEFAULTS, ...owner },
     ]));
     const list = element('div', { class: 'or-table-scroll' });
     const editorArea = element('div');
-    let rows = value.owners.map((owner) => ({ hasDedicatedChannel: false, ...clone(owner) }));
+    let rows = value.owners.map((owner) => ({ ...PERSONAL_ROLE_OWNER_DEFAULTS, ...clone(owner) }));
     let active;
     const ownerName = (owner) => names[owner.userId] || t('personalRoleNamePending');
     const roleName = (id) => (
@@ -3807,6 +3862,8 @@ export class Dashboard {
       sharedRoleId: active.share.read() || null,
       maxRecipients: active.maximum.input.value.trim() ? active.maximum.read() : null,
       hasDedicatedChannel: active.dedicated.read(),
+      dedicatedChannelId: active.welcomeChannel.read() || null,
+      welcomeMessage: active.welcomeMessage.input.value.trim(),
     });
     const read = () => ({
       promotionCostXp: cost.read(),
@@ -3828,6 +3885,8 @@ export class Dashboard {
         personalRoleId: 'personalRolePersonal',
         sharedRoleId: 'personalRoleShared',
         maxRecipients: 'personalRoleMaximum',
+        dedicatedChannelId: 'personalRoleWelcomeChannel',
+        welcomeMessage: 'personalRoleWelcomeMessage',
         promotionCostXp: 'personalRoleCost',
         quotaCostXp: 'personalRoleQuotaCost',
         channelCostXp: 'personalRoleChannelCost',
@@ -3865,6 +3924,17 @@ export class Dashboard {
         invalid({ key: 'personalRoleChannelInvalid', field: 'channelIds', channelId: unavailable });
       }
       next.owners.forEach((owner, index) => {
+        if (owner.dedicatedChannelId
+          && !channels.some(
+            (channel) => channel.id === owner.dedicatedChannelId && channel.sendable,
+          )) {
+          invalid({
+            key: 'personalRoleChannelInvalid',
+            field: 'dedicatedChannelId',
+            channelId: owner.dedicatedChannelId,
+            ownerIndex: index,
+          });
+        }
         ['personalRoleId', 'sharedRoleId'].forEach((roleFieldName) => {
           const id = owner[roleFieldName];
           if (!id) return;
@@ -3893,6 +3963,8 @@ export class Dashboard {
         sharedRoleId: null,
         maxRecipients: 0,
         hasDedicatedChannel: false,
+        dedicatedChannelId: null,
+        welcomeMessage: '',
       });
       open(rows.length - 1, true);
       notify();
@@ -3946,12 +4018,32 @@ export class Dashboard {
       )), { restricted: true, searchable: true });
       const maximum = numeric('personalRoleMaximum', owner.maxRecipients, 0, 1000);
       const dedicated = toggle('personalRoleDedicatedChannel', owner.hasDedicatedChannel);
+      const welcomeChannels = channels.map((channel) => ({
+        id: channel.id,
+        name: `#${channel.name}`,
+        disabled: !channel.sendable && channel.id !== owner.dedicatedChannelId,
+      }));
+      if (owner.dedicatedChannelId && !channels.some((channel) => channel.id === owner.dedicatedChannelId)) welcomeChannels.push({ id: owner.dedicatedChannelId, name: t('personalRoleChannelUnavailable') });
+      const welcomeChannel = field('personalRoleWelcomeChannel', owner.dedicatedChannelId || '', {
+        type: 'select',
+        items: [
+          { id: '', label: t('personalRoleNoWelcomeChannel') },
+          ...welcomeChannels.map((item) => ({
+            id: item.id, label: item.name, disabled: item.disabled,
+          })),
+        ],
+      });
+      const welcomeMessage = field('personalRoleWelcomeMessage', owner.welcomeMessage, {
+        type: 'textarea', maxlength: 2000, rows: 3,
+      });
+      welcomeMessage.input.placeholder = t('personalRoleWelcomePlaceholder');
       const node = element('fieldset', { class: 'or-level-role' }, [
         element('legend', { text: t('personalRoleRegistration') }),
         user.node, personal.node, share.node, maximum.node, dedicated.node,
+        welcomeChannel.node, welcomeMessage.node, p('personalRoleWelcomeHelp', 'or-muted'),
       ]);
       active = {
-        index, user, personal, share, maximum, dedicated,
+        index, user, personal, share, maximum, dedicated, welcomeChannel, welcomeMessage,
       };
       const error = element('p', { class: 'or-validation or-error', role: 'status' });
       node.addEventListener('input', () => { error.textContent = ''; });
@@ -3994,7 +4086,7 @@ export class Dashboard {
         p('personalRoleQuotaHelp', 'or-muted'), heading('personalRoleOwners', 3),
         p('personalRoleTableHelp', 'or-muted'), list, add, editorArea,
       ],
-      get draftLayout() { return `personalroles-v4:${active?.index ?? 'list'}`; },
+      get draftLayout() { return `personalroles-v5:${active?.index ?? 'list'}`; },
       read,
       validate,
       preview: (next) => [
@@ -4009,9 +4101,12 @@ export class Dashboard {
           ['personalRoleQuotaEnabled', t(next.shop.quotaEnabled ? 'enabled' : 'disabled')],
           ['personalRoleChannelEnabled', t(next.shop.channelEnabled ? 'enabled' : 'disabled')],
         ]),
-        ...next.owners.map((owner) => element('p', {
+        ...next.owners.flatMap((owner) => [element('p', {
           text: `${ownerName(owner)} · ${roleName(owner.personalRoleId)} · ${roleName(owner.sharedRoleId)} · ${number(owner.maxRecipients)} · ${t(owner.hasDedicatedChannel ? 'personalRoleChannelOwned' : 'personalRoleChannelNotOwned')}`,
-        })),
+        }), pairs([
+          ['personalRoleWelcomeChannel', channels.find((channel) => channel.id === owner.dedicatedChannelId)?.name || t('personalRoleNoWelcomeChannel')],
+          ['personalRoleWelcomeMessage', owner.welcomeMessage || t('personalRoleWelcomeOff')],
+        ])]),
       ],
     };
   }

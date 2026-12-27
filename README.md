@@ -239,7 +239,19 @@ changing it does not lower existing owner quotas. Legacy drafts preserve the
 current server cap. Compact price inputs and their sale checkboxes share one
 row on desktop and mobile instead of filling the entire screen.
 
-Deploy schema-34 bot/API before this frontend; `/갠역관리` must be registered.
+Each owner editor also provides a dedicated-channel selector and welcome
+textarea. O owners, including manually registered channels, can edit the same
+template through **입장 환영 메시지** in `/갠역관리`. The exact placeholder is
+`{유저}님 {채널}에 어서오세요!`. A configured channel, nonempty template and O
+status are all required for delivery; X owners may preconfigure these fields.
+New shared-role recipients, including manual Discord grants, receive a
+recipient-only mention and plain channel-name text. Existing startup holders
+are not welcomed again. Delivery is queued at most once per second with retry
+backoff. Clearing the template disables delivery. Confirmation previews include
+both fields. Legacy drafts inherit omitted fields from current server settings;
+the v5 layout ignores obsolete positional inputs without losing value edits.
+
+Deploy schema-35 bot/API before this frontend; `/갠역관리` must be registered.
 The bot requires current dashboard registration without a separate eligibility
 role. Commands, buttons and modal submissions recheck registration. Its panels,
 selection lists, results and errors are public with owner-bound controls
@@ -573,6 +585,14 @@ export const ALLOW_LOCALHOST_API = false;
   failed renewal is reported explicitly. The backend defaults to a fixed 30-day
   session for new logins. Reloads and genuine expiration still use top-level
   cookie restoration, with a visible loading state.
+- Accounts able to view at least one server-operations page receive a yellow
+  **초안 전체 삭제** button between their name and logout. It is disabled without
+  drafts or during writes/confirmation. Confirmation atomically clears only the
+  current account/guild's sessionStorage drafts, resets unsaved editor inputs
+  by reloading the current page, and preserves server settings, pending requests
+  and cached drafts belonging to other accounts. Storage failures retain drafts
+  and show the standard error. Member-only and owner-permission-only accounts
+  do not receive the button.
 - HTTP는 `ALLOW_LOCALHOST_API=true`일 때 `localhost`, `127.0.0.1`, `::1` 개발 서버만
   허용합니다. 운영 설정에서는 켜지 않습니다.
 - 봇 토큰, Discord OAuth 비밀키, Tunnel 자격 증명, 세션 비밀값은 절대 넣지 않습니다.

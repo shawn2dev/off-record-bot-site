@@ -177,6 +177,7 @@ test('command settings use one navigation entry and preserve permission-specific
         me: { ...member, user: { displayName: '관리자' } },
         nav: new TestNode('nav'),
         account: new TestNode('div'),
+        client: { hasDrafts: () => false },
         renderPending() {},
       };
       Dashboard.prototype.navigation.call(app);
@@ -197,6 +198,7 @@ test('command settings use one navigation entry and preserve permission-specific
     const app = {
       me: { owner: true, user: { displayName: '오너' } },
       currentRoute: 'admin/casinobans',
+      client: { hasDrafts: () => false },
       nav: new TestNode('nav'),
       account: new TestNode('div'),
       renderPending() {},
