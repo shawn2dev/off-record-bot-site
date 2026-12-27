@@ -108,6 +108,7 @@ test('personal role registration preserves optional sharing, explicit quotas and
       ...value,
       shop: {
         quotaCostXp: 100000, channelCostXp: 500000,
+        quotaMaxRecipients: 15,
         promotionEnabled: true, quotaEnabled: true, channelEnabled: true,
       },
       owners: value.owners.map((owner) => ({ hasDedicatedChannel: false, ...owner })),
@@ -210,6 +211,7 @@ test('personal shop prices, availability and dedicated-channel ownership use reg
       promotionCostXp: 25000, channelIds: [],
       shop: {
         quotaCostXp: 100000, channelCostXp: 500000,
+        quotaMaxRecipients: 15,
         promotionEnabled: true, quotaEnabled: true, channelEnabled: true,
       },
       owners: [{
@@ -222,6 +224,7 @@ test('personal shop prices, availability and dedicated-channel ownership use reg
     const fields = descendants(editor.nodes);
     assert.ok(fields.find((node) => node.tagName === 'TH' && node.textContent === t('personalRoleDedicatedChannel')));
     fields.find((node) => node.name === 'personalRoleQuotaCost').value = '123456';
+    fields.find((node) => node.name === 'personalRoleQuotaMaximum').value = '20';
     fields.find((node) => node.name === 'personalRoleChannelEnabled').checked = false;
     fields.find((node) => node.tagName === 'BUTTON' && node.textContent === t('personalRoleEdit')).listeners.click[0]();
     const active = descendants(editor.nodes);
@@ -229,6 +232,7 @@ test('personal shop prices, availability and dedicated-channel ownership use reg
     active.find((node) => node.tagName === 'BUTTON' && node.textContent === t('personalRoleFinish')).listeners.click[0]();
     const draft = editor.read();
     assert.equal(draft.shop.quotaCostXp, 123456);
+    assert.equal(draft.shop.quotaMaxRecipients, 20);
     assert.equal(draft.shop.channelEnabled, false);
     assert.equal(draft.owners[0].hasDedicatedChannel, true);
     assert.equal(value.owners[0].hasDedicatedChannel, false);
@@ -240,6 +244,11 @@ test('personal shop prices, availability and dedicated-channel ownership use reg
     assert.throws(() => restored.validate({
       ...draft, shop: { ...draft.shop, channelCostXp: 0 },
     }), (error) => error.validationMessage.includes(t('personalRoleChannelCost')));
+    for (const quotaMaxRecipients of [0, 1001, 1.5, null]) {
+      assert.throws(() => restored.validate({
+        ...draft, shop: { ...draft.shop, quotaMaxRecipients },
+      }), (error) => error.validationMessage.includes(t('personalRoleQuotaMaximum')));
+    }
     assert.equal(validPersonalRoleSettings({
       ...draft, owners: [{ ...draft.owners[0], hasDedicatedChannel: 'true' }],
     }), false);
@@ -498,6 +507,7 @@ test('personal role settings fetch authorized channels and move reviews without 
       promotionCostXp: 25000, owners: [], channelIds: [],
       shop: {
         quotaCostXp: 100000, channelCostXp: 500000,
+        quotaMaxRecipients: 15,
         promotionEnabled: true, quotaEnabled: true, channelEnabled: true,
       },
     };
@@ -657,6 +667,44 @@ test('personal role drafts retain edits while dropping response-only nickname me
     assert.ok(descendants([view]).some((node) => node.textContent === t('personalRoleUnsaved')));
     assert.deepEqual(notices, ['personalRoleDraftRestored']);
     assert.deepEqual(saved, original);
+  });
+});
+
+test('legacy personal-shop drafts inherit the current purchase cap without changing server settings', async () => {
+  await withDom(() => {
+    const value = {
+      promotionCostXp: 25000, channelIds: [],
+      shop: {
+        quotaCostXp: 100000, channelCostXp: 500000, quotaMaxRecipients: 20,
+        promotionEnabled: true, quotaEnabled: true, channelEnabled: true,
+      },
+      owners: [{
+        userId: '123456789012345004', personalRoleId: roles[0].id,
+        sharedRoleId: null, maxRecipients: 2, hasDedicatedChannel: false,
+      }],
+    };
+    const saved = { version: 3, value: structuredClone(value), layout: 'personalroles-v3:list' };
+    delete saved.value.shop.quotaMaxRecipients;
+    let dirty;
+    let editor;
+    const app = {
+      client: { draft: () => saved },
+      markDirty: (id, changed) => { dirty = changed; },
+      success: () => {},
+    };
+    Dashboard.prototype.settingEditor.call(app, 'personalroles', { version: 3, value }, (current, baseline) => {
+      editor = Dashboard.personalRoleFields(current, roles, [], { initialOwners: baseline.owners });
+      return editor;
+    });
+    assert.equal(editor.read().shop.quotaMaxRecipients, 20);
+    assert.equal(dirty, false);
+    assert.equal(Object.hasOwn(saved.value.shop, 'quotaMaxRecipients'), false);
+    const invalid = Dashboard.personalRoleFields({
+      ...value, shop: { ...value.shop, quotaMaxRecipients: null },
+    }, roles, []);
+    assert.throws(() => invalid.validate(invalid.read()), (error) => (
+      error.validationMessage.includes(t('personalRoleQuotaMaximum'))
+    ));
   });
 });
 

@@ -982,6 +982,32 @@ body.off-record-page main > .section > div {
   margin: 20px 0;
 }
 
+.off-record .or-personal-shop-limit {
+  max-width: 220px;
+}
+
+.off-record .or-personal-shop-row {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) max-content;
+  gap: 12px;
+  align-items: end;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 22px;
+}
+
+.off-record .or-personal-shop-row > .or-field {
+  min-width: 0;
+  margin: 0;
+}
+
+.off-record .or-personal-shop-row > .or-toggle {
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+}
+
 .off-record .or-permission-row {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) auto;

@@ -228,6 +228,10 @@ with an automatic administrator mention in the purchase channel.
 All controls use the existing save, confirmation, draft and conflict handling.
 A purchase increments the settings version, so older dashboard drafts cannot
 overwrite its upgraded quota or channel status.
+The configurable quota-purchase cap defaults to 15 and accepts 1–1,000;
+changing it does not lower existing owner quotas. Legacy drafts preserve the
+current server cap. Compact price inputs and their sale checkboxes share one
+row on desktop and mobile instead of filling the entire screen.
 
 Deploy schema-34 bot/API before this frontend; `/갠역관리` must be registered.
 The bot requires current dashboard registration without a separate eligibility
