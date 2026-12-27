@@ -226,6 +226,11 @@ as **O** when owned and **X** otherwise,
 which administrators can edit for existing channels. Purchases increase the
 quota by one or mark the dedicated channel as owned; actual creation is manual,
 with an automatic administrator mention in the purchase channel.
+Dedicated-channel purchases require a minimum registered recipient quota
+(default 5, adjustable from 1 to 1,000 on this page). The bot shop and
+confirmation embed show this minimum; actual recipient count is not the
+condition. Existing channel ownership is unaffected. Legacy drafts inherit
+the current server minimum without resetting it or shifting positional inputs.
 All controls use the existing save, confirmation, draft and conflict handling.
 A purchase increments the settings version, so older dashboard drafts cannot
 overwrite its upgraded quota or channel status.

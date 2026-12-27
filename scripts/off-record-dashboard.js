@@ -3499,10 +3499,11 @@ export class Dashboard {
       const next = clone(value);
       if (section === 'personalroles') {
         next.shop ??= clone(PERSONAL_ROLE_SHOP_DEFAULTS);
-        if (!Object.hasOwn(next.shop, 'quotaMaxRecipients')) {
-          next.shop.quotaMaxRecipients = record.value.shop?.quotaMaxRecipients
-            ?? PERSONAL_ROLE_SHOP_DEFAULTS.quotaMaxRecipients;
-        }
+        ['quotaMaxRecipients', 'channelMinRecipients'].forEach((key) => {
+          if (!Object.hasOwn(next.shop, key)) {
+            next.shop[key] = record.value.shop?.[key] ?? PERSONAL_ROLE_SHOP_DEFAULTS[key];
+          }
+        });
         next.owners = next.owners.map((owner) => Object.fromEntries(
           Object.entries({ hasDedicatedChannel: false, ...owner })
             .filter(([key]) => key !== 'displayName'),
@@ -3748,6 +3749,14 @@ export class Dashboard {
       1000,
     );
     quotaMaximum.node.classList.add('or-personal-shop-limit');
+    const channelMinimum = numeric(
+      'personalRoleChannelMinimum',
+      Object.hasOwn(shopValue, 'channelMinRecipients')
+        ? shopValue.channelMinRecipients : PERSONAL_ROLE_SHOP_DEFAULTS.channelMinRecipients,
+      1,
+      1000,
+    );
+    channelMinimum.node.classList.add('or-personal-shop-limit');
     const promotionEnabled = toggle('personalRolePromotionEnabled', shopValue.promotionEnabled);
     const quotaEnabled = toggle('personalRoleQuotaEnabled', shopValue.quotaEnabled);
     const channelEnabled = toggle('personalRoleChannelEnabled', shopValue.channelEnabled);
@@ -3805,6 +3814,7 @@ export class Dashboard {
         quotaCostXp: quotaCost.read(),
         channelCostXp: channelCost.read(),
         quotaMaxRecipients: quotaMaximum.read(),
+        channelMinRecipients: channelMinimum.read(),
         promotionEnabled: promotionEnabled.read(),
         quotaEnabled: quotaEnabled.read(),
         channelEnabled: channelEnabled.read(),
@@ -3822,6 +3832,7 @@ export class Dashboard {
         quotaCostXp: 'personalRoleQuotaCost',
         channelCostXp: 'personalRoleChannelCost',
         quotaMaxRecipients: 'personalRoleQuotaMaximum',
+        channelMinRecipients: 'personalRoleChannelMinimum',
         shop: 'personalRoleShop',
         channelIds: 'personalRoleChannels',
         owners: 'personalRoleOwners',
@@ -3977,12 +3988,13 @@ export class Dashboard {
         p('personalRolePromotionHelp', 'or-muted'),
         element('div', { class: 'or-personal-shop-row' }, [quotaCost.node, quotaEnabled.node]),
         element('div', { class: 'or-personal-shop-row' }, [channelCost.node, channelEnabled.node]),
+        channelMinimum.node, p('personalRoleChannelMinimumHelp', 'or-muted'),
         p('personalRoleShopHelp', 'or-muted'),
         allowed.node, p('personalRoleChannelsHelp', 'or-muted'),
         p('personalRoleQuotaHelp', 'or-muted'), heading('personalRoleOwners', 3),
         p('personalRoleTableHelp', 'or-muted'), list, add, editorArea,
       ],
-      get draftLayout() { return `personalroles-v3:${active?.index ?? 'list'}`; },
+      get draftLayout() { return `personalroles-v4:${active?.index ?? 'list'}`; },
       read,
       validate,
       preview: (next) => [
@@ -3992,6 +4004,7 @@ export class Dashboard {
           ['personalRoleQuotaCost', xpNumber(next.shop.quotaCostXp)],
           ['personalRoleChannelCost', xpNumber(next.shop.channelCostXp)],
           ['personalRoleQuotaMaximum', number(next.shop.quotaMaxRecipients)],
+          ['personalRoleChannelMinimum', number(next.shop.channelMinRecipients)],
           ['personalRolePromotionEnabled', t(next.shop.promotionEnabled ? 'enabled' : 'disabled')],
           ['personalRoleQuotaEnabled', t(next.shop.quotaEnabled ? 'enabled' : 'disabled')],
           ['personalRoleChannelEnabled', t(next.shop.channelEnabled ? 'enabled' : 'disabled')],

@@ -209,6 +209,7 @@ export const PERSONAL_ROLE_SHOP_DEFAULTS = Object.freeze({
   quotaCostXp: 100000,
   channelCostXp: 500000,
   quotaMaxRecipients: 15,
+  channelMinRecipients: 5,
   promotionEnabled: true,
   quotaEnabled: true,
   channelEnabled: true,
@@ -226,12 +227,16 @@ export function personalRoleSettingsIssue(value) {
   }
   if (Object.hasOwn(value, 'shop')) {
     const { shop } = value;
-    if (!shop || Object.keys(shop).filter((key) => key !== 'quotaMaxRecipients').sort().join(',') !== 'channelCostXp,channelEnabled,promotionEnabled,quotaCostXp,quotaEnabled') {
+    if (!shop || Object.keys(shop).filter((key) => !['quotaMaxRecipients', 'channelMinRecipients'].includes(key)).sort().join(',') !== 'channelCostXp,channelEnabled,promotionEnabled,quotaCostXp,quotaEnabled') {
       return issue('personalRoleInvalidStructure', 'shop');
     }
     if (Object.hasOwn(shop, 'quotaMaxRecipients') && (!Number.isSafeInteger(shop.quotaMaxRecipients)
       || shop.quotaMaxRecipients < 1 || shop.quotaMaxRecipients > 1000)) {
       return issue('personalRoleInvalidPurchaseMaximum', 'quotaMaxRecipients');
+    }
+    if (Object.hasOwn(shop, 'channelMinRecipients') && (!Number.isSafeInteger(shop.channelMinRecipients)
+      || shop.channelMinRecipients < 1 || shop.channelMinRecipients > 1000)) {
+      return issue('personalRoleInvalidChannelMinimum', 'channelMinRecipients');
     }
     const invalidCost = ['quotaCostXp', 'channelCostXp'].find((key) => (
       !Number.isSafeInteger(shop[key]) || shop[key] < 1 || shop[key] > 1000000000
