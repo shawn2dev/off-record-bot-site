@@ -223,6 +223,7 @@ test('personal shop prices, availability and dedicated-channel ownership use reg
     assert.deepEqual(editor.read(), value);
     const fields = descendants(editor.nodes);
     assert.ok(fields.find((node) => node.tagName === 'TH' && node.textContent === t('personalRoleDedicatedChannel')));
+    assert.equal(fields.filter((node) => node.tagName === 'TD')[4].textContent, 'X');
     fields.find((node) => node.name === 'personalRoleQuotaCost').value = '123456';
     fields.find((node) => node.name === 'personalRoleQuotaMaximum').value = '20';
     fields.find((node) => node.name === 'personalRoleChannelEnabled').checked = false;
@@ -236,11 +237,12 @@ test('personal shop prices, availability and dedicated-channel ownership use reg
     assert.equal(draft.shop.channelEnabled, false);
     assert.equal(draft.owners[0].hasDedicatedChannel, true);
     assert.equal(value.owners[0].hasDedicatedChannel, false);
-    assert.ok(descendants(editor.nodes).find((node) => node.tagName === 'TABLE').textContent.includes(t('personalRoleChannelOwned')));
+    assert.equal(descendants(editor.nodes).filter((node) => node.tagName === 'TD')[4].textContent, 'O');
     const restored = Dashboard.personalRoleFields(JSON.parse(JSON.stringify(draft)), roles, [], { initialOwners: value.owners });
     assert.deepEqual(restored.read(), draft);
     restored.validate(draft);
     assert.ok(restored.preview(draft).some((node) => node.textContent.includes('123,456')));
+    assert.ok(restored.preview(draft).some((node) => node.textContent.endsWith(' · O')));
     assert.throws(() => restored.validate({
       ...draft, shop: { ...draft.shop, channelCostXp: 0 },
     }), (error) => error.validationMessage.includes(t('personalRoleChannelCost')));

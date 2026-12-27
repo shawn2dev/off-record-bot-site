@@ -221,7 +221,8 @@ panel does not discard unsaved registration edits.
 
 The same page includes **갠역 상점 관리**: promotion price and availability,
 quota-upgrade price (default 100,000 XP) and availability, and dedicated-channel
-price (default 500,000 XP) and availability. Registrations show **전용 채널 유무**,
+price (default 500,000 XP) and availability. Registrations show **전용 채널 유무**
+as **O** when owned and **X** otherwise,
 which administrators can edit for existing channels. Purchases increase the
 quota by one or mark the dedicated channel as owned; actual creation is manual,
 with an automatic administrator mention in the purchase channel.
