@@ -238,6 +238,14 @@ The configurable quota-purchase cap defaults to 15 and accepts 1–1,000;
 changing it does not lower existing owner quotas. Legacy drafts preserve the
 current server cap. Compact price inputs and their sale checkboxes share one
 row on desktop and mobile instead of filling the entire screen.
+The **나눔역 개설** price defaults to 100,000xp with a configurable sale checkbox.
+The product creates `{personal role name} 나눔`, places it last in the shared-role
+order and automatically registers it without granting it to the owner. Existing
+shared-role owners cannot buy creation; quota upgrades require a shared role.
+Ambiguous creations appear in the existing review panel. An unknown role can be
+confirmed by selecting its matching name; returning XP never blindly deletes an
+unverified role. The v6 draft layout preserves v5 named raw inputs around the new
+controls, while older value drafts inherit current creation settings.
 
 Each owner editor also provides a dedicated-channel selector and welcome
 textarea. O owners, including manually registered channels, can edit the same
@@ -255,7 +263,7 @@ backoff. Clearing the template disables delivery. Confirmation previews include
 both fields. Legacy drafts inherit omitted fields from current server settings;
 the v5 layout ignores obsolete positional inputs without losing value edits.
 
-Deploy schema-35 bot/API before this frontend; `/갠역관리` must be registered.
+Deploy schema-36 bot/API before this frontend; `/갠역관리` must be registered.
 The bot requires current dashboard registration without a separate eligibility
 role. Commands, buttons and modal submissions recheck registration. Its panels,
 selection lists, results and errors are public with owner-bound controls

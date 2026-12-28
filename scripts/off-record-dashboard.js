@@ -1074,26 +1074,29 @@ function resultView(result) {
   return node;
 }
 
-function formValues(container) {
+function formInputs(container) {
   return [...container.querySelectorAll('input[name], textarea[name], select[name]')]
-    .filter((input) => input.type !== 'radio').map((input) => {
-      if (input.type === 'checkbox') return input.checked;
-      if (input.multiple) return [...input.selectedOptions].map(({ value }) => value);
-      return input.value;
-    });
+    .filter((input) => input.type !== 'radio');
+}
+
+function formValues(container) {
+  return formInputs(container).map((input) => {
+    if (input.type === 'checkbox') return input.checked;
+    if (input.multiple) return [...input.selectedOptions].map(({ value }) => value);
+    return input.value;
+  });
 }
 
 function restoreValues(container, values = []) {
-  [...container.querySelectorAll('input[name], textarea[name], select[name]')]
-    .filter((input) => input.type !== 'radio').forEach((input, index) => {
-      const value = values[index];
-      if (value === undefined) return;
-      if (input.type === 'checkbox') input.checked = value;
-      else if (input.multiple) {
-        [...input.options].forEach((option) => { option.selected = value.includes(option.value); });
-        input.dispatchEvent(new Event('input'));
-      } else input.value = value;
-    });
+  formInputs(container).forEach((input, index) => {
+    const value = values[index];
+    if (value === undefined) return;
+    if (input.type === 'checkbox') input.checked = value;
+    else if (input.multiple) {
+      [...input.options].forEach((option) => { option.selected = value.includes(option.value); });
+      input.dispatchEvent(new Event('input'));
+    } else input.value = value;
+  });
 }
 
 async function confirmAction(title, content, actionLabel = 'confirm') {
@@ -3404,7 +3407,7 @@ export class Dashboard {
     }
     if (section === 'nickname') view.append(this.nicknameSyncPanel());
     if (section === 'levelroles') view.append(await this.levelRolesPanel());
-    if (section === 'personalroles') view.append(await this.personalRoleMovesPanel());
+    if (section === 'personalroles') view.append(await this.personalRoleMovesPanel(roles));
     if (section === 'forumrewards') view.append(await this.forumRewardsPanel(forums.items));
     if (section === 'logs') {
       view.append(card([
@@ -3547,7 +3550,7 @@ export class Dashboard {
       const next = clone(value);
       if (section === 'personalroles') {
         next.shop ??= clone(PERSONAL_ROLE_SHOP_DEFAULTS);
-        ['quotaMaxRecipients', 'channelMinRecipients'].forEach((key) => {
+        ['quotaMaxRecipients', 'channelMinRecipients', 'creationCostXp', 'creationEnabled'].forEach((key) => {
           if (!Object.hasOwn(next.shop, key)) {
             next.shop[key] = record.value.shop?.[key] ?? PERSONAL_ROLE_SHOP_DEFAULTS[key];
           }
@@ -3666,6 +3669,17 @@ export class Dashboard {
       if (!restored && saved?.rawValues) {
         if (!editor.draftLayout || saved.layout === editor.draftLayout) {
           restoreValues(body, saved.rawValues);
+        } else if (section === 'personalroles'
+          && saved.layout?.replace('personalroles-v5:', 'personalroles-v6:') === editor.draftLayout) {
+          const added = new Set(['personalRoleCreationCost', 'personalRoleCreationEnabled']);
+          const defaults = formValues(body);
+          let index = 0;
+          restoreValues(body, formInputs(body).map((control, position) => {
+            if (added.has(control.name)) return defaults[position];
+            const value = saved.rawValues[index];
+            index += 1;
+            return value;
+          }));
         }
         editor.update?.();
         restored = true;
@@ -3793,7 +3807,13 @@ export class Dashboard {
     names = {}, initialOwners = value.owners,
   } = {}) {
     const cost = numeric('personalRoleCost', value.promotionCostXp, 1, 1000000000);
-    const shopValue = value.shop ?? PERSONAL_ROLE_SHOP_DEFAULTS;
+    const shopValue = {
+      creationCostXp: PERSONAL_ROLE_SHOP_DEFAULTS.creationCostXp,
+      creationEnabled: PERSONAL_ROLE_SHOP_DEFAULTS.creationEnabled,
+      ...(value.shop ?? PERSONAL_ROLE_SHOP_DEFAULTS),
+    };
+    const creationCost = numeric('personalRoleCreationCost', shopValue.creationCostXp, 1, 1000000000);
+    const creationEnabled = toggle('personalRoleCreationEnabled', shopValue.creationEnabled);
     const quotaCost = numeric('personalRoleQuotaCost', shopValue.quotaCostXp, 1, 1000000000);
     const channelCost = numeric('personalRoleChannelCost', shopValue.channelCostXp, 1, 1000000000);
     const quotaMaximum = numeric(
@@ -3868,6 +3888,8 @@ export class Dashboard {
     const read = () => ({
       promotionCostXp: cost.read(),
       shop: {
+        creationCostXp: creationCost.read(),
+        creationEnabled: creationEnabled.read(),
         quotaCostXp: quotaCost.read(),
         channelCostXp: channelCost.read(),
         quotaMaxRecipients: quotaMaximum.read(),
@@ -3890,6 +3912,7 @@ export class Dashboard {
         promotionCostXp: 'personalRoleCost',
         quotaCostXp: 'personalRoleQuotaCost',
         channelCostXp: 'personalRoleChannelCost',
+        creationCostXp: 'personalRoleCreationCost',
         quotaMaxRecipients: 'personalRoleQuotaMaximum',
         channelMinRecipients: 'personalRoleChannelMinimum',
         shop: 'personalRoleShop',
@@ -4080,13 +4103,15 @@ export class Dashboard {
         p('personalRolePromotionHelp', 'or-muted'),
         element('div', { class: 'or-personal-shop-row' }, [quotaCost.node, quotaEnabled.node]),
         element('div', { class: 'or-personal-shop-row' }, [channelCost.node, channelEnabled.node]),
+        element('div', { class: 'or-personal-shop-row' }, [creationCost.node, creationEnabled.node]),
+        p('personalRoleCreationHelp', 'or-muted'),
         channelMinimum.node, p('personalRoleChannelMinimumHelp', 'or-muted'),
         p('personalRoleShopHelp', 'or-muted'),
         allowed.node, p('personalRoleChannelsHelp', 'or-muted'),
         p('personalRoleQuotaHelp', 'or-muted'), heading('personalRoleOwners', 3),
         p('personalRoleTableHelp', 'or-muted'), list, add, editorArea,
       ],
-      get draftLayout() { return `personalroles-v5:${active?.index ?? 'list'}`; },
+      get draftLayout() { return `personalroles-v6:${active?.index ?? 'list'}`; },
       read,
       validate,
       preview: (next) => [
@@ -4095,6 +4120,8 @@ export class Dashboard {
           ['personalRoleCost', xpNumber(next.promotionCostXp)],
           ['personalRoleQuotaCost', xpNumber(next.shop.quotaCostXp)],
           ['personalRoleChannelCost', xpNumber(next.shop.channelCostXp)],
+          ['personalRoleCreationCost', xpNumber(next.shop.creationCostXp)],
+          ['personalRoleCreationEnabled', t(next.shop.creationEnabled ? 'enabled' : 'disabled')],
           ['personalRoleQuotaMaximum', number(next.shop.quotaMaxRecipients)],
           ['personalRoleChannelMinimum', number(next.shop.channelMinRecipients)],
           ['personalRolePromotionEnabled', t(next.shop.promotionEnabled ? 'enabled' : 'disabled')],
@@ -4111,15 +4138,22 @@ export class Dashboard {
     };
   }
 
-  async personalRoleMovesPanel() {
+  async personalRoleMovesPanel(roles = []) {
     const path = '/api/personalroles/moves';
     const list = element('div');
     const load = async () => {
       const data = await this.client.request(path);
       if (!Array.isArray(data.items)) throw new Error(t('invalid'));
-      list.replaceChildren(...(data.items.length ? data.items.map((move) => (
-        card([
-          element('p', { text: `${move.userId} · ${move.roleId} · ${xpNumber(move.amountXp)}` }),
+      list.replaceChildren(...(data.items.length ? data.items.map((move) => {
+        const recoveryRole = move.product === 'creation' && !move.roleId
+          ? roleField('personalRoleRecoveryRole', '', roles.filter((role) => role.name === move.roleName))
+          : null;
+        return card([
+          element('p', { text: `${move.userId} · ${move.roleName || move.roleId || t('roleUnavailable')} · ${xpNumber(move.amountXp)}` }),
+          ...(move.product === 'creation' ? [
+            p('personalRoleCreationRecoveryHelp', 'or-muted'),
+            ...(recoveryRole ? [recoveryRole.node] : []),
+          ] : []),
           ...[['complete', 'personalRoleComplete'], ['refund', 'personalRoleRefund']].map(([resolution, label]) => (
             button(label, async (event) => {
               const control = event.currentTarget;
@@ -4128,7 +4162,12 @@ export class Dashboard {
                 const result = await this.mutate(
                   `personalroles:review:${move.requestId}`,
                   '/api/personalroles/review',
-                  { requestId: move.requestId, resolution },
+                  {
+                    requestId: move.requestId,
+                    resolution,
+                    ...(resolution === 'complete' && recoveryRole?.read()
+                      ? { roleId: recoveryRole.read() } : {}),
+                  },
                   {
                     title: label, preview: p('personalRoleReviewConfirm'), keyed: false,
                   },
@@ -4137,8 +4176,8 @@ export class Dashboard {
               } catch (error) { this.error(error, path); } finally { control.disabled = false; }
             }, 'or-secondary')
           )),
-        ])
-      )) : [p('personalRoleNoPending', 'or-muted')]));
+        ]);
+      }) : [p('personalRoleNoPending', 'or-muted')]));
     };
     await load();
     return card([heading('personalRolePending'), p('personalRolePendingHelp'), list]);

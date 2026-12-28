@@ -206,6 +206,8 @@ export function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
 }
 
 export const PERSONAL_ROLE_SHOP_DEFAULTS = Object.freeze({
+  creationCostXp: 100000,
+  creationEnabled: true,
   quotaCostXp: 100000,
   channelCostXp: 500000,
   quotaMaxRecipients: 15,
@@ -240,7 +242,7 @@ export function personalRoleSettingsIssue(value) {
   }
   if (Object.hasOwn(value, 'shop')) {
     const { shop } = value;
-    if (!shop || Object.keys(shop).filter((key) => !['quotaMaxRecipients', 'channelMinRecipients'].includes(key)).sort().join(',') !== 'channelCostXp,channelEnabled,promotionEnabled,quotaCostXp,quotaEnabled') {
+    if (!shop || Object.keys(shop).filter((key) => !['quotaMaxRecipients', 'channelMinRecipients', 'creationCostXp', 'creationEnabled'].includes(key)).sort().join(',') !== 'channelCostXp,channelEnabled,promotionEnabled,quotaCostXp,quotaEnabled') {
       return issue('personalRoleInvalidStructure', 'shop');
     }
     if (Object.hasOwn(shop, 'quotaMaxRecipients') && (!Number.isSafeInteger(shop.quotaMaxRecipients)
@@ -251,11 +253,14 @@ export function personalRoleSettingsIssue(value) {
       || shop.channelMinRecipients < 1 || shop.channelMinRecipients > 1000)) {
       return issue('personalRoleInvalidChannelMinimum', 'channelMinRecipients');
     }
-    const invalidCost = ['quotaCostXp', 'channelCostXp'].find((key) => (
+    const invalidCost = ['quotaCostXp', 'channelCostXp', ...(Object.hasOwn(shop, 'creationCostXp') ? ['creationCostXp'] : [])].find((key) => (
       !Number.isSafeInteger(shop[key]) || shop[key] < 1 || shop[key] > 1000000000
     ));
     if (invalidCost) return issue('personalRoleInvalidCost', invalidCost);
     if (['promotionEnabled', 'quotaEnabled', 'channelEnabled'].some((key) => typeof shop[key] !== 'boolean')) {
+      return issue('personalRoleInvalidStructure', 'shop');
+    }
+    if (Object.hasOwn(shop, 'creationEnabled') && typeof shop.creationEnabled !== 'boolean') {
       return issue('personalRoleInvalidStructure', 'shop');
     }
   }
