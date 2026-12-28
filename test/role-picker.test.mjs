@@ -179,8 +179,15 @@ test('owner welcome controls retain templates, validate destinations and preserv
     assert.equal(message.placeholder, '{유저}님 {채널}에 어서오세요!');
     assert.equal(fields.find((node) => node.name === 'personalRoleWelcomeChannel').value, channel);
     assert.equal(fields.find((node) => node.name === 'personalRoleWelcomeChannel').options[0].textContent, '미지정');
-    message.value = '{유저}님 {채널}에 어서오세요!';
+    message.value = '{유저}님 {채널}에 어서오세요! {역할}';
     editor.validate(editor.read());
+    assert.throws(() => editor.validate({
+      ...editor.read(), owners: [{ ...editor.read().owners[0], welcomeMessage: `${'x'.repeat(1977)}{역할}` }],
+    }), (error) => error.validationMessage.includes(t('personalRoleWelcomeMessage')));
+    editor.validate({
+      ...editor.read(), owners: [{ ...editor.read().owners[0], welcomeMessage: `${'x'.repeat(1976)}{역할}` }],
+    });
+    assert.ok(t('personalRoleWelcomeHelp').includes('{역할}'));
     assert.throws(() => editor.validate({
       ...editor.read(), owners: [{ ...editor.read().owners[0], welcomeMessage: `${'x'.repeat(1801)}{채널}` }],
     }), (error) => error.validationMessage.includes(t('personalRoleWelcomeMessage')));

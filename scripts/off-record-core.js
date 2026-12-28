@@ -224,7 +224,8 @@ export const PERSONAL_ROLE_OWNER_DEFAULTS = Object.freeze({
 export function validPersonalRoleWelcome(value) {
   return typeof value === 'string' && value.length <= 2000
     && value.replaceAll('{유저}', 'x'.repeat(23))
-      .replaceAll('{채널}', 'x'.repeat(200)).length <= 2000;
+      .replaceAll('{채널}', 'x'.repeat(200))
+      .replaceAll('{역할}', 'x'.repeat(24)).length <= 2000;
 }
 
 export function personalRoleSettingsIssue(value) {

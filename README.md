@@ -245,7 +245,11 @@ template through **입장 환영 메시지** in `/갠역관리`. The exact place
 `{유저}님 {채널}에 어서오세요!`. A configured channel, nonempty template and O
 status are all required for delivery; X owners may preconfigure these fields.
 New shared-role recipients, including manual Discord grants, receive a
-recipient-only mention and plain channel-name text. Existing startup holders
+recipient mentions and plain channel-name text. `{역할}` expands to the registered
+shared-role mention and notifies all its holders. All three tokens are explained
+in the dashboard and command modal. Role notifications require a mentionable
+role or the bot's MentionEveryone permission; unrelated mentions remain blocked.
+Existing startup holders
 are not welcomed again. Delivery is queued at most once per second with retry
 backoff. Clearing the template disables delivery. Confirmation previews include
 both fields. Legacy drafts inherit omitted fields from current server settings;
