@@ -1147,12 +1147,14 @@ test('log settings show channel/category names, allow shared channels and disabl
       xp: null,
       forum: null,
       quiz: channels[0].id,
+      personalRolePurchase: channels[0].id,
+      personalRoleManage: null,
     };
     const editor = Dashboard.logFields(value, channels);
     assert.deepEqual(editor.read(), value);
     editor.validate(editor.read());
     const selects = descendants(editor.nodes).filter((node) => node.tagName === 'SELECT');
-    assert.equal(selects.length, 6);
+    assert.equal(selects.length, 8);
     assert.ok(selects.every((select) => select.options[1].textContent === '서버 기록 · #▸역할구매로그'));
     assert.ok(selects.every((select) => select.options[2].disabled === ''));
     assert.ok(editor.preview(value).some((node) => node.textContent.includes('▸역할구매로그')));
@@ -1163,6 +1165,13 @@ test('log settings show channel/category names, allow shared channels and disabl
     assert.equal(missing.read().purchase, '999999999999999999');
     assert.throws(() => missing.validate(missing.read()), /invalidLogChannel/);
     assert.throws(() => editor.validate({ ...value, xp: channels[1].id }), /invalidLogChannel/);
+    selects[6].value = '';
+    selects[7].value = channels[0].id;
+    assert.equal(editor.read().personalRolePurchase, null);
+    assert.equal(editor.read().personalRoleManage, channels[0].id);
+    assert.throws(() => editor.validate({
+      ...value, personalRoleManage: channels[1].id,
+    }), /invalidLogChannel/);
   });
 });
 

@@ -37,7 +37,7 @@ async function withDom(action) {
 const descendants = (node) => [node, ...node.children.flatMap(descendants)];
 const app = () => Object.assign(Object.create(Dashboard.prototype), { me: member });
 
-test('personal game records show aggregate metrics first and all four games with signed profit/rate rather than payout ratio', async () => {
+test('personal game records show aggregate metrics first and all five games with signed profit/rate rather than payout ratio', async () => {
   await withDom(async () => {
     const view = gameRecordsView(gameRecords);
     const text = view.textContent;
@@ -58,10 +58,10 @@ test('personal game records show aggregate metrics first and all four games with
     assert.ok(descendants(view).some((node) => node.className === 'or-grid or-game-records-totals'));
     tables.forEach((table, index) => {
       const rows = descendants(table).filter((node) => node.tagName === 'TR');
-      assert.equal(rows.length, 3);
+      assert.equal(rows.length, index === 0 ? 4 : 3);
       assert.deepEqual(rows[0].children.map((node) => node.textContent), ['게임', '총 플레이 횟수', '사용한 총 자금', '순이익', '이익률']);
       assert.deepEqual(rows.slice(1).map((row) => row.children[0].textContent),
-        index === 0 ? ['슬롯', '돌림판'] : ['홀짝', '주사위']);
+        index === 0 ? ['슬롯', '돌림판', '가위바위보'] : ['홀짝', '주사위']);
       assert.ok(rows.slice(1).every((row) => row.children[0].scope === 'row'));
     });
   });
@@ -301,7 +301,7 @@ test('action results round displayed XP without changing request bodies or preci
 test('no-play records show zero without NaN, and invalid successful API responses surface errors instead of fabricated stats', async () => {
   await withDom(async () => {
     const record = { roundCount: 0, wageredXp: 0, payoutXp: 0, netXp: 0, profitRate: 0 };
-    const empty = { total: record, games: ['slots', 'wheel', 'oddEven', 'dice'].map((game) => ({ game, ...record })) };
+    const empty = { total: record, games: ['slots', 'wheel', 'oddEven', 'dice', 'rps'].map((game) => ({ game, ...record })) };
     const view = gameRecordsView(empty);
     assert.match(view.textContent, /0 xp/);
     assert.match(view.textContent, /총 플레이 횟수0회/);

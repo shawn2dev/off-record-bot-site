@@ -572,7 +572,40 @@ function validatePvpGame(game, kind) {
   });
 }
 
+function validateRpsGame(game) {
+  const keys = ['enabled', 'mode', 'minBetXp', 'maxBetXp', 'winMultiplierMilli', 'allowedRoleIds', 'allowedChannelIds'];
+  if (game.mode !== 'pve' || typeof game.enabled !== 'boolean'
+    || Object.keys(game).some((key) => !keys.includes(key))
+    || !Number.isSafeInteger(game.minBetXp) || game.minBetXp < 1
+    || !Number.isSafeInteger(game.maxBetXp) || game.maxBetXp < game.minBetXp
+    || game.maxBetXp > 1000000
+    || !Number.isSafeInteger(game.winMultiplierMilli)
+    || game.winMultiplierMilli < 1000 || game.winMultiplierMilli > 1000000
+    || ['allowedRoleIds', 'allowedChannelIds'].some((key) => (
+      !Array.isArray(game[key]) || game[key].length > 100
+      || new Set(game[key]).size !== game[key].length
+      || game[key].some((id) => typeof id !== 'string' || !/^\d{17,20}$/.test(id))
+    ))) throw new Error('invalidGame');
+}
+
 export function gamePreview(game, amount = game.minBetXp, kind = 'slots', choice = game.outcomes?.[0]?.id) {
+  if (kind === 'rps') {
+    validateRpsGame(game);
+    if (!integer(amount, 1, 1000000)) throw new Error('invalidGame');
+    const feeXp = Math.round((Number(amount) * 6) / 100);
+    const stakeXp = Number(amount) - feeXp;
+    const winPayoutXp = Math.round((stakeXp * game.winMultiplierMilli) / 1000);
+    return {
+      rps: true,
+      feeXp,
+      stakeXp,
+      winPayoutXp,
+      winProfitXp: winPayoutXp - Number(amount),
+      lossXp: -Number(amount),
+      drawReturnXp: stakeXp,
+      theoretical: ((winPayoutXp + stakeXp) / 3 / Number(amount)) * 100,
+    };
+  }
   if (game.mode === 'pvp') {
     validatePvpGame(game, kind);
     if (!integer(amount, 1, 1000000)) throw new Error('invalidGame');
@@ -672,6 +705,7 @@ export function basicOutcomes(game, targetRtp, kind = 'slots') {
 }
 
 export function validateGame(game, kind = 'slots') {
+  if (kind === 'rps') return gamePreview(game, game.maxBetXp, kind);
   if (['oddEven', 'dice'].includes(kind)) {
     validatePvpGame(game, kind);
     return gamePreview(game, game.maxBetXp, kind);

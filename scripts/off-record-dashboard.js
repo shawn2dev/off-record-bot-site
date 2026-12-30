@@ -20,7 +20,14 @@ export { levelForXp } from './off-record-core.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const logLabels = {
-  purchase: 'purchaseLog', raffle: 'raffleLog', gift: 'giftLog', xp: 'xpLog', forum: 'forumLog', quiz: 'quizLog',
+  purchase: 'purchaseLog',
+  raffle: 'raffleLog',
+  gift: 'giftLog',
+  xp: 'xpLog',
+  forum: 'forumLog',
+  quiz: 'quizLog',
+  personalRolePurchase: 'personalRolePurchaseLog',
+  personalRoleManage: 'personalRoleManageLog',
 };
 const text = (value) => (value === undefined || value === null ? '—' : String(value));
 
@@ -1133,8 +1140,8 @@ export function gameRecordsView(data, server = false) {
     && [record.wageredXp, record.payoutXp, record.netXp, record.profitRate]
       .every((value) => typeof value === 'number' && Number.isFinite(value))
     && record.wageredXp >= 0 && record.payoutXp >= 0;
-  if (!valid(data?.total) || !Array.isArray(data.games) || data.games.length !== 4
-    || !['slots', 'wheel', 'oddEven', 'dice'].every((game) => (
+  if (!valid(data?.total) || !Array.isArray(data.games) || data.games.length !== 5
+    || !['slots', 'wheel', 'oddEven', 'dice', 'rps'].every((game) => (
       data.games.filter((record) => record.game === game && valid(record)).length === 1
     ))) throw new Error(t('gameRecordsInvalid'));
   const xp = (value, signed = false) => `${xpNumber(value, {
@@ -1158,7 +1165,7 @@ export function gameRecordsView(data, server = false) {
   ]);
   if (!server) {
     [
-      { label: 'gameRecordsPve', games: ['slots', 'wheel'] },
+      { label: 'gameRecordsPve', games: ['slots', 'wheel', 'rps'] },
       { label: 'gameRecordsPvp', games: ['oddEven', 'dice'] },
     ].forEach(({ label, games }) => {
       view.append(element('section', { class: 'or-game-records-category' }, [
@@ -3574,6 +3581,9 @@ export class Dashboard {
     let baselineVersion = record.version;
     let initial = editableValue(record.value);
     let current = editableValue(saved?.value || initial);
+    if (section === 'games' && !Object.hasOwn(current, 'rps') && initial.rps) {
+      current.rps = clone(initial.rps);
+    }
     const legacyPersonalRow = /^personalroles-v2:(\d+)$/.exec(saved?.layout);
     if (section === 'personalroles' && legacyPersonalRow
       && saved.rawValues?.length === 6 && saved.rawValues[5] === ''
@@ -5348,8 +5358,66 @@ export class Dashboard {
     };
   }
 
+  static rpsGameFields(game, roles) {
+    if (!game || game.mode !== 'pve') {
+      return {
+        kind: 'rps',
+        node: card([heading('rps'), p('rpsUpdateRequired', 'or-error')]),
+        read: () => { throw new Error('rpsUpdateRequired'); },
+        update: () => {},
+      };
+    }
+    const enabled = toggle('enabled', game.enabled);
+    const minimum = numeric('minBetXp', game.minBetXp, 1, 1000000);
+    const maximum = numeric('maxBetXp', game.maxBetXp, 1, 1000000);
+    const multiplier = numeric('rpsWinMultiplier', game.winMultiplierMilli / 1000, 1, 1000, 0.001);
+    const allowedRoles = roleField('allowedRoleIds', game.allowedRoleIds, roles, { multiple: true, all: true });
+    const channels = field('allowedChannelIds', game.allowedChannelIds.join(', '));
+    const sample = numeric('betPreview', game.minBetXp, 1, 1000000);
+    const preview = element('div', { class: 'or-game-preview', 'aria-live': 'polite' });
+    const read = () => ({
+      ...game,
+      enabled: enabled.read(),
+      minBetXp: minimum.read(),
+      maxBetXp: maximum.read(),
+      winMultiplierMilli: Math.round(multiplier.read() * 1000),
+      allowedRoleIds: allowedRoles.read(),
+      allowedChannelIds: channels.read().split(',').map((id) => id.trim()).filter(Boolean),
+    });
+    const update = () => {
+      try {
+        const next = read();
+        validateGame(next, 'rps');
+        const result = gamePreview(next, sample.read(), 'rps');
+        preview.replaceChildren(pairs([
+          ['rpsFee', `${xpNumber(result.feeXp)} ${t('xpUnit')}`],
+          ['rpsStake', `${xpNumber(result.stakeXp)} ${t('xpUnit')}`],
+          ['rpsWinPayout', `${xpNumber(result.winPayoutXp)} ${t('xpUnit')}`],
+          ['rpsStopReturn', `${xpNumber(result.drawReturnXp)} ${t('xpUnit')}`],
+        ]));
+      } catch (error) {
+        if (error.message !== 'invalidGame') throw error;
+        preview.replaceChildren(p('invalidGame', 'or-error'));
+      }
+    };
+    const group = element('fieldset', { class: 'or-game-fields' }, [
+      element('legend', { text: `${t('rps')} · ${t('gameRecordsPve')}` }),
+      p('rpsRules'), p('rpsFeeHelp'), p('rpsDoubleHelp'), p('rpsStopHelp'),
+      ...[enabled, minimum, maximum, multiplier, allowedRoles, channels, sample]
+        .map((item) => item.node),
+      preview,
+    ]);
+    group.addEventListener('input', update);
+    group.addEventListener('change', update);
+    update();
+    return {
+      kind: 'rps', node: group, read, update,
+    };
+  }
+
   static gameFields(value, roles) {
-    const editors = ['slots', 'wheel', 'oddEven', 'dice'].map((kind) => {
+    const editors = ['slots', 'wheel', 'oddEven', 'dice', 'rps'].map((kind) => {
+      if (kind === 'rps') return Dashboard.rpsGameFields(value.rps, roles);
       if (['oddEven', 'dice'].includes(kind)) return Dashboard.pvpGameFields(kind, value[kind], roles);
       const game = { ...value[kind] };
       delete game.cooldownSeconds;
@@ -5514,29 +5582,47 @@ export class Dashboard {
         kind, node: group, read, update,
       };
     });
-    const picker = field('gameKind', editors[0].kind, {
-      type: 'select', items: editors.map(({ kind }) => ({ id: kind, label: t(kind) })),
+    const tabs = element('div', { class: 'or-tabs or-management-tabs', role: 'tablist', 'aria-label': t('gameKind') });
+    editors.forEach((editor) => {
+      editor.panel = element('div', {
+        id: `or-game-panel-${editor.kind}`, role: 'tabpanel', 'aria-labelledby': `or-game-tab-${editor.kind}`,
+      }, [editor.node]);
     });
-    picker.input.removeAttribute('name');
-    picker.node.classList.add('or-settings-row');
     const show = (kind) => {
-      picker.input.value = kind;
-      editors.forEach((editor) => { editor.node.hidden = editor.kind !== kind; });
+      editors.forEach((editor) => { editor.panel.hidden = editor.kind !== kind; });
+      [...tabs.children].forEach((tab) => {
+        const selected = tab.dataset.kind === kind;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+      });
     };
-    picker.input.addEventListener('input', (event) => event.stopPropagation());
-    picker.input.addEventListener('change', (event) => {
-      event.stopPropagation();
-      show(picker.read());
+    editors.forEach(({ kind }, index) => {
+      const tab = button(kind, () => show(kind), 'or-secondary', {
+        id: `or-game-tab-${kind}`, role: 'tab', 'aria-controls': `or-game-panel-${kind}`,
+      });
+      tab.dataset.kind = kind;
+      tab.addEventListener('keydown', (event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        let next = (index + (event.key === 'ArrowRight' ? 1 : editors.length - 1)) % editors.length;
+        if (event.key === 'Home') next = 0;
+        if (event.key === 'End') next = editors.length - 1;
+        tabs.children[next].focus();
+        show(editors[next].kind);
+      });
+      tabs.append(tab);
     });
-    show(picker.read());
+    show(editors[0].kind);
     return {
       draftLayout: 'game-pvp-v1',
-      nodes: [p('gameHelp'), p('gameExecutionHelp'), p('gameSelectionHelp'), picker.node, ...editors.map(({ node }) => node)],
+      nodes: [p('gameHelp'), p('gameExecutionHelp'), p('gameSelectionHelp'), p('gameTestModeHelp'), tabs,
+        ...editors.map(({ panel }) => panel)],
       update: () => editors.forEach((editor) => editor.update()),
       read: () => Object.fromEntries(editors.map(({ kind, read }) => {
         try {
           return [kind, read()];
         } catch (error) {
+          show(kind);
           error.gameKind = kind;
           throw error;
         }
@@ -5553,6 +5639,7 @@ export class Dashboard {
             throw new Error('invalid');
           }
         } catch (error) {
+          show(kind);
           if (['oddEven', 'dice'].includes(kind) && error.message === 'invalidGame') {
             error.message = 'invalidPvpGame';
           }

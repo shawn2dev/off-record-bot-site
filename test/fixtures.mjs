@@ -33,6 +33,7 @@ export const gameRecords = {
     { game: 'wheel', roundCount: 4, wageredXp: 3000, payoutXp: 3400, netXp: 400, profitRate: 400 / 3000 * 100 },
     { game: 'oddEven', roundCount: 2, wageredXp: 1000, payoutXp: 500, netXp: -500, profitRate: -50 },
     { game: 'dice', roundCount: 1, wageredXp: 1000, payoutXp: 1000, netXp: 0, profitRate: 0 },
+    { game: 'rps', roundCount: 0, wageredXp: 0, payoutXp: 0, netXp: 0, profitRate: 0 },
   ],
 };
 export const member = {
@@ -86,7 +87,10 @@ export const sections = Object.fromEntries(Object.entries({
   },
   attendance: { rewardXp: 500 },
   lifecycle: { resetOnLeave: true },
-  logs: { purchase: null, raffle: null, gift: null, xp: null },
+  logs: {
+    purchase: null, raffle: null, gift: null, xp: null, forum: null, quiz: null,
+    personalRolePurchase: null, personalRoleManage: null,
+  },
   access: { adminRoles: { [roles[0].id]: ['attendance.manage'] } },
   gift: { enabled: true, feePercent: 15 },
   casinoban: { adminRoleIds: [] },
@@ -95,7 +99,10 @@ export const sections = Object.fromEntries(Object.entries({
   nickname: { enabled: false, template: '[lv.{레벨}]', excludedRoleIds: [] },
   levelroles: { enabled: false, rules: [] },
   raffle: { maxAmountXp: 10000, maxDurationMinutes: 1440, adminRoleIds: [], feeEnabled: true, feePercent: 15 },
-  games: Object.fromEntries(['slots', 'wheel', 'oddEven', 'dice'].map((kind) => [kind, ['oddEven', 'dice'].includes(kind) ? {
+  games: Object.fromEntries(['slots', 'wheel', 'oddEven', 'dice', 'rps'].map((kind) => [kind, kind === 'rps' ? {
+    enabled: false, mode: 'pve', minBetXp: 1, maxBetXp: 10000, winMultiplierMilli: 2000,
+    allowedRoleIds: [], allowedChannelIds: [],
+  } : ['oddEven', 'dice'].includes(kind) ? {
     enabled: true,
     mode: 'pvp',
     minBetXp: 1,
@@ -371,7 +378,7 @@ export function fixtureResponse(path, { method = 'GET', body } = {}) {
     if (version !== sections.games.version) throw new Error('Stale fixture games');
     Object.entries(patch).forEach(([kind, game]) => {
       const preview = validateGame(game, kind);
-      if (!['basic', 'pvp'].includes(game.mode)) game.targetRtp = preview.theoretical;
+      if (!['basic', 'pvp', 'pve'].includes(game.mode)) game.targetRtp = preview.theoretical;
     });
     Object.assign(sections.games.value, patch);
     sections.games.version += 1;

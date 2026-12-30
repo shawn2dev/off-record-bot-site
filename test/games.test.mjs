@@ -18,6 +18,42 @@ const slots = () => ({
   })),
 });
 
+test('RPS preview matches the net-stake fee, win and forfeit accounting and permits custom multipliers', () => {
+  const game = fixtureResponse('/api/settings').sections.games.value.rps;
+  assert.equal(game.enabled, false);
+  assert.equal(game.maxBetXp, 10000);
+  assert.deepEqual(gamePreview(game, 1000, 'rps'), {
+    rps: true, feeXp: 60, stakeXp: 940, winPayoutXp: 1880,
+    winProfitXp: 880, lossXp: -1000, drawReturnXp: 940, theoretical: 94,
+  });
+  assert.equal(gamePreview(game, 25, 'rps').feeXp, 2);
+  assert.equal(gamePreview(game, 1, 'rps').feeXp, 0);
+  assert.equal(validateGame({ ...game, winMultiplierMilli: 3500 }, 'rps').winPayoutXp, 32900);
+  for (const patch of [
+    { maxBetXp: 0 }, { minBetXp: '1' }, { feePercent: 6 },
+    { winMultiplierMilli: 999 }, { winMultiplierMilli: 2000.1 },
+    { allowedChannelIds: ['invalid'] },
+  ]) assert.throws(() => validateGame({ ...game, ...patch }, 'rps'), /invalidGame/);
+});
+
+test('RPS versioned settings persist maximum wager and payout multiplier without modifying other games', () => {
+  const current = fixtureResponse('/api/settings').sections.games;
+  const original = structuredClone(current.value);
+  const rps = { ...current.value.rps, maxBetXp: 25000, winMultiplierMilli: 3000 };
+  const saved = fixtureResponse('/api/settings/games', {
+    method: 'PUT', body: JSON.stringify({ version: current.version, patch: { rps } }),
+  });
+  try {
+    assert.deepEqual(saved.value.rps, rps);
+    for (const kind of ['slots', 'wheel', 'oddEven', 'dice'])
+      assert.deepEqual(saved.value[kind], original[kind]);
+  } finally {
+    fixtureResponse('/api/settings/games', {
+      method: 'PUT', body: JSON.stringify({ version: saved.version, patch: { rps: original.rps } }),
+    });
+  }
+});
+
 test('slot preview shows both pair and triple chances with exact 94% default RTP and integer payouts', () => {
   const game = slots();
   const preview = validateGame(game, 'slots');
